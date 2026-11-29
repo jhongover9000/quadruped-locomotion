@@ -966,3 +966,54 @@ def test_course_script_refuses_tracking_runs(tmp_path):
     proc = subprocess.run([sys.executable, "scripts/course.py", str(run), "--course", "gauntlet"],
                           cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert proc.returncode != 0 and "velocity" in proc.stderr
+
+
+# ---- scripts/course.py: results before videos ---------------------------------------------
+
+def test_course_writes_results_before_videos_and_survives_a_failed_video(tmp_path, monkeypatch,
+                                                                         capsys):
+    import importlib.util
+
+    from quadruped_rl.evaluation import render
+
+    spec = importlib.util.spec_from_file_location("course_script", ROOT / "scripts" / "course.py")
+    course = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(course)
+    out = tmp_path / "out"
+
+    def fake_run_course(args, course_cfg, run_dir, ckpt, seeds, label, out_dir, run_meta, videos,
+                        tag=None):
+        for seed in seeds:
+            videos.append((out_dir / "recordings" / label / f"seed{seed}", list(args.robots)))
+        run_meta.append({"run": label})
+        return [{"seed": seeds[0], "label": "start", "entered": True}], []
+
+    calls = []
+
+    def fake_load(rec):
+        calls.append(("load", (out / "summary.txt").exists(), (out / "results.csv").exists(),
+                      (out / "meta.json").exists()))
+        return None, None, {}
+
+    def fake_video(model, rollout, meta, paths, robot=0, **kw):
+        calls.append(("video", robot, kw["stride"], kw["width"], kw["height"], kw["shadows"]))
+        if robot == 0:
+            raise ValueError("assignment destination is read-only")
+
+    monkeypatch.setattr(course, "run_course", fake_run_course)
+    monkeypatch.setattr(E, "format_gauntlet", lambda *a, **k: "block")
+    monkeypatch.setattr(E, "compare_gauntlet", lambda *a, **k: "Comparison")
+    monkeypatch.setattr(render, "load_recording", fake_load)
+    monkeypatch.setattr(render, "render_video", fake_video)
+    monkeypatch.setattr(sys, "argv", ["course.py", "--course", "gauntlet", "--num-envs", "4",
+                                      "--seeds", "1000", "--video", "--robots", "0", "3",
+                                      "--out", str(out)])
+    course.main()                                   # returns normally: exit status 0
+
+    assert calls[0] == ("load", True, True, True)   # results were on disk before any video
+    assert calls[1:] == [("video", 0, 2, 960, 540, False), ("video", 3, 2, 960, 540, False)]
+    assert "Comparison" in (out / "summary.txt").read_text()
+    captured = capsys.readouterr()
+    assert "video of robot 0 failed" in captured.err and "read-only" in captured.err
+    assert "1 of 2 videos failed" in captured.out and "video_robot0.mp4" in captured.out
+    assert "video_robot3.mp4" not in captured.out.split("videos failed")[1]

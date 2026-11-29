@@ -40,9 +40,17 @@ Writes <out>/ (default outputs/courses/<time>_<course>/):
     summary.txt    aggregate tables per run, then a side-by-side comparison (ladders: the
                    capability profile first)
     meta.json      the resolved course, seeds, git hash, checkpoints, evaluation conditions
-    recordings/<run>/seed<k>/   with --video: video_robot<r>.mp4 and rollout.npz,
-                   model.mjb.gz, meta.json (python scripts/replay.py <dir> works on it)
+    recordings/<run>/seed<k>/   with --video: rollout.npz, model.mjb.gz, meta.json
+                   (python scripts/replay.py <dir> works on it) and video_robot<r>.mp4
     *.png          with --preview: gauntlet_top/side.png, ladders_side.png or beacon_top.png
+
+Videos (--video) are rendered last, from the saved recordings, after results.csv,
+summary.txt and meta.json are written, so a failed video never costs the results. A video
+that fails is reported (robot, file, traceback) and skipped; the run still exits 0. By
+default every 2nd control step is drawn (--video-stride 2: 25 frames/s of a 50 Hz rollout,
+played at real speed) at 960x540 (--video-size), without shadows (the shadow pass was 80% of
+the render time); re-render any recording at full rate, size and with shadows with
+scripts/replay.py <dir> --video.
 
 Runs on the GPU like record.py, or on the CPU with --device cpu (slow: use few robots and
 --time-limit).
@@ -81,6 +89,48 @@ def git_hash() -> str:
         return "unknown"
 
 
+def video_size(text: str) -> tuple[int, int]:
+    try:
+        w, h = (int(v) for v in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected WxH, e.g. 960x540, got {text!r}") from None
+    if w <= 0 or h <= 0:
+        raise argparse.ArgumentTypeError(f"width and height must be positive, got {text!r}")
+    return w, h
+
+
+def render_videos(jobs: list[tuple[Path, list[int]]], args) -> list[str]:
+    """Render the follow-camera videos of the saved recordings ``jobs`` ([(dir, robots)]).
+    Each video is independent: a failure is printed with its traceback and the next video
+    goes on. Returns the videos that failed."""
+    import traceback
+
+    from quadruped_rl.evaluation import render
+
+    width, height = args.video_size
+    failed = []
+    for rec, robots in jobs:
+        try:
+            model, rollout, meta = render.load_recording(rec)
+        except Exception:  # noqa: BLE001 - keep going with the other recordings
+            print(f"ERROR: could not load recording {rec}; skipping its videos\n"
+                  f"{traceback.format_exc()}", file=sys.stderr, flush=True)
+            failed += [str(rec / f"video_robot{r}.mp4") for r in robots]
+            continue
+        for r in robots:
+            path = rec / f"video_robot{r}.mp4"
+            try:
+                render.render_video(model, rollout, meta, [path], robot=r, width=width,
+                                    height=height, stride=args.video_stride,
+                                    shadows=False)
+                print(f"  saved {path}", flush=True)
+            except Exception:  # noqa: BLE001 - keep going with the other videos
+                print(f"ERROR: video of robot {r} failed: {path}\n{traceback.format_exc()}",
+                      file=sys.stderr, flush=True)
+                failed.append(str(path))
+    return failed
+
+
 def run_label(run_dir: Path | None, robot_name: str) -> str:
     return run_dir.name if run_dir else f"zero_actions_{robot_name}"
 
@@ -111,6 +161,10 @@ def main() -> None:
     p.add_argument("--device", default=None)
     p.add_argument("--video", action="store_true", help="follow-camera videos of --robots")
     p.add_argument("--robots", type=int, nargs="+", default=[0], help="robots to film")
+    p.add_argument("--video-stride", type=int, default=2,
+                   help="draw every N-th control step (playback stays real time)")
+    p.add_argument("--video-size", type=video_size, default=(960, 540), metavar="WxH",
+                   help="video frame size (default 960x540)")
     p.add_argument("--preview", action="store_true", help="only draw the course (no policy, no sim)")
     p.add_argument("--out", type=Path, help="output directory")
     args = p.parse_args()
@@ -142,6 +196,8 @@ def main() -> None:
 
     if any(not 0 <= r < args.num_envs for r in args.robots):
         sys.exit(f"--robots must be between 0 and {args.num_envs - 1}")
+    if args.video_stride < 1:
+        sys.exit("--video-stride must be at least 1")
     runs = args.runs or [None]
     ckpts = args.checkpoint or [None]
     if len(ckpts) not in (1, len(runs)):
@@ -157,6 +213,7 @@ def main() -> None:
     t_start = time.perf_counter()
     rows_all, per_run_rows, blocks, run_meta = [], {}, [], []
     scores_all, per_run_scores = [], {}
+    videos = []                                       # (recording dir, robots): rendered last
     repeated = len(set(runs)) < len(runs)             # one run at several checkpoints
     for run_dir, ckpt in zip(runs, ckpts):
         label = run_label(run_dir, args.robot)
@@ -167,14 +224,15 @@ def main() -> None:
             for name in tracks:
                 lc = C.ladder_course(course, name)
                 rows_l, robots_l = run_course(args, lc, run_dir, ckpt, seeds, label, out,
-                                              run_meta, tag=name)
+                                              run_meta, videos, tag=name)
                 rows_all += [{"run": label, "ladder": name, **r} for r in rows_l]
                 scores = E.ladder_scores(rows_l, lc)
                 per_run_scores[label] += scores
                 scores_all += [{"run": label, **r} for r in scores]
                 blocks.append(E.format_gauntlet(f"{label}, ladder {name}", rows_l, robots_l))
             continue
-        rows_run, robots_run = run_course(args, course, run_dir, ckpt, seeds, label, out, run_meta)
+        rows_run, robots_run = run_course(args, course, run_dir, ckpt, seeds, label, out, run_meta,
+                                          videos)
         for r in rows_run:
             rows_all.append({"run": label, **r})
         per_run_rows[label] = rows_run
@@ -205,11 +263,21 @@ def main() -> None:
     print("\n" + text)
     print(f"Saved to {out}/  ({time.perf_counter() - t_start:.0f} s)")
 
+    if videos:                                        # last: a failure here keeps the results
+        print(f"\nRendering videos of robots {args.robots} for {len(videos)} recording(s)")
+        failed = render_videos(videos, args)
+        n = len(videos) * len(args.robots)
+        if failed:
+            print(f"\n{len(failed)} of {n} videos failed: {', '.join(failed)}")
+        else:
+            print(f"All {n} videos saved  ({time.perf_counter() - t_start:.0f} s in total)")
+
 
 def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds: list[int],
-               label: str, out: Path, run_meta: list, tag: str | None = None
+               label: str, out: Path, run_meta: list, videos: list, tag: str | None = None
                ) -> tuple[list[dict], list[dict]]:
-    """Run one gauntlet-kind course (a ladder: ``tag`` = its name) or the beacon field."""
+    """Run one gauntlet-kind course (a ladder: ``tag`` = its name) or the beacon field.
+    With --video, saves each seed's recording and adds it to ``videos`` for main to render."""
     import mujoco
 
     from quadruped_rl.evaluation import render
@@ -286,8 +354,7 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
                 meta["course_sections"] = [{"label": s.label, "x0": s.x0, "x1": s.x1,
                                             "mode": s.mode} for s in C.gauntlet_sections(course)]
             render.save_recording(rec, rollout, model, meta)
-            for r in args.robots:
-                render.render_video(model, rollout, meta, [rec / f"video_robot{r}.mp4"], robot=r)
+            videos.append((rec, list(args.robots)))
             print(f"  recording: {rec}  (python scripts/replay.py {rec})")
 
     run_meta.append({"run": label, **({"ladder": tag} if tag else {}),

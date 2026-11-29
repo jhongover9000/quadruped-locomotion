@@ -272,3 +272,25 @@ Recorded by the implementer, 2026-11-25.
   sim time) and `pytest -m sim` were both stopped by the harness because the system was low
   on memory (15 GB total, the GPU training running alongside). Neither was restarted. The
   directional code is covered only by the non-sim tests so far.
+- **Videos (`--video`), added 2026-11-27.** A gauntlet run with `--video --robots 0 3` died
+  after 5 h in the second video (`ValueError: assignment destination is read-only` in
+  `render.add_neighbors`, writing a ghost's `qpos`). Replaying the saved recording does not
+  reproduce it, so the cause is unknown (possibly transient), but it lost every result because
+  the videos were rendered inside the per-run loop. Now:
+  - `course.py` only saves the recordings during the runs; `results.csv`, `summary.txt`,
+    `meta.json` (and `ladder_scores.csv`, `profile.png`) are written first, then the videos
+    are rendered from the saved recordings (`render.load_recording`). Each video is in its
+    own try/except: a failure prints the robot, file and traceback, the next video goes on, a
+    final line lists the failed videos, and the script exits 0.
+  - `RolloutRenderer` poses the ghosts (neighbours, tracking reference) in a scratch `MjData`
+    of their own, not the camera robot's. If drawing them fails, that frame is rendered
+    without ghosts; the first failure is printed with its traceback, `t` and robot, and the
+    count of such frames is printed when the video ends. `add_neighbors` is unchanged.
+  - Speed: on this machine OpenGL runs on the integrated GPU through WSLg (D3D12, Intel
+    UHD), and the shadow pass was ~80% of the frame: 1280x720 took 0.95 s/frame (render
+    0.946 s; scene update, ghosts, HUD and encoding together < 7 ms), 0.20 s without shadows.
+    The shadow map size (8192 vs 2048) and MSAA made no measurable difference. Course videos
+    therefore render without shadows, every 2nd control step (`--video-stride 2`, 25 frames/s
+    at real-time playback) and at 960x540 (`--video-size`). `scripts/replay.py <dir> --video`
+    still renders full rate, 1280x720, with shadows. `render_video` gained `stride` and
+    `shadows` (defaults keep the old behaviour for record.py and replay.py).

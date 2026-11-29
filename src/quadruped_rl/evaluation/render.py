@@ -22,7 +22,9 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -219,11 +221,22 @@ def hud_lines(rollout: dict, meta: dict, t: int, robot: int) -> list[str]:
 
 
 class RolloutRenderer:
-    """Offscreen renderer: camera tracks one robot, nearby robots are drawn for context."""
+    """Offscreen renderer: camera tracks one robot, nearby robots are drawn for context.
+
+    The ghosts (neighbours, or the reference pose) are posed in their own scratch MjData, so
+    they never touch the camera robot's state. If drawing them fails for a frame, that frame
+    is rendered without ghosts: the first failure is printed with its traceback and
+    ``ghost_failures`` counts the frames skipped.
+
+    ``shadows=False`` turns off the shadow pass, most of the render time when OpenGL runs on
+    a weak GPU (here an integrated GPU through WSLg: 0.95 s per 1280x720 frame with shadows,
+    0.2 s without; the shadow map size makes no difference).
+    """
 
     def __init__(self, model, rollout: dict, meta: dict, width: int = 1280, height: int = 720,
                  neighbors: int = 2, distance: float = 1.8, elevation: float = -15.0,
-                 azimuth: float = 135.0, hud: bool = True, arrows: bool = True):
+                 azimuth: float = 135.0, hud: bool = True, arrows: bool = True,
+                 shadows: bool = True):
         import mujoco
 
         self.mj = mujoco
@@ -231,7 +244,11 @@ class RolloutRenderer:
         model.vis.global_.offwidth = max(int(model.vis.global_.offwidth), width)
         model.vis.global_.offheight = max(int(model.vis.global_.offheight), height)
         self.renderer = mujoco.Renderer(model, height=height, width=width)
+        if not shadows:
+            self.renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = False
         self.data = mujoco.MjData(model)
+        self.ghost_data = mujoco.MjData(model)     # scratch state for the ghosts only
+        self.ghost_failures = 0
         self.opt = mujoco.MjvOption()
         self.pert = mujoco.MjvPerturb()
         self.cam = mujoco.MjvCamera()
@@ -251,13 +268,26 @@ class RolloutRenderer:
         self._pose(t, robot)
         self.renderer.update_scene(self.data, camera=self.cam, scene_option=self.opt)
         scene = self.renderer.scene
-        add_neighbors(self.model, self.data, self.opt, self.pert, scene, self.rollout, t, robot,
-                      self.neighbors)
+        self._add_ghosts(scene, t, robot)
         if self.arrows:
             add_velocity_arrows(scene, self.rollout, t, robot)
         add_course_markers(scene, self.rollout, self.meta, t, robot)
         img = self.renderer.render()
         return self._overlay(img, t, robot) if self.hud else img
+
+    def _add_ghosts(self, scene, t: int, robot: int) -> None:
+        """Neighbours or the reference ghost; on an error, none for this frame."""
+        first = scene.ngeom
+        try:
+            add_neighbors(self.model, self.ghost_data, self.opt, self.pert, scene, self.rollout,
+                          t, robot, self.neighbors)
+        except Exception:  # noqa: BLE001 - a ghost is decoration; never lose the video
+            scene.ngeom = first                    # drop any ghost geoms half added
+            if not self.ghost_failures:
+                print(f"WARNING: drawing ghosts failed at t={t} for robot {robot}; skipping "
+                      f"ghosts on the frames where this happens\n{traceback.format_exc()}",
+                      file=sys.stderr, flush=True)
+            self.ghost_failures += 1
 
     def _overlay(self, img: np.ndarray, t: int, robot: int) -> np.ndarray:
         from PIL import Image, ImageDraw, ImageFont
@@ -301,16 +331,17 @@ GIF_STRIDE = 4           # every 4th control step: 12.5 frames/s of a 50 Hz roll
 
 
 class _VideoSink:
-    """One output file. MP4: every frame at full size. GIF: every GIF_STRIDE-th frame,
-    scaled to GIF_WIDTH (roughly 1 MB per second of rollout; cut clips with
-    scripts/replay.py --start/--end)."""
+    """One output file. MP4: every frame at full size. GIF: every GIF_STRIDE-th control
+    step, scaled to GIF_WIDTH (roughly 1 MB per second of rollout; cut clips with
+    scripts/replay.py --start/--end). ``frame_stride``: control steps between the frames
+    passed to ``add``."""
 
-    def __init__(self, path: Path, fps: float):
+    def __init__(self, path: Path, fps: float, frame_stride: int = 1):
         import imageio.v2 as imageio
 
         self.path = Path(path)
         self.gif = self.path.suffix.lower() == ".gif"
-        self.stride = GIF_STRIDE if self.gif else 1
+        self.stride = max(1, round(GIF_STRIDE / frame_stride)) if self.gif else 1
         if self.gif:
             self.writer = imageio.get_writer(self.path, mode="I", duration=1000.0 * self.stride / fps,
                                              loop=0)
@@ -336,21 +367,27 @@ def render_video(model, rollout: dict, meta: dict, paths, robot: int = 0, *,
                  start_s: float = 0.0, end_s: float | None = None, speed: float = 1.0,
                  width: int = 1280, height: int = 720, neighbors: int = 2,
                  distance: float = 1.8, elevation: float = -15.0, azimuth: float = 135.0,
-                 progress: bool = True) -> None:
+                 progress: bool = True, stride: int = 1, shadows: bool = True) -> int:
     """Follow-camera video of one robot into one or more files (.mp4 / .gif), rendering
-    each frame once. ``speed`` < 1 plays in slow motion."""
+    each frame once. ``speed`` < 1 plays in slow motion. ``stride`` renders every
+    stride-th control step, at a frame rate that keeps the playback speed; ``shadows=False``
+    renders about 4x faster on a weak GPU (see RolloutRenderer). Returns the
+    number of frames rendered without their ghosts (see RolloutRenderer)."""
     paths = [Path(paths)] if isinstance(paths, (str, Path)) else [Path(p) for p in paths]
+    stride = max(1, int(stride))
     dt = meta["dt"]
     T = rollout["qpos"].shape[0]
     t0 = int(start_s / dt)
     t1 = T if end_s is None else min(T, int(end_s / dt))
-    fps = max(1.0, speed / dt)
-    r = RolloutRenderer(model, rollout, meta, width, height, neighbors, distance, elevation, azimuth)
-    sinks = [_VideoSink(p, fps) for p in paths]
+    fps = max(1.0, speed / (dt * stride))
+    r = RolloutRenderer(model, rollout, meta, width, height, neighbors, distance, elevation, azimuth,
+                        shadows=shadows)
+    sinks = [_VideoSink(p, fps, stride) for p in paths]
     names = ", ".join(p.name for p in paths)
+    steps = range(t0, t1, stride)
+    n = len(steps)
     try:
-        n = t1 - t0
-        for i, t in enumerate(range(t0, t1)):
+        for i, t in enumerate(steps):
             if progress and (i % 250 == 0 or i == n - 1):
                 print(f"  rendering {names}: frame {i + 1}/{n}", flush=True)
             frame = r.frame(t, robot)
@@ -360,6 +397,10 @@ def render_video(model, rollout: dict, meta: dict, paths, robot: int = 0, *,
         for s in sinks:
             s.close()
         r.close()
+        if r.ghost_failures:
+            print(f"  {names}: {r.ghost_failures} of {n} frames rendered without ghosts "
+                  f"(drawing them failed)", file=sys.stderr, flush=True)
+    return r.ghost_failures
 
 
 # ---- summary ------------------------------------------------------------------------
