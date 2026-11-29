@@ -38,6 +38,8 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
                         the same units as torques_rated; 0 on the first step of an episode
     feet_impact         sum_feet (max(0, |F_z| - k m g / 4) / (m g))^2   hard footfalls,
                         m = the robot's total mass
+    stand_still         sum_j |q_j - q_default,j|, only while ||v*_xy|| and |w*_z| are
+                        both below min_command                 hold the default pose
 
 Foot positions and velocities come from the foot collision geoms (the sphere centres),
 ordered as the feet_contact sensor orders them; a foot's lowest point is its centre
@@ -219,6 +221,15 @@ def knee_bend(env, joint_ids: list[int], min_bend: float) -> torch.Tensor:
     """Hinge on knee flexion: penalize calves bent less than min_bend (|q_calf| < b)."""
     q = _robot(env).joint_pos[:, joint_ids]
     return torch.sum((min_bend - torch.abs(q)).clamp(min=0.0), dim=1)
+
+
+def stand_still(env, command_name: str = "twist", min_command: float = 0.1) -> torch.Tensor:
+    """L1 distance from the default joint pose, while told to stand (a command with only
+    |wz*| > min_command counts as moving)."""
+    data = _robot(env)
+    cmd = env.command_manager.get_command(command_name)
+    standing = (torch.norm(cmd[:, :2], dim=1) < min_command) & (torch.abs(cmd[:, 2]) < min_command)
+    return torch.sum(torch.abs(data.joint_pos - data.default_joint_pos), dim=1) * standing.float()
 
 
 def joint_acc(env) -> torch.Tensor:

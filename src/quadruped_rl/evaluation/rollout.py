@@ -72,6 +72,20 @@ def fixed_command_task(task: dict, command: list[float]) -> dict:
     return task
 
 
+def eval_task(task: dict) -> dict:
+    """The task config as every evaluation builds it: heading commands off.
+
+    mjlab rewrites wz every step for heading envs (``_update_command``), which would fight
+    the scripted schedules and the course controllers; standing and resampling are switched
+    off per step in ``record_rollout`` instead. Tracking tasks (no commands) pass through.
+    """
+    if float((task.get("commands") or {}).get("heading_fraction", 0.0)) == 0.0:
+        return task
+    task = copy.deepcopy(task)
+    task["commands"]["heading_fraction"] = 0.0
+    return task
+
+
 # ---- loading a run ------------------------------------------------------------------
 
 def latest_checkpoint(run_dir: Path) -> Path:
@@ -121,6 +135,7 @@ def load_run(run_dir: Path | None, checkpoint: str | None = None, *, robot_name:
     The task comes from the run's saved config unless ``task_name`` names another one of
     the same kind (for example, a flat-ground policy on rough_velocity).
     ``task_override(task) -> task`` edits the task config before the environment is built.
+    Heading commands are always switched off (``eval_task``).
     ``robot_override(robot) -> robot`` does the same for the robot config.
     For tracking runs, ``clips`` (names) or ``groups`` (manifest groups) choose the motions;
     by default the task's eval_groups, one clip per environment.
@@ -150,6 +165,7 @@ def load_run(run_dir: Path | None, checkpoint: str | None = None, *, robot_name:
         task = other
     if task_override is not None:
         task = task_override(task)
+    task = eval_task(task)
     if robot_override is not None:
         robot = robot_override(robot)
 

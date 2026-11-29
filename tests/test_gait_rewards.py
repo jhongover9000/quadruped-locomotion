@@ -123,6 +123,20 @@ def test_feet_impact_threshold():
 
 # ---- ramps ----------------------------------------------------------------------------
 
+def test_stand_still_only_when_told_to_stand():
+    q0 = torch.zeros(4, 12)
+    q = q0.clone()
+    q[:, 0], q[:, 5] = 0.1, -0.2                           # L1 deviation 0.3 in every env
+    cmd = torch.tensor([[0.0, 0.0, 0.0],                   # stand
+                        [0.05, 0.05, 0.05],                # below min_command: stand
+                        [0.5, 0.0, 0.0],                   # walk
+                        [0.0, 0.0, 0.5]])                  # turn on the spot: moving
+    env = fake_env(joint_pos=q, default_joint_pos=q0)
+    env.command_manager = SimpleNamespace(get_command=lambda name: cmd)
+    assert torch.allclose(R.stand_still(env), torch.tensor([0.3, 0.3, 0.0, 0.0]))
+    assert torch.allclose(R.stand_still(env, min_command=0.6), torch.full((4,), 0.3))
+
+
 def test_ramp_schedule():
     s = lambda step: R.ramp_scale(step, 7200, 24000, 0.0)
     assert s(0) == 0.0 and s(7200) == 0.0

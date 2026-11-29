@@ -1,0 +1,9 @@
+# astra_M_tall: J with a taller trunk height band (A4, 11-27). Straighter legs carry the
+# trunk with less knee moment; J's knee RMS (7.6 N m standing, 10.0 at 1.0 m/s) is well
+# above the 5 N m rating. 1500 iterations, compared with J's model_1500.pt.
+#   python scripts/train.py --algo ppo --preset astra_M_tall
+inherit: experiments/astra_J_rough.yaml
+algo_set:
+  max_iterations: 1500
+task:
+  reward_params.base_height_band: [0.46, 0.50]   # m, J: [0.43, 0.47]

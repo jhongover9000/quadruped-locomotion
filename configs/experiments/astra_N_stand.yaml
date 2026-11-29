@@ -1,0 +1,10 @@
+# astra_N_stand: J plus a penalty on leaving the default pose when told to stand (A4, 11-27).
+# J stands at a knee RMS of 7.6 N m; under zero actions (the default pose) astra_stance2
+# stands at 5.3, so the policy's own standing pose costs about 2 N m more.
+# 1500 iterations, compared with J's model_1500.pt.
+#   python scripts/train.py --algo ppo --preset astra_N_stand
+inherit: experiments/astra_J_rough.yaml
+algo_set:
+  max_iterations: 1500
+task:
+  rewards.stand_still: -0.5               # sum |q - q_default| (rad) while the command is ~zero

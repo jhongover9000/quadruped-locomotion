@@ -1,0 +1,9 @@
+# astra_L_torque: J with twice the rated-torque penalty (A4, 11-27). J's knee RMS is 7.6 N m
+# standing, 8.4 at 0.5 m/s and 10.0 at 1.0 m/s, against a 5 N m continuous rating.
+# Same ramp as J (iterations 300 to 1000). 1500 iterations, compared with J's model_1500.pt.
+#   python scripts/train.py --algo ppo --preset astra_L_torque
+inherit: experiments/astra_J_rough.yaml
+algo_set:
+  max_iterations: 1500
+task:
+  rewards.torques_rated: -0.03            # J: -0.015
