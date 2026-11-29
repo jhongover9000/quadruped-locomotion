@@ -116,14 +116,16 @@ one), so plots use simulated environment steps on the x-axis.
 
 ### Evaluation courses
 
-Two fixed courses, never trained on, compare velocity-command policies (`ppo`, `ppo_rslrl`,
+Fixed courses, never trained on, compare velocity-command policies (`ppo`, `ppo_rslrl`,
 `amp`, `mpc`) on the same ground: the **gauntlet** (a ~55 m track of sections: low
 friction, 10 and 20 deg ramps, rough, stairs, blocks, curbs, a slippery decline, waves;
 one lane per robot) and the **beacon** field (60 x 60 m of rocky, hilly ground with
 friction patches; each robot walks to a goal 20 m away). The same simple controller turns
 pose and goal into velocity commands for every policy; no domain randomization, no
 observation noise, deterministic actions, and an attempt ends at its first fall.
-Courses are YAML (`configs/courses/`).
+Courses are YAML (`configs/courses/`). Three more, from `docs/specs/courses_v2.md`:
+`gauntlet_graded` and `gauntlet_directions` (variants of the gauntlet) and `ladders`
+(each terrain type in levels, to find where a policy stops; `--tracks` picks ladders).
 
 ```bash
 python scripts/course.py --robot go1 --course gauntlet --preview     # PNGs of the course, no policy
@@ -131,11 +133,30 @@ python scripts/course.py --robot go1 --course beacon --preview
 python scripts/course.py <run A>/ <run B>/ --course gauntlet         # per-section table, side by side
 python scripts/course.py <run>/ --course beacon --seeds 1000 1001 1002
 python scripts/course.py <run>/ --course gauntlet --video --robots 0 3   # + videos, replayable
+python scripts/course.py <run>/ --course ladders                     # highest level passed per terrain type
 ```
 
 Output goes to `outputs/courses/<time>_<course>/`: `results.csv` (per robot and section,
-or per attempt), `summary.txt` and `meta.json`. On the CPU (`--device cpu`) use a few
+or per attempt), `summary.txt` and `meta.json`, written before any video. Videos default to
+`--video-stride 2` and `--video-size 960x540` with no shadows (about 28 min per gauntlet
+video on the WSLg iGPU). On the CPU (`--device cpu`) use a few
 robots (`--num-envs 2`) and, if needed, `--time-limit`.
+
+### Unattended runs: the job queue
+
+`scripts/dev/queue_phaseA4.py` trains the phase A4 presets (`docs/specs/a4_variants.md`),
+then runs the courses and tours on every finished run. It uses `utils/jobqueue.py`.
+
+```bash
+python scripts/dev/queue_phaseA4.py --dry-run          # the plan, nothing runs
+nohup python scripts/dev/queue_phaseA4.py > /dev/null 2>&1 &
+python scripts/dev/queue_phaseA4.py --status           # step, elapsed, child state
+python scripts/dev/queue_phaseA4.py --stop             # after the current step (--stop-now: now)
+```
+
+Logs are in `outputs/queue/`. Rerun the same command to resume. A stalled training step is
+retried once. Exit code 3 means a process is stuck in state D in the WSL GPU driver; only a
+WSL restart clears it.
 
 ## On the cluster
 

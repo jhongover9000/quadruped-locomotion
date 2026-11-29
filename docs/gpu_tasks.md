@@ -171,7 +171,7 @@ Give Claude the run folders; it compares them and picks the next step.
 
 ## G5. Astra: no swing-height reward, plus joint-impulse penalties (presets I, H)
 
-Status: H and I done 11-21 (seed 9070 for both), tours recorded. Rough terrain not run.
+Status: H and I done 11-21 (seed 9070 for both), tours recorded. Rough terrain: astra_H_rough ran 11-21 (`20261121_141747_astra_stance2_s9070`), then astra_J_rough (G6).
 Run folders: H `flat_velocity/20261121_121251_astra_stance2_s9070`, I
 `flat_velocity/20261121_130016_astra_stance2_s9070`.
 Verdict (Claude, 11-21): H goes to rough terrain (`astra_H_rough`); see `docs/orchestration.md`.
@@ -210,6 +210,16 @@ What to compare in `summary.txt`, against G3's run B and against F:
 - power and knee RMS.
 
 ---
+
+## G6. Astra rough terrain, courses and A4 (11-22 to 11-29)
+
+Status: J, the courses and K seed 0 are done; the rest of A4 is queued.
+- J (`astra_J_rough`, 3000 iterations, seeds 0 to 2): `outputs/ppo/rough_velocity/astra_J_rough_s{0,1,2}`.
+- Courses: `outputs/courses/` (`scripts/course.py`).
+- A4 (K, L, M, N, 1500 iterations, 2 seeds): `python scripts/dev/queue_phaseA4.py`, spec
+  `docs/specs/a4_variants.md`. The queue replaces hand-run presets here.
+
+Results and findings are in `docs/orchestration.md` (Work in flight and the Log).
 
 ## G2. Phase 5 pipeline validation
 

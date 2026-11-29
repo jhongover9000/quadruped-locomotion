@@ -41,7 +41,7 @@ Answered by Joseph on 2026-11-16:
 1. WSL was restarted and `autoMemoryReclaim=disabled` is set in `C:\Users\mainj\.wslconfig`.
    If the faults recur anyway, the next suspect is host RAM (Windows Memory Diagnostic).
 2. The cluster settings in `hpc/config.sh` are correct as they stand.
-3. The team robot's URDF, gains and measurements are coming; no date. Phase 2 waits.
+3. The team robot's URDF and gains arrived 11-18 (Astra, P2.1); the bench measurements (P2.2) and the measured rotor inertia are still to come.
 4. DeepMimic, AMP and MPC are in scope and should be implemented (phase 5).
 5. `prompting_guide/` is ignored by git.
 7. Hardware for phase 4 (answered 11-16, late evening): the policy runs on a Raspberry
@@ -64,53 +64,48 @@ Still open:
 
 ## Work in flight
 
-### Astra import, from 2026-11-18 10:35
+State as of 2026-11-29. Branches: `astra-import` is being merged to `main`. The rest of
+phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
+get its own later branch, for example `amp-deepmimic`.
 
-Joseph delivered the team robot's URDF and meshes on 11-18 (`quadruped-model/`, robot
-"Astra": 12 joints, CAD mass about 17 kg, 30 N m and 20 rad/s on every joint). Gains,
-measurements, motors and gear ratios are still to come. To find importer and model problems
-early, an implementer is importing it with provisional gains (kp 25/25/40, kd 1.0/1.0/1.6)
-on branch `astra-import`, without the SuperMimic side. It also moves the files to
-`assets/robots/custom/`, works out a knee range from the collision geometry (the URDF's
-knee is `continuous`) and a foot radius from the foot mesh. Logs in `outputs/debug/astra/`.
-Anything trained on this import is throwaway: the real gains and masses change the model.
+### PPO tuning on Astra (phase A), from 2026-11-22
 
-First pass done 11:00: the files moved and are staged in Git LFS; `--joint-range` was added
-to the importer (diff reviewed, accepted); the joint map and leg labels are right; `pytest -q`
-110 passed. Found:
-- (a) The foot meshes became bounding boxes 14 mm below the foot spheres, so the robot
-  stood on boxes that count as undesired contacts.
-- (b) kp 25/25/40 is too soft: the rear legs folded to the floor. Each foot sits 0.151 m
-  outboard of its hip abduction axis, so standing loads the hips with about 6 N m.
-- (c) The geometry never blocks the knee, so its range has to come from the team.
+Where it stands:
+- **J baseline.** `astra_J_rough` ran 3000 iterations, 3 seeds (s0 11-22, s1 and s2 11-25)
+  (`outputs/ppo/rough_velocity/astra_J_rough_s{0,1,2}`). Base-contact resets fell from
+  0.077 to 0.019 and the base_height penalty from -0.50 to -0.10. The curves plateau
+  around 1500 iterations: from 1500 to 3000, tracking gains 1% and the terrain level 0.06.
+  A ppo_rslrl cross-check ran about 1100 iterations
+  (`outputs/ppo_rslrl/rough_velocity/20261123_133324_astra_stance2_s0`).
+- **A2, A3: evaluation courses.** `scripts/course.py` runs five courses (specs
+  `docs/specs/courses.md`, `courses_v2.md`). J seeds 0 to 2 at 3000 finished the gauntlet
+  16, 16 and 15 of 16, and reached the beacon every time (median 26.1 to 26.4 s). Details
+  in the Log (11-26).
+- **Curriculum stall, 11-27.** Fixed in code with heading commands; K showed the fix works
+  (Log, 11-27). A4 compares four variants against J.
+- **A4: waiting to run.** Four presets, 1500 iterations, seeds 0 and 1
+  (`docs/specs/a4_variants.md`). The queue is `scripts/dev/queue_phaseA4.py`:
+  ```bash
+  python scripts/dev/queue_phaseA4.py --dry-run     # the plan, nothing runs
+  nohup python scripts/dev/queue_phaseA4.py > /dev/null 2>&1 &
+  python scripts/dev/queue_phaseA4.py --status      # step, elapsed, child state
+  python scripts/dev/queue_phaseA4.py --stop        # after the current step; --stop-now at once
+  ```
+  Rerun the same command to resume. Exit 3 means a child is stuck in state D (see
+  Environment and gotchas): restart WSL first.
+- **Left in phase A:** the A4 results and a decision on the variants, then whatever the
+  specs list after A4. Phase B waits for that.
 
-Fix round done 12:10, CPU only, not committed:
-- Importer change: a collision mesh on the calf whose vertices all lie within 2 foot radii
-  of the foot is dropped, and the foot sphere is used instead. The report lists each one, and
-  a test covers it.
-- Re-imported with `--kp 50 50 80 --kd 2.0 2.0 3.2 --stance 0.7854 -1.5708 --foot-radius 0.035
-  --joint-range calf 0.3927 2.9671 --mesh-dir assets/robots/custom/meshes --no-supermimic`.
-- Standing: trunk 0.389 -> 0.351 m, tilt 2.1 deg, sag 0.129 rad, holding torque up to 34% of
-  the limit. The foot spheres are the lowest geoms and nothing touches at spawn.
-- `record.py --scenario stand` (`outputs/debug/astra/stand2`): 0 falls. The video was checked
-  and the pose holds.
-- The 5-iteration PPO smoke runs on the CPU.
-- `pytest -q` 111 passed; `-m sim` 7 passed.
-- The duplicate `torso` geom name comes from MuJoCo's URDF parser. It is harmless, because
-  the importer renames every geom.
-- Adversarial review: nothing medium or above. It was a Claude reviewer, because no Codex or
-  Gemini CLI is installed.
+### Astra import, 2026-11-18 (historical)
 
-Still open:
-- A GPU PPO run is in `docs/gpu_tasks.md` (G1); Joseph runs the GPU jobs. His 11-18
-  13:04 run stood still because it used `--num-envs 64`, which is 64x fewer steps than the
-  Go1 comparison run.
-- Each recording's `model.mjb.gz` is 77 MB because the visual meshes have 893k faces.
-  Consider decimating them at import.
-
-At 11:10 a stray PPO test process was stuck in D state, about 70 threads, load average 72.
-`ps` and `pgrep` hang on it, and nothing but `wsl --shutdown` clears it. Restart WSL now
-that the fix round has reported.
+Joseph delivered the URDF and meshes on 11-18 (robot "Astra": 12 joints, CAD mass about
+17 kg). An implementer imported it on branch `astra-import` with provisional gains; logs in
+`outputs/debug/astra/`. Findings and fixes: foot meshes replaced by foot spheres (the
+importer drops a calf mesh whose vertices all lie within 2 foot radii of the foot), kp
+25/25/40 too soft so kp 50/50/80 and kd 2.0/2.0/3.2 (now confirmed by the team, see
+Phase 2), the knee range 0.3927 to 2.9671 rad set by hand, `--joint-range` added to the
+importer, `model.mjb.gz` of 77 MB per recording from 893k visual faces (decimating at
+import is still an idea). The import is done: P2.1.
 
 ### Session `ac9d5b2f`, from 2026-11-16 22:56 EST
 
@@ -533,14 +528,11 @@ Done 11-18 afternoon (CPU, reviewed, adversarial review clean):
 - Open with the team: whether the kp ceiling of 318 is in N m/rad or N m/rev. 318 = 2 pi x
   50.6, and in N m/rev the knee's kp 80 would exceed it.
 
-- [ ] **P2.1 Import the URDF.** Done, with the estimated armature 0.015 (both `astra` and
-  `astra_stance2`, randomized x0.5 to x1.5; found 11-25). Re-import once the measured rotor
-  inertia arrives. The gains, knee range,
-  friction and masses are confirmed by the team answers above, and PPO walks on this
-  import. Next is a re-import with the estimated armature of 0.015, and again once the
-  measured rotor inertia arrives. There is no SuperMimic side yet. Command: the
-  provisional one in Work in flight plus `--armature 0.015`.
-  Guide: `docs/robot_import.md`.
+- [x] **P2.1 Import the URDF.** Done, with the estimated armature 0.015 (both `astra` and
+  `astra_stance2`, randomized x0.5 to x1.5; done 11-18, confirmed 11-25). The gains, knee
+  range, friction and masses are confirmed by the team answers above, and PPO walks on this
+  import. Still to come: a re-import once the measured rotor inertia arrives, and the
+  SuperMimic side (P2.4). Guide: `docs/robot_import.md`.
 - [ ] **P2.2 Take the measurements** in `docs/measurement_protocol.md` (mass, centre of
   mass, tilt test, pendulum swings) and store them under `data/sysid/`. Bench work for
   the team; `data/` is empty today.
@@ -552,7 +544,9 @@ Done 11-18 afternoon (CPU, reviewed, adversarial review clean):
 - [ ] **P2.4 Sync and check.** Edit `configs/robots/<name>.yaml`, run
   `python scripts/import_robot.py --sync <name>`, then `pytest -q` and `pytest -m sim`.
   Confirm the robot config and the generated SuperMimic spec use the same standing pose.
-- [ ] **P2.5 Train on it.** A 300-iteration PPO run, then the SuperMimic chain: retarget
+- [ ] **P2.5 Train on it.** PPO part done: flat G1 to G5 and rough J (see Work in flight
+  and the Log, 11-22 to 11-29); A4 variants are queued. Still to do: the SuperMimic chain:
+  retarget
   and build the motion library in the SuperMimic repo, screen the clips, calibrate, train.
   On `testdog` 153 of 602 windows failed screening, so expect to tune this.
 - [ ] **P2.6 Rerun phase 1 for the new robot.**
@@ -632,7 +626,13 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   starts. The watchdog and restart are the current answer; compiling off costs about 5x.
 - Rendering: `MUJOCO_GL=glfw` works under WSLg and EGL does not. The cluster should use EGL.
 - Video rendering is slow locally, about 9 minutes for 1600 frames. `RECORD_DURATION` in
-  `hpc/config.sh` controls it and smoke mode uses 4 seconds.
+  `hpc/config.sh` controls it and smoke mode uses 4 seconds. Course videos render on the
+  Intel iGPU through WSLg; the shadow pass was about 80% of the time, so `course.py` now
+  draws no shadows, every 2nd step, at 960x540: a gauntlet video went from about 3 h to
+  about 28 min.
+- On 11-27/28 the A4 queue hung when `train.py` stuck in D state at CUDA startup. Only
+  `wsl --shutdown` (or `wsl --terminate Ubuntu`) clears it. `queue_phaseA4.py` detects it
+  and exits 3.
 - `scripts/benchmark.py` projects 20 minutes for 1500 PPO iterations; the real figure
   locally is about 75.
 - `outputs/` is ignored by git. Nothing trained so far exists anywhere but this laptop.
@@ -724,3 +724,44 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   tests and the CPU smoke are NOT run: WSL wedged (python hangs importing wandb, ps ignores
   timeout). Next: wsl --shutdown, then pytest -q, pytest -m sim, CPU smoke of astra_J_rough,
   then the GPU run and a ppo_rslrl cross-check on astra_H_rough.
+- 2026-11-22: `astra_J_rough` trained, 3000 iterations, seed 0 (seeds 1 and 2 followed 11-25)
+  (`outputs/ppo/rough_velocity/astra_J_rough_s{0,1,2}`; s0 was `20261122_001801_astra_stance2_s0`).
+  Base-contact resets fell from 0.077 to 0.019; the base_height penalty from -0.50 to -0.10.
+- 2026-11-23: ppo_rslrl cross-check on the J preset, about 1100 iterations
+  (`outputs/ppo_rslrl/rough_velocity/20261123_133324_astra_stance2_s0`).
+- 2026-11-26: evaluation courses in use. Code: `scripts/course.py`, `configs/courses/*.yaml`,
+  `envs/courses.py`, `evaluation/courses.py`; specs `docs/specs/courses.md` and
+  `courses_v2.md` (`gauntlet_graded`, `gauntlet_directions`, `ladders`).
+  - A2, ppo against ppo_rslrl at 1000 iterations (`outputs/courses/A2_ppo_vs_rslrl_1000`):
+    ours finished 6/16 with 6 falls; rsl_rl 11/16 with 5 falls.
+  - A3, J seeds 0, 1, 2 at 3000: gauntlet 16, 16 and 15 of 16 (1 fall); beacon 100% for all,
+    median 26.1 to 26.4 s.
+  - Ladders (`outputs/courses/20261126_122753_ladders`): slope L5 (25 deg) for all seeds,
+    stairs L4 to L5, curb L3 to L5, friction L7, rough L4 (0.08 m). One level of difference on
+    stairs or curb is seed noise.
+  - Training curves plateau around 1500 iterations: tracking +1% and terrain level +0.06
+    from 1500 to 3000. This sets A4 at 1500 iterations.
+- 2026-11-27: course videos. Results are now written before the videos, and each video is
+  in its own try/except. New defaults: `--video-stride 2`, `--video-size 960x540`, no shadows
+  (about 3 h per gauntlet video before, about 28 min now). The ghosts use a scratch MjData.
+  The cause of the earlier "assignment destination is read-only" crash is unknown and not
+  reproducible.
+- 2026-11-27: curriculum stall. At the end of J, flat tiles sat at level 1.68, about the mean
+  of 1.85, so terrain difficulty is not the cause. Random wz commands make the robot walk
+  arcs of about 1 m and rarely reach the 4 m promotion distance. Fix: heading commands
+  (`commands.heading_fraction`, `heading_stiffness` in `configs/tasks/flat_velocity.yaml`;
+  `evaluation/rollout.py eval_task` forces them off). `astra_K_heading` seed 0 at 1500
+  iterations (`outputs/ppo/rough_velocity/astra_K_heading_s0`): mean level 5.47 (J 1.79), flat
+  tiles 5.69 (J 1.90), tracking reward 0.84 (J 0.88).
+- 2026-11-27: phase A4 specified (`docs/specs/a4_variants.md`). Presets `astra_K_heading`,
+  `astra_L_torque` (torques_rated -0.03), `astra_M_tall` (band [0.46, 0.50]) and
+  `astra_N_stand` (new reward term `stand_still`, -0.5). 1500 iterations, 2 seeds each,
+  compared with J's `model_1500.pt`. Not yet run beyond K seed 0.
+- 2026-11-28: Python job queue: `src/quadruped_rl/utils/jobqueue.py` and
+  `scripts/dev/queue_phaseA4.py` (Ctrl-C, `--stop`, `--stop-now`, `--status`, stall kill and
+  retry, GPU preflight, exit 3 on an unkillable D-state process). It replaces
+  `queue_phaseA4.sh`. Reason: on 11-27/28 the queue hung when `train.py` stuck in D state at
+  CUDA startup; only a WSL restart clears that.
+- 2026-11-29: docs brought up to date. Git: `astra-import` is being merged to `main`; the
+  rest of phase A continues on a new branch `ppo-tuning`; phase B on a later branch such as
+  `amp-deepmimic`.
