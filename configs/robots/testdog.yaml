@@ -66,9 +66,11 @@ hardware:
   sign: [-1, -1, -1, 1, 1, 1, 1, 1, 1, -1, -1, -1]
   offset: [0, 0.4, -0.9, 0, -0.4, 0.9, 0, 0.4, -0.9, 0, -0.4, 0.9]
 
-# SuperMimic world-model scales, once measured (supermimic-quadruped scripts/calibrate_scales.py
-# --robot testdog); until then they are scaled from the Go1 by standing height.
-# supermimic:
-#   err_scale: [...]
-#   out_scale: [...]
-#   in_scale: [...]
+# SuperMimic world-model scales, measured 2026-11-24 by scripts/calibrate_scales.py --robot testdog.
+supermimic:
+  #           root pos,  root rotvec,  root lin vel, root ang vel, joint pos,  joint vel
+  err_scale: [0.0118,    0.0426,       0.106,        0.786,        0.0645,     1.88]
+  #           dv,        dw,           dqd,          dp,           dth,        dq
+  out_scale: [0.106,     0.786,        1.88,         0.000789,     0.00590,    0.0153]
+  #           root z,    rot6d,        lin vel,      ang vel,      q,          qd
+  in_scale:  [0.26,      1.0,          0.28,         1.07,         1.17,       1.51]

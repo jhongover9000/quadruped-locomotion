@@ -34,6 +34,17 @@ video = ["imageio[ffmpeg]", "pillow"]      # scripts/record.py, replay.py --vide
 supermimic = ["tyro>=1.0", "pandas", "pyarrow", "huggingface-hub", "onnx", "onnxruntime", "pillow"]
 dev = ["pytest", "ruff", "ipykernel", "nbstripout"]
 
+[tool.uv.sources]
+torch = { index = "pytorch-cu130", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
