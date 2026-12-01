@@ -2,7 +2,7 @@
 
   1. Train astra_K_heading, astra_L_torque, astra_M_tall, astra_N_stand (1500 iterations
      each): all four at seed 0, then all four at seed 1
-  2. Courses (ladders, gauntlet_graded, gauntlet_directions) into outputs/courses/A4_<course>:
+  2. Courses (ladders, gauntlet_directions; gauntlet_graded runs after the tours) into outputs/courses/A4_<course>:
      J seeds 0 and 1 at model_1500.pt (the fair baseline), J seed 0 at model_3000.pt as a
      reference (labelled astra_J_rough_s0@model_3000), then every finished variant run at
      model_1500.pt
@@ -35,7 +35,10 @@ Resume:     rerun the same command. A run dir with a config.yaml that is not fin
             continued (--continue-run); a finished one is skipped.
 
 A failed step is logged and the queue moves on. Training runs with --stall-timeout 900; a
-training step that stalls (or exits 75) is retried once with --continue-run. A process stuck
+training step that stalls (or exits 75) is retried once with --continue-run. A course step
+that fails in any way is retried once with the same command: course.py runs each run (or run
+and ladder) in a child process, retries a child that crashes or stalls (--unit-stall 900) once,
+saves every finished one to <out>/parts, and the rerun reuses those and runs only the rest. A process stuck
 in state D (blocked in the WSL GPU driver) cannot be killed by anything: the queue then stops
 (exit 3) and asks for a WSL restart (PowerShell: wsl --terminate Ubuntu).
 Exit codes: 0 all OK or skipped, 1 some step failed, 2 interrupted or stopped, 3 GPU hang.
@@ -67,9 +70,15 @@ ALL_PRESETS = ["astra_K_heading", "astra_L_torque", "astra_M_tall", "astra_N_sta
 ROOT = Path("outputs/ppo/rough_velocity")
 J0, J1 = ROOT / "astra_J_rough_s0", ROOT / "astra_J_rough_s1"
 CKPT = "model_1500.pt"
-COURSES = ["ladders", "gauntlet_graded", "gauntlet_directions"]
+# Order: what decides the selection first (ladders, directional), then the tours, then the
+# graded gauntlet (one overall score, mostly repeats the ladders), so a bad night still
+# leaves the deciding results.
+COURSES = ["ladders", "gauntlet_directions"]
+LAST_COURSES = ["gauntlet_graded"]
 TRAIN_STALL_TIMEOUT = 900      # train.py --stall-timeout: it exits 75 after this long without progress
-STALL_S = {"train": 1200.0, "course": 3600.0, "tour": 3600.0}   # queue: no output for this long
+# queue: no output for this long. course.py stops a silent unit itself after 900 s and goes
+# on, so the course stall only guards course.py's own (parent) process.
+STALL_S = {"train": 1200.0, "course": 3600.0, "tour": 3600.0}
 
 
 def finished(run_dir: Path) -> bool:
@@ -131,16 +140,24 @@ def plan(q: JobQueue, presets: list[str], seeds: list[int]):
             runs.append(run_dir)
             ckpts.append(CKPT)
             tour_runs.append(run_dir)
+    def course_step(course: str) -> Step:
+        cmd = [py, "scripts/course.py", *map(str, runs), "--course", course,
+               "--checkpoint", *ckpts, "--out", f"outputs/courses/A4_{course}"]
+        # course.py saves each finished unit to <out>/parts; the same command resumes
+        return Step(f"A4 {course}", cmd, kind="course", stall_s=STALL_S["course"],
+                    retry_cmd=cmd, retry_codes=None)
+
     for course in COURSES:
-        yield Step(f"A4 {course}", [py, "scripts/course.py", *map(str, runs), "--course", course,
-                                    "--checkpoint", *ckpts, "--out", f"outputs/courses/A4_{course}"],
-                   kind="course", stall_s=STALL_S["course"])
+        yield course_step(course)
 
     # 3. Tours, for knee torque
     for r in tour_runs:
         yield Step(f"A4 tour {r.name}", [py, "scripts/record.py", str(r), "--checkpoint", CKPT,
                                          "--no-video", "--out", f"outputs/courses/A4_tours/{r.name}"],
                    kind="tour", stall_s=STALL_S["tour"])
+
+    for course in LAST_COURSES:
+        yield course_step(course)
 
     # 4. Results
     def results(q: JobQueue) -> None:

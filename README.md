@@ -141,6 +141,10 @@ or per attempt), `summary.txt` and `meta.json`, written before any video. Videos
 `--video-stride 2` and `--video-size 960x540` with no shadows (about 28 min per gauntlet
 video on the WSLg iGPU). On the CPU (`--device cpu`) use a few
 robots (`--num-envs 2`) and, if needed, `--time-limit`.
+Each run (ladders: each run and ladder) runs in a child process of its own and is saved to
+`<out>/parts/`; a crashed or stalled one is retried once, then listed under "Not evaluated:"
+(exit 1). Rerun the same command with the same `--out` to run only what is missing
+(`--fresh` starts over, `--no-isolate` keeps everything in one process).
 
 ### Unattended runs: the job queue
 

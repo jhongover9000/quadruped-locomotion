@@ -8,8 +8,8 @@ doc; read those for options and procedures.
 Not everything on this path exists yet. Every step below is marked **built** or **stub**
 (the script exists but exits with "not implemented yet", or the module is only a
 docstring and a TODO). In short: import, references,
-training and checks in sim are built; system-ID fitting, sim2sim, export and the onboard
-control code are not.
+training, checks in sim, sim2sim, export and the hardware-independent onboard code are
+built; system-ID fitting and the robot's hardware interface (CAN-FD, IMU, e-stop) are not.
 
 ## 1. Overview
 
@@ -28,7 +28,7 @@ dog mocap (SuperMimic repo data/raw/) ─> build / check / screen / assign group
                                                           │
          play.py / record.py / replay.py / evaluate.py / plot_training.py
                                                           │
-         sim2sim.py [stub] ─> export_policy.py [stub] ─> deploy/ [stub] ─> robot
+         export_policy.py ─> sim2sim.py ─> deploy/ + hardware interface [team] ─> robot
                                                           │
          data/hardware_logs/ ─> fit_sysid.py / fit_actuator_model.py [stubs] ─> back to the top
 ```
@@ -43,9 +43,9 @@ dog mocap (SuperMimic repo data/raw/) ─> build / check / screen / assign group
 | Train | `scripts/train.py --algo ppo\|supermimic --robot <name>` | `outputs/<algo>/<task>/<run>/` | [README.md](../README.md#training) | built |
 | Check in sim | `record.py`, `evaluate.py`, `plot_training.py`, `replay.py` | videos, CSV, plots | [README.md](../README.md#looking-at-results) | built |
 | Cluster | `ROBOT=<name> hpc/submit_pipeline.sh` | `outputs/pipelines/<id>/report/` | [hpc/README.md](../hpc/README.md) | built, Slurm side untested |
-| Sim2sim | `scripts/sim2sim.py <run>/` | - | [deployment_checklist.md](deployment_checklist.md) | stub |
-| Export | `scripts/export_policy.py <run>/ --name ...` | `policies/released/<release>/` | [policies/released/README.md](../policies/released/README.md) | stub |
-| Hardware | `src/quadruped_rl/deploy/` | - | [deployment_checklist.md](deployment_checklist.md) | stub |
+| Sim2sim | `scripts/sim2sim.py <run>/` or `--release <dir>` | `<run>/sim2sim/<time>/summary.txt` | [deployment_checklist.md](deployment_checklist.md) | built |
+| Export | `scripts/export_policy.py <run>/ --name ... [--sim2sim]` | `policies/released/<release>/` | [policies/released/README.md](../policies/released/README.md) | built (PPO family) |
+| Hardware | `src/quadruped_rl/deploy/` | - | [deployment_checklist.md](deployment_checklist.md) | built except the hardware interface (team) |
 
 ## 2. Prerequisites
 
@@ -339,31 +339,59 @@ is covered by `kp_scale`, `kd_scale`, `motor_strength`, `frictionloss_scale`,
 
 ### Sim2sim
 
-`scripts/sim2sim.py` (run the policy in plain CPU MuJoCo) and the CPU backend it needs
-(`src/quadruped_rl/envs/backends/mujoco_cpu.py`) are **stubs**. The only plain-MuJoCo check
-today is the import's standing test.
+**Built.** `scripts/sim2sim.py <run>/` (or `--release <dir>`) runs the policy through the
+onboard code in plain CPU MuJoCo: the exported ONNX file, `deploy/obs_builder.py`,
+`deploy/safety.py` and `deploy/policy_runner.py` at 50 Hz, on
+`src/quadruped_rl/envs/backends/mujoco_cpu.py` (`mujoco.mj_step`, not Warp).
+
+- **Model**: the training scene compiled on the CPU (mjlab `Scene` + the run's solver
+  options) on flat ground: same MJCF, collisions, armature, joint friction. Nominal values,
+  no randomization, no command delay.
+- **Actuators**: with `model: dc_motor` mjlab's actuator is explicit (PD and DC-motor clip in
+  torch every physics step, written to a MuJoCo `<motor>`), so the backend runs the same law
+  in numpy at physics_dt, as the moteus does on the robot. `ideal_pd` uses the model's
+  native position actuators.
+- **Convention**: the backend reads and takes motor angles (`hardware.sign` / `offset`), so
+  the runner's motor/joint conversion is exercised as on the robot.
+- **Tour**: stand, forward 0.5 and 1.0 m/s, backward 0.5, sideways +-0.4, turn +-1.0, stand.
+  Per segment: falls, safety trips, tracking RMSE (xy, wz), knee RMS and peak torque.
+  Writes `<run>/sim2sim/<time>/summary.txt` and `summary.json`; exit code 1 on a fall, a
+  safety trip or a failed check. ONNX is also checked against PyTorch on every observation
+  the tour produced.
+- **Observation self-check** (runs first; `--check-obs` runs only it, `pytest -m sim` has
+  it as a test): at sampled states, the deployment observation (backend sensors ->
+  `ObservationBuilder`) must equal the training environment's actor observation (mjlab on
+  the CPU) within 1e-5, term by term. Observation mismatches are the most common cause of
+  failed first deployments.
 
 ### Export
 
-`scripts/export_policy.py` and `src/quadruped_rl/deploy/export.py` are **stubs**. When
-written, a release goes to `policies/released/<algo>_<task>_<robot>_v<N>/` with
-`policy.onnx`, `config.yaml` and `notes.md` (the `.onnx` and `.pt` files are Git LFS; see
-[policies/released/README.md](../policies/released/README.md)). What an exported PPO
-policy must carry, from the current training code:
+**Built** for the PPO family (ppo, amp, deepmimic checkpoints; not rsl_rl or SuperMimic).
 
-- **Observation normalization.** PPO's actor normalizes inputs with running statistics
-  (`EmpiricalNormalization` in `src/quadruped_rl/algorithms/ppo/networks.py`), stored in
-  the checkpoint (`<run>/checkpoints/model_<N>.pt`). Bake it into the exported graph.
-- **Observation layout** (`observations.actor` in the task YAML, terms in
-  `src/quadruped_rl/envs/observations.py`): `base_ang_vel`, `projected_gravity`,
+    python scripts/export_policy.py outputs/ppo/rough_velocity/<run>/ --checkpoint model_N.pt \
+        --name <release> [--eval <course or tour dir> ...] [--sim2sim]
+
+writes `policies/released/<release>/` (see
+[policies/released/README.md](../policies/released/README.md); `.onnx` and `.pt` are Git
+LFS): `policy.onnx`, `model.pt`, `config.yaml`, `robot.yaml` (the robot section of the run's
+config), `policy_spec.json`, `eval/` and a Hugging Face model card `README.md`. It refuses to
+overwrite a release without `--force`. `src/quadruped_rl/deploy/export.py` does the work:
+
+- **ONNX** (opset 17): input `obs` [batch, n_obs], output `action` [batch, 12], the
+  deterministic mean action. The observation normalization (`EmpiricalNormalization` in
+  `src/quadruped_rl/algorithms/ppo/networks.py`, from the checkpoint) is baked into the
+  graph. `verify()` compares onnxruntime with PyTorch on 2000 observations around the
+  normalizer's statistics and fails above 1e-5.
+- **`policy_spec.json`**, the contract the robot code reads: the actor observation terms in
+  order with slices, units and frames (`base_ang_vel`, `projected_gravity`,
   `velocity_command`, `joint_pos_rel` (q minus the standing pose), `joint_vel`,
-  `last_action`, all in the body frame, joints in `joint_names` order.
-- **Action**: `q_target = default_joint_pos + scale_j * action`, with
-  `scale_j = scale * torque_limit_j / kp_j` for `scale_mode: effort_relative`
-  (`action:` in `configs/tasks/flat_velocity.yaml`).
-- **Rate**: 50 Hz (`physics_dt: 0.005`, `decimation: 4`).
-- **Joint convention**: the policy works in this project's convention; convert to motor
-  angles with `hardware.sign` / `hardware.offset` from the robot YAML.
+  `last_action`; body frame, joints in `joint_names` order), joint names, default pose and
+  limits, the action mapping `q_target = default_joint_pos + scale_j * action` (read from
+  the run's `action:` config: `scale_mode: absolute` gives `scale_j = scale`,
+  `effort_relative` gives `scale * torque_limit_j / kp_j`), kp/kd, torque limits and
+  continuous ratings, the rate (50 Hz: `physics_dt` x `decimation`), command ranges,
+  `hardware.sign` / `offset`, and the source run, checkpoint and git commit (the training
+  commit is not recorded in run configs yet; the export commit is).
 
 A SuperMimic policy's observations (defined by its `RobotSpec`) include `future_frames`
 reference frames, so running one on the robot also needs the reference clips onboard.
@@ -371,10 +399,26 @@ Nothing for this exists yet.
 
 ### Onboard code and the deployment checklist
 
-`src/quadruped_rl/deploy/obs_builder.py` (sensor readings to observation),
-`policy_runner.py` (50 Hz loop) and `safety.py` (clamps, tilt cutoff, watchdog, e-stop)
-are **stubs** that describe what each must do. There is no hardware driver interface in
-this repository.
+**Built, except the hardware interface.** `src/quadruped_rl/deploy/` is plain numpy plus
+onnxruntime, with no torch or MuJoCo dependency:
+
+- `obs_builder.py`: `ObservationBuilder(spec).build(gyro, gravity or quaternion, command, q,
+  dq, last_action)` gives the exact actor observation; `motor_to_joint` / `joint_to_motor`
+  convert with `hardware.sign` / `offset`.
+- `safety.py`: `SafetyLayer` clamps q_target to the joint limits (with a margin) and its
+  change per step, trips on tilt (projected gravity), a stale sensor (watchdog), non-finite
+  values or `estop()`, and latches: then it sends a damping (kp = 0) or zero-torque request
+  until `reset()`.
+- `policy_runner.py`: `PolicyRunner` runs read -> obs -> ONNX -> q_target -> safety -> send
+  at a fixed 50 Hz with overrun accounting, over a `HardwareInterface` protocol
+  (`read_state()`, `send_targets(q_target, kp, kd)`, `now()`).
+
+**What the team must write**: the `HardwareInterface` for the robot (its docstring lists the
+exact contract): CAN-FD to the moteus controllers (position mode with the spec's kp, kd and
+torque limit), the IMU (gyro and attitude rotated into the trunk frame), the e-stop wiring
+(which must cut motor power on its own; `SafetyLayer.estop()` is the software half), plus
+logging to `data/hardware_logs/`. `scripts/sim2sim.py` runs the same runner on the CPU
+backend, so it is the reference for what the interface has to deliver.
 
 Before the robot moves, go through [deployment_checklist.md](deployment_checklist.md)
 (interface checks, then staged testing: hanging, standing, gantry, free walking). The

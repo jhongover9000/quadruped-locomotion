@@ -15,7 +15,7 @@ scripts/dev/queue_phaseA4.py.
   ``queue_status()`` (reads ``<name>_status.json``, which the queue keeps up to date).
 * Stall: a step that prints nothing for its ``stall_s`` gets SIGTERM, ``term_grace_s``
   later SIGKILL, and is logged STALLED. A step with a ``retry_cmd`` that stalled, or exited
-  with one of its ``retry_codes``, is run once more with that command.
+  with one of its ``retry_codes`` (``None``: any failure), is run once more with that command.
 * A process that survives SIGKILL for ``kill_wait_s`` (60 s) is stuck in the kernel (state
   D: under WSL, the GPU driver). Nothing can kill it, so the queue stops at once (exit 3)
   and asks for a WSL restart.
@@ -58,10 +58,11 @@ class Step:
     kind: str = "other"                  # "train", "course", "tour", ...: shown in --status
     stall_s: float | None = 3600.0       # killed after this long without output (None: never)
     gpu: bool = True                     # run the GPU preflight first
-    # Run once more if the step stalled or exited with one of retry_codes. A callable is
-    # called at retry time (the right command can depend on what the first attempt left).
+    # Run once more if the step stalled or exited with one of retry_codes (None: any
+    # failure). A callable is called at retry time (the right command can depend on what
+    # the first attempt left).
     retry_cmd: list[str] | Callable[[], list[str]] | None = None
-    retry_codes: tuple[int, ...] = (75,)
+    retry_codes: tuple[int, ...] | None = (75,)
 
 
 class QueueRunning(RuntimeError):
@@ -446,7 +447,7 @@ class JobQueue:
             self._gpu_check(step.label)
         status, code = self._attempt(step.label, step.cmd, step)
         if status != OK and step.retry_cmd is not None and (
-                status == STALLED or code in step.retry_codes):
+                status == STALLED or step.retry_codes is None or code in step.retry_codes):
             cmd = step.retry_cmd() if callable(step.retry_cmd) else step.retry_cmd
             label = f"{step.label} (retry)"
             self._check_interrupt(label)
@@ -530,9 +531,10 @@ class JobQueue:
                 self.echo(f"    {shlex.join(item.cmd)}")
                 if item.retry_cmd is not None:
                     retry = item.retry_cmd() if callable(item.retry_cmd) else item.retry_cmd
-                    codes = "/".join(str(c) for c in item.retry_codes)
+                    codes = ("any failure" if item.retry_codes is None else
+                             "exit " + "/".join(str(c) for c in item.retry_codes))
                     when = " (chosen at retry time; as of now)" if callable(item.retry_cmd) else ""
-                    self.echo(f"    on stall or exit {codes}, once{when}: {shlex.join(retry)}")
+                    self.echo(f"    on stall or {codes}, once{when}: {shlex.join(retry)}")
             else:
                 doc = (getattr(item, "__doc__", None) or getattr(item, "__name__", "step")).strip()
                 self.echo(f"PLAN   {doc.splitlines()[0]}")

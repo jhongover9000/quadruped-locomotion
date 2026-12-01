@@ -294,3 +294,32 @@ Recorded by the implementer, 2026-11-25.
     at real-time playback) and at 960x540 (`--video-size`). `scripts/replay.py <dir> --video`
     still renders full rate, 1280x720, with shadows. `render_video` gained `stride` and
     `shadows` (defaults keep the old behaviour for record.py and replay.py).
+- **Crash tolerance, added 2026-11-30.** On the GPU, a course call with several runs died
+  with `double free or corruption (!prev)` (exit -6) after its 2nd or 3rd rollout, and once
+  hung for 1 h at startup (both from a WSL kernel fault); every result was lost, since they
+  were written only at the end. Now:
+  - The work is split into units: one per run (and checkpoint) on a gauntlet-type course or
+    the beacon, one per run and ladder on the ladders. A finished unit is written atomically
+    to `<out>/parts/<key>.json` (key `<run index>_<label>[__<ladder>]`) with its rows, robot
+    rows, run meta and recording dirs, plus a fingerprint (course name, run dir, resolved
+    checkpoint path, seeds, num_envs, time limit, speed, ladder; for zero actions also robot
+    and task). `results.csv`, `summary.txt`, `meta.json`, `ladder_scores.csv` and
+    `profile.png` are built from the parts.
+  - With more than one unit (or `--isolate`), the parent builds no environment: each unit
+    without a valid part runs as `course.py <same args> --out <out> --unit <key>` in its own
+    process group, its output piped through. No output for `--unit-stall` s (900): SIGTERM to
+    the group, SIGKILL 10 s later. A nonzero exit, a native crash or a stall is retried once;
+    a second failure lists the unit under "Not evaluated:" in `summary.txt` and on stdout,
+    the other units' results are still written, and the exit code is 1. The child asks for
+    SIGKILL when its parent dies (`PR_SET_PDEATHSIG`); the parent turns SIGTERM into an
+    interrupt and takes the child down with it.
+  - Rerunning with the same `--out` reuses every part whose fingerprint matches ("reusing
+    <key>") and runs only the rest; `--fresh` ignores the parts. With `--video`, a part
+    without existing recordings is not reused. Parts do not record the code version: after a
+    change to the evaluation code, rerun with `--fresh`.
+  - `--no-isolate` (and a single unit) runs in-process as before; the parts are still written
+    and reused. Videos are still rendered last, in the parent; `--preview` is unchanged.
+  - Job queue: `Step.retry_codes=None` means "retry on any failure"; the A4 course steps retry
+    the same command once, which resumes from the parts. Their queue `stall_s` stays 3600 s:
+    the unit stall keeps the parent printing at least every ~15 min, so the queue stall now
+    only guards course.py's own process.

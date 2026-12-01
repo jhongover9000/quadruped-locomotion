@@ -315,3 +315,38 @@ def test_dry_run_runs_nothing(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "PLAN   one" in out and "on stall or exit 75" in out
     assert not list(tmp_path.iterdir())
+
+
+def test_course_step_retried_once_on_any_failure(tmp_path):
+    """Course steps retry the same command on any failure (course.py resumes from its parts)."""
+    q = make_queue(tmp_path)
+    marker = tmp_path / "tried"
+    flaky = (f"import pathlib, sys; p = pathlib.Path({str(marker)!r}); first = not p.exists(); "
+             "p.touch(); print('course try', 1 if first else 2); sys.exit(1 if first else 0)")
+    crash = "import os, resource; resource.setrlimit(resource.RLIMIT_CORE, (0, 0)); os.abort()"
+    steps = [Step("A4 ladders", child(flaky), kind="course", gpu=False, retry_cmd=child(flaky),
+                  retry_codes=None),
+             Step("A4 graded", child(crash), kind="course", gpu=False, retry_cmd=child(crash),
+                  retry_codes=None)]
+    assert q.run(steps) == jobqueue.EXIT_FAILED
+    text = log_text(tmp_path)
+    assert "course try 1" in text and "course try 2" in text
+    assert any("OK     A4 ladders (retry)" in line for line in marks(text, "OK"))
+    assert len([m for m in marks(text, "FAILED") if "A4 graded" in m]) == 2   # once retried
+    assert q.failed == ["A4 graded"]
+
+
+def test_phase_a4_course_steps_retry_the_same_command(tmp_path, capsys):
+    import importlib.util
+
+    path = Path(SRC).parent / "scripts" / "dev" / "queue_phaseA4.py"
+    spec = importlib.util.spec_from_file_location("queue_phaseA4", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    q = make_queue(tmp_path, dry_run=True)
+    courses = [s for s in mod.plan(q, [], [0]) if isinstance(s, Step) and s.kind == "course"]
+    assert len(courses) == len(mod.COURSES) + len(mod.LAST_COURSES)
+    for s in courses:
+        assert s.retry_cmd == s.cmd and s.retry_codes is None
+    q.run(courses)
+    assert "on stall or any failure, once" in capsys.readouterr().out
