@@ -114,7 +114,8 @@ class LoadedRun:
 def load_run(run_dir: Path | None, checkpoint: str | None = None, *, robot_name: str = "go1",
              task_name: str | None = None, num_envs: int = 16, device: str | None = None,
              task_override=None, seed: int | None = None, clips: list[str] | None = None,
-             groups: str | None = None, terminations: bool = True) -> LoadedRun:
+             groups: str | None = None, terminations: bool = True,
+             robot_override: str | None = None) -> LoadedRun:
     """Build a play-mode environment and the run's policy (zero actions without a run).
 
     The task comes from the run's saved config unless ``task_name`` names another one of
@@ -136,7 +137,10 @@ def load_run(run_dir: Path | None, checkpoint: str | None = None, *, robot_name:
     if run_dir is not None:
         with open(Path(run_dir) / "config.yaml", encoding="utf-8") as f:
             saved = yaml.safe_load(f)
-        robot, task, algo_cfg = robot_from_dict(saved["robot"]), saved["task"], saved["algo"]
+        robot = load_robot(robot_override) if robot_override else robot_from_dict(saved["robot"])
+        task, algo_cfg = saved["task"], saved["algo"]
+        if robot_override and algo_cfg:
+            algo_cfg.setdefault("backend", {}).setdefault("robot_specs", {})[robot_override] = robot_override
     else:
         robot, task = load_robot(robot_name), load_group("tasks", task_name or "flat_velocity")
     if task_name is not None and run_dir is not None:

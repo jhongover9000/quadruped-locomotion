@@ -52,9 +52,10 @@ def main() -> None:
     from mjlab.viewer import NativeMujocoViewer, ViserPlayViewer
 
     override = (lambda task: fixed_command_task(task, args.command)) if args.command else None
+    robot_override = args.robot if (args.run_dir is not None and args.robot != "go1") else None
     run = load_run(args.run_dir, args.checkpoint, robot_name=args.robot, task_name=args.task,
                    num_envs=args.num_envs, device=args.device, task_override=override,
-                   clips=args.clips, groups=args.groups)
+                   clips=args.clips, groups=args.groups, robot_override=robot_override)
     if run.checkpoint is not None:
         print(f"Loading {run.checkpoint}")
 
