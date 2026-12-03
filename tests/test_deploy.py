@@ -425,7 +425,7 @@ def test_export_policy_writes_bundle_and_refuses_overwrite(tmp_path, capsys):
     for tag in ("robotics", "reinforcement-learning", "legged-locomotion", "mujoco"):
         assert f"- {tag}" in front
     assert not any(line.startswith("license:") for line in front.splitlines())
-    assert "course summary line" in card and "huggingface-cli upload" in card
+    assert "course summary line" in card and "hf upload" in card
     assert not list((tmp_path / "out").glob(".*partial"))
 
     mtime = (rel / "policy.onnx").stat().st_mtime_ns
