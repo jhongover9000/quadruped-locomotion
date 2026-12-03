@@ -101,7 +101,14 @@ Where it stands:
 - **Knee torque is not solved by reward shaping.** No A4 variant got the calf under the
   5 N m rating; K is 7.3 to 7.6 N m RMS standing and 11.4 to 11.9 at 1.0 m/s. That is now a
   hardware question (the knee heat test, the gear ratio).
-- Phase B can start (branch `amp-deepmimic`, from `ppo-tuning`).
+- **Phase B prep, 12-02.**
+  - B1: the AMP Go1 check passed (11-18 run, read 12-02); DeepMimic is in the A6 queue.
+  - B2: SuperMimic learned a 3-value stance (`docs/specs/b2_astra_supermimic.md`), so clips
+    retarget onto astra_stance2's 0.20 rad hip abduction. The repo side is in `b84fb5c`. The
+    SM patch is in `outputs/debug/b2/`, not yet applied, because SM has no git. Then the user
+    builds and screens the library.
+  - B3 (AMP on the K preset) and B4 (DeepMimic) wait for the clips. Phase B code goes on
+    branch `amp-deepmimic`, from `ppo-tuning`.
 
 ### Astra import, 2026-11-18 (historical)
 
