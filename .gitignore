@@ -132,3 +132,6 @@ prompting_guide/
 
 # Personal task list (docs/my_tasks.md), kept out of git
 docs/my_tasks.md
+
+# Report/preview page built locally; not part of the repo
+/index.html

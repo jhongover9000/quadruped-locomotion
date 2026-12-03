@@ -1,0 +1,12 @@
+# astra_K_heading: J with heading commands (A4, 11-27). At the end of J the curriculum
+# levels stalled (flat tiles at 1.68, mean 1.85) because each command holds a random wz in
+# [-1, 1] rad/s: the robot walks ~1 m arcs and rarely ends the 4 m from spawn a promotion
+# needs. In 70% of envs wz now steers to a sampled heading, so the robot turns, then walks
+# straight; the other 30% keep a random wz, so pure turning is still trained.
+# 1500 iterations, compared with J's model_1500.pt.
+#   python scripts/train.py --algo ppo --preset astra_K_heading
+inherit: experiments/astra_J_rough.yaml
+algo_set:
+  max_iterations: 1500
+task:
+  commands.heading_fraction: 0.7

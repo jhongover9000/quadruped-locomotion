@@ -1,0 +1,819 @@
+{
+  "created": "2026-12-02T00:19:05",
+  "git": "7803b7cea5c43c2ab50de260c1513b01454c8850-dirty",
+  "course_name": "gauntlet_graded",
+  "course": {
+    "kind": "gauntlet",
+    "seed": 2201,
+    "lane_width_m": 2.0,
+    "spawn_x_m": 1.0,
+    "finish_margin_m": 1.0,
+    "hfield_resolution_m": 0.05,
+    "border_width_m": 10.0,
+    "time_limit_factor": 3.0,
+    "default_seeds": [
+      1000
+    ],
+    "controller": {
+      "speed": 0.8,
+      "k_y": 1.0,
+      "vy_max": 0.3,
+      "k_yaw": 1.5,
+      "wz_max": 0.8
+    },
+    "sections": [
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "label": "start"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 0.8,
+        "label": "L1 low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 5,
+        "label": "L1 ramp up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L1 ramp top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -5,
+        "label": "L1 ramp down"
+      },
+      {
+        "type": "rough",
+        "length_m": 3.0,
+        "amplitude_m": 0.02,
+        "cell_m": 0.1,
+        "label": "L1 rough"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.04,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "L1 stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L1 stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.04,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "L1 stairs down"
+      },
+      {
+        "type": "blocks",
+        "length_m": 3.2,
+        "block_m": 0.4,
+        "h_max_m": 0.04,
+        "label": "L1 blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.04,
+        "direction": "up",
+        "label": "L1 curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "L1 curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.04,
+        "direction": "down",
+        "label": "L1 curb down"
+      },
+      {
+        "type": "wave",
+        "length_m": 3.0,
+        "amplitude_m": 0.03,
+        "wavelength_m": 1.0,
+        "label": "L1 wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 0.6,
+        "label": "L2 low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 10,
+        "label": "L2 ramp up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L2 ramp top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -10,
+        "label": "L2 ramp down"
+      },
+      {
+        "type": "rough",
+        "length_m": 3.0,
+        "amplitude_m": 0.04,
+        "cell_m": 0.1,
+        "label": "L2 rough"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.06,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "L2 stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L2 stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.06,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "L2 stairs down"
+      },
+      {
+        "type": "blocks",
+        "length_m": 3.2,
+        "block_m": 0.4,
+        "h_max_m": 0.06,
+        "label": "L2 blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.07,
+        "direction": "up",
+        "label": "L2 curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "L2 curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.07,
+        "direction": "down",
+        "label": "L2 curb down"
+      },
+      {
+        "type": "wave",
+        "length_m": 3.0,
+        "amplitude_m": 0.05,
+        "wavelength_m": 1.0,
+        "label": "L2 wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 0.45,
+        "label": "L3 low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 15,
+        "label": "L3 ramp up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L3 ramp top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -15,
+        "label": "L3 ramp down"
+      },
+      {
+        "type": "rough",
+        "length_m": 3.0,
+        "amplitude_m": 0.06,
+        "cell_m": 0.1,
+        "label": "L3 rough"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.08,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "L3 stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L3 stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.08,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "L3 stairs down"
+      },
+      {
+        "type": "blocks",
+        "length_m": 3.2,
+        "block_m": 0.4,
+        "h_max_m": 0.08,
+        "label": "L3 blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.1,
+        "direction": "up",
+        "label": "L3 curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "L3 curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.1,
+        "direction": "down",
+        "label": "L3 curb down"
+      },
+      {
+        "type": "wave",
+        "length_m": 3.0,
+        "amplitude_m": 0.07,
+        "wavelength_m": 1.0,
+        "label": "L3 wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 0.35,
+        "label": "L4 low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 20,
+        "label": "L4 ramp up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L4 ramp top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -20,
+        "label": "L4 ramp down"
+      },
+      {
+        "type": "rough",
+        "length_m": 3.0,
+        "amplitude_m": 0.08,
+        "cell_m": 0.1,
+        "label": "L4 rough"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.1,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "L4 stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L4 stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.1,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "L4 stairs down"
+      },
+      {
+        "type": "blocks",
+        "length_m": 3.2,
+        "block_m": 0.4,
+        "h_max_m": 0.1,
+        "label": "L4 blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.13,
+        "direction": "up",
+        "label": "L4 curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "L4 curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.13,
+        "direction": "down",
+        "label": "L4 curb down"
+      },
+      {
+        "type": "wave",
+        "length_m": 3.0,
+        "amplitude_m": 0.09,
+        "wavelength_m": 1.0,
+        "label": "L4 wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 0.18,
+        "label": "L5 low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 30,
+        "label": "L5 ramp up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L5 ramp top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -30,
+        "label": "L5 ramp down"
+      },
+      {
+        "type": "rough",
+        "length_m": 3.0,
+        "amplitude_m": 0.12,
+        "cell_m": 0.1,
+        "label": "L5 rough"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.14,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "L5 stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "L5 stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 4,
+        "rise_m": 0.14,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "L5 stairs down"
+      },
+      {
+        "type": "blocks",
+        "length_m": 3.2,
+        "block_m": 0.4,
+        "h_max_m": 0.15,
+        "label": "L5 blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.19,
+        "direction": "up",
+        "label": "L5 curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "L5 curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.19,
+        "direction": "down",
+        "label": "L5 curb down"
+      },
+      {
+        "type": "wave",
+        "length_m": 3.0,
+        "amplitude_m": 0.11,
+        "wavelength_m": 1.0,
+        "label": "L5 wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "label": "finish"
+      }
+    ]
+  },
+  "seeds": [
+    1000
+  ],
+  "num_envs": 16,
+  "speed": null,
+  "time_limit_override_s": null,
+  "tracks": null,
+  "runs": [
+    {
+      "run": "astra_J_rough_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_J_rough_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_J_rough_s0@model_3000",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s0/checkpoints/model_3000.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_K_heading_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_K_heading_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_K_heading_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_K_heading_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_K_heading_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_K_heading_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_L_torque_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_L_torque_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_L_torque_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_L_torque_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_L_torque_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_L_torque_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_M_tall_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_M_tall_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_M_tall_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_M_tall_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_M_tall_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_M_tall_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_N_stand_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_N_stand_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_N_stand_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_N_stand_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_N_stand_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_N_stand_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    }
+  ],
+  "command": "scripts/course.py outputs/ppo/rough_velocity/astra_J_rough_s0 outputs/ppo/rough_velocity/astra_J_rough_s1 outputs/ppo/rough_velocity/astra_J_rough_s0 outputs/ppo/rough_velocity/astra_K_heading_s0 outputs/ppo/rough_velocity/astra_K_heading_s1 outputs/ppo/rough_velocity/astra_L_torque_s0 outputs/ppo/rough_velocity/astra_L_torque_s1 outputs/ppo/rough_velocity/astra_M_tall_s0 outputs/ppo/rough_velocity/astra_M_tall_s1 outputs/ppo/rough_velocity/astra_N_stand_s0 outputs/ppo/rough_velocity/astra_N_stand_s1 --course gauntlet_graded --checkpoint model_1500.pt model_1500.pt model_3000.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt --out outputs/courses/A4_gauntlet_graded"
+}

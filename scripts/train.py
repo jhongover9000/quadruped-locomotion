@@ -17,7 +17,9 @@ resolved config saved next to its checkpoints, so every result can be reproduced
 training ends (or stops at --max-hours) the run also gets training_curves.png and
 status.json. Watch progress live with:  tensorboard --logdir outputs
 
---resume starts a new run from a checkpoint and trains --max-iterations more.
+--resume starts a new run from a checkpoint and trains --max-iterations more. Its config.yaml
+records the absolute end (the checkpoint's iteration + --max-iterations), so --continue-run
+works on a resumed run too, and status.json counts to that end.
 --continue-run picks an interrupted run up in place, with its saved config, and trains
 only what is left of its max_iterations (used by the cluster pipeline in hpc/).
 
@@ -43,6 +45,7 @@ from quadruped_rl.algorithms import (
     compatibility_table,
     get_algorithm,
 )
+from quadruped_rl.algorithms.checkpoints import resume_target
 from quadruped_rl.robots import load_robot, robot_from_dict
 from quadruped_rl.utils.config import (
     apply_dotted,
@@ -183,6 +186,13 @@ def main() -> None:
             algo_cfg["max_iterations"] = args.max_iterations
         if args.max_hours is not None:
             algo_cfg["max_hours"] = args.max_hours
+        if resume is not None:
+            # Train max_iterations more, but record the absolute end in config.yaml (and
+            # status.json), so --continue-run on this run goes on to the same end point.
+            if not resume.is_file():
+                p.error(f"--resume {resume}: no such checkpoint file")
+            iterations = int(algo_cfg.get("max_iterations", 0))
+            algo_cfg["max_iterations"] = resume_target(resume, iterations)
         task_name = args.task or preset.get("task_name") or algo_cfg["default_task"]
         # Preset first, then --set: explicit command-line entries win.
         task_cfg = apply_dotted(load_group("tasks", task_name), preset.get("task"))

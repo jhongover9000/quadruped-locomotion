@@ -40,9 +40,31 @@ Writes <out>/ (default outputs/courses/<time>_<course>/):
     summary.txt    aggregate tables per run, then a side-by-side comparison (ladders: the
                    capability profile first)
     meta.json      the resolved course, seeds, git hash, checkpoints, evaluation conditions
-    recordings/<run>/seed<k>/   with --video: video_robot<r>.mp4 and rollout.npz,
-                   model.mjb.gz, meta.json (python scripts/replay.py <dir> works on it)
+    recordings/<run>/seed<k>/   with --video: rollout.npz, model.mjb.gz, meta.json
+                   (python scripts/replay.py <dir> works on it) and video_robot<r>.mp4
     *.png          with --preview: gauntlet_top/side.png, ladders_side.png or beacon_top.png
+
+Videos (--video) are rendered last, from the saved recordings, after results.csv,
+summary.txt and meta.json are written, so a failed video never costs the results. A video
+that fails is reported (robot, file, traceback) and skipped; the run still exits 0. By
+default every 2nd control step is drawn (--video-stride 2: 25 frames/s of a 50 Hz rollout,
+played at real speed) at 960x540 (--video-size), without shadows (the shadow pass was 80% of
+the render time); re-render any recording at full rate, size and with shadows with
+scripts/replay.py <dir> --video.
+
+Crash tolerance. The work is split into units: one per run (and checkpoint) on a gauntlet-type
+course or the beacon, one per run and ladder on the ladders. Each finished unit is saved to
+<out>/parts/<key>.json, key <run index>_<label>[__<ladder>] (00_astra_J_rough_s0,
+01_astra_J_rough_s1__stairs), and results.csv, summary.txt and the rest are built from the
+parts. With more than one unit (or --isolate) every unit runs in a child process of its own
+(course.py <same args> --unit <key>) whose output is passed through; this process builds no
+environment. A child that crashes, exits nonzero or prints nothing for --unit-stall seconds
+(default 900: its process group gets SIGTERM, then SIGKILL 10 s later) is run once more. If it
+fails again, the unit is listed under "Not evaluated:" in summary.txt, the other units'
+results are still written, and the script exits 1. Rerun the same command with the same --out
+to resume: a part is reused ("reusing <key>") while its fingerprint (course, run dir,
+checkpoint, seeds, robots, time limit, speed, ladder) matches; --fresh ignores the parts.
+--no-isolate runs every unit in this process, as before (the parts are still written).
 
 Runs on the GPU like record.py, or on the CPU with --device cpu (slow: use few robots and
 --time-limit).
@@ -51,10 +73,15 @@ Runs on the GPU like record.py, or on the CPU with --device cpu (slow: use few r
 from __future__ import annotations
 
 import argparse
+import codecs
 import datetime
 import json
+import os
+import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -69,6 +96,11 @@ from quadruped_rl.evaluation import courses as E  # noqa: E402
 from quadruped_rl.utils.config import available  # noqa: E402
 from quadruped_rl.utils.paths import OUTPUT_DIR, REPO_ROOT  # noqa: E402
 
+SCRIPT = Path(__file__).resolve()   # what a unit's child process runs
+TERM_GRACE_S = 10.0                 # a stalled child: SIGTERM, then SIGKILL this much later
+KILL_WAIT_S = 60.0                  # then wait this long for it to go (state D: it never does)
+POLL_S = 0.2
+
 
 def git_hash() -> str:
     try:
@@ -79,6 +111,48 @@ def git_hash() -> str:
         return head + ("-dirty" if dirty.strip() else "")
     except Exception:  # noqa: BLE001 - not a git checkout
         return "unknown"
+
+
+def video_size(text: str) -> tuple[int, int]:
+    try:
+        w, h = (int(v) for v in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected WxH, e.g. 960x540, got {text!r}") from None
+    if w <= 0 or h <= 0:
+        raise argparse.ArgumentTypeError(f"width and height must be positive, got {text!r}")
+    return w, h
+
+
+def render_videos(jobs: list[tuple[Path, list[int]]], args) -> list[str]:
+    """Render the follow-camera videos of the saved recordings ``jobs`` ([(dir, robots)]).
+    Each video is independent: a failure is printed with its traceback and the next video
+    goes on. Returns the videos that failed."""
+    import traceback
+
+    from quadruped_rl.evaluation import render
+
+    width, height = args.video_size
+    failed = []
+    for rec, robots in jobs:
+        try:
+            model, rollout, meta = render.load_recording(rec)
+        except Exception:  # noqa: BLE001 - keep going with the other recordings
+            print(f"ERROR: could not load recording {rec}; skipping its videos\n"
+                  f"{traceback.format_exc()}", file=sys.stderr, flush=True)
+            failed += [str(rec / f"video_robot{r}.mp4") for r in robots]
+            continue
+        for r in robots:
+            path = rec / f"video_robot{r}.mp4"
+            try:
+                render.render_video(model, rollout, meta, [path], robot=r, width=width,
+                                    height=height, stride=args.video_stride,
+                                    shadows=False)
+                print(f"  saved {path}", flush=True)
+            except Exception:  # noqa: BLE001 - keep going with the other videos
+                print(f"ERROR: video of robot {r} failed: {path}\n{traceback.format_exc()}",
+                      file=sys.stderr, flush=True)
+                failed.append(str(path))
+    return failed
 
 
 def run_label(run_dir: Path | None, robot_name: str) -> str:
@@ -93,7 +167,237 @@ def saved_algo_and_task(run_dir: Path) -> tuple[str, dict]:
     return saved["algo"]["name"], saved["task"]
 
 
-def main() -> None:
+# ---- units and parts ----------------------------------------------------------------
+# A unit is one call of run_course: one (run, checkpoint) on a gauntlet-type course or the
+# beacon, one (run, ladder) on the ladders. Its results go to <out>/parts/<key>.json.
+
+def unit_key(index: int, label: str, tag: str | None) -> str:
+    raw = f"{index:02d}_{label}" + (f"__{tag}" if tag else "")
+    return re.sub(r"[^A-Za-z0-9._@=+-]", "_", raw)
+
+
+def unit_fingerprint(args, run_dir: Path | None, ckpt: str | None, seeds: list[int],
+                     tag: str | None) -> dict:
+    """What a part's results depend on; a part is reused only while this matches."""
+    ckpt_path = None
+    if run_dir is not None:
+        from quadruped_rl.evaluation.rollout import resolve_checkpoint
+
+        try:
+            ckpt_path = str(resolve_checkpoint(run_dir, ckpt).resolve())
+        except FileNotFoundError:                     # the unit fails when it runs
+            ckpt_path = ckpt
+    fp = {"course": args.course, "run_dir": str(Path(run_dir).resolve()) if run_dir else None,
+          "checkpoint": ckpt_path, "seeds": list(seeds), "num_envs": args.num_envs,
+          "time_limit": args.time_limit, "speed": args.speed, "tag": tag}
+    if run_dir is None:                               # zero actions: the robot and task matter
+        fp.update(robot=args.robot, task=args.task)
+    return json.loads(json.dumps(fp))
+
+
+def make_units(args, kind: str, runs: list, ckpts: list, tracks: list[str] | None,
+               seeds: list[int]) -> list[dict]:
+    units = []
+    repeated = len(set(runs)) < len(runs)             # one run at several checkpoints
+    for i, (run_dir, ckpt) in enumerate(zip(runs, ckpts)):
+        label = run_label(run_dir, args.robot)
+        if repeated and ckpt:
+            label += f"@{Path(ckpt).stem}"
+        for tag in (tracks if kind == "ladders" else [None]):
+            units.append({"key": unit_key(i, label, tag), "run_dir": run_dir, "ckpt": ckpt,
+                          "label": label, "tag": tag,
+                          "fingerprint": unit_fingerprint(args, run_dir, ckpt, seeds, tag)})
+    return units
+
+
+def part_path(out: Path, key: str) -> Path:
+    return out / "parts" / f"{key}.json"
+
+
+def _plain(o):
+    if isinstance(o, np.generic):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    return str(o)
+
+
+def write_part(out: Path, part: dict) -> dict:
+    """Write a part atomically (tmp file, then rename); returns it as read back."""
+    path = part_path(out, part["key"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(part, default=_plain)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    return json.loads(text)
+
+
+def load_part(out: Path, unit: dict, video: bool) -> dict | None:
+    """The unit's saved part, or None if there is none, it is unreadable, its fingerprint
+    differs, or --video needs recordings it does not have."""
+    try:
+        part = json.loads(part_path(out, unit["key"]).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(part, dict) or part.get("fingerprint") != unit["fingerprint"]:
+        return None
+    if video and not (part.get("recordings")
+                      and all(Path(r).is_dir() for r in part["recordings"])):
+        return None
+    return part
+
+
+def run_unit(args, course: dict, unit: dict, seeds: list[int], out: Path) -> dict:
+    """Run one unit in this process and save its part."""
+    tag = unit["tag"]
+    lc = C.ladder_course(course, tag) if tag else course
+    run_meta, videos = [], []
+    rows, robots = run_course(args, lc, unit["run_dir"], unit["ckpt"], seeds, unit["label"], out,
+                              run_meta, videos, tag=tag)
+    part = write_part(out, {"key": unit["key"], "fingerprint": unit["fingerprint"],
+                            "label": unit["label"], "tag": tag, "rows": rows, "robots": robots,
+                            "run_meta": run_meta,
+                            "recordings": [str(rec) for rec, _ in videos],
+                            "video_robots": list(args.robots) if args.video else []})
+    print(f"  saved {part_path(out, unit['key'])}", flush=True)
+    return part
+
+
+# ---- child processes ------------------------------------------------------------------
+
+def unit_command(argv: list[str], out: Path, key: str) -> list[str]:
+    """The child process for one unit: this script, the same arguments, --unit <key>."""
+    return [sys.executable, str(SCRIPT), *argv, "--out", str(out), "--unit", key]
+
+
+def die_with_parent() -> None:
+    """In a unit's child: get SIGKILL when the parent dies (Linux PR_SET_PDEATHSIG). The
+    child has a process group of its own, so killing the parent's group would miss it."""
+    try:
+        import ctypes
+
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)
+    except (OSError, AttributeError):
+        return
+    if os.getppid() == 1:                             # the parent died before prctl
+        os._exit(1)
+
+
+def _killpg(pgid: int, sig: int) -> None:
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _say(text: str) -> None:
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _end_group(proc: subprocess.Popen) -> None:
+    """SIGTERM to the child's process group, SIGKILL TERM_GRACE_S later."""
+    for sig, wait in ((signal.SIGTERM, TERM_GRACE_S), (signal.SIGKILL, KILL_WAIT_S)):
+        _killpg(proc.pid, sig)
+        try:
+            proc.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    print(f"WARNING: child {proc.pid} survived SIGKILL (stuck in the kernel?); going on",
+          flush=True)
+
+
+def run_child(cmd: list[str], key: str, stall_s: float) -> str | None:
+    """Run one unit's child process, passing its output through. None if it exited 0,
+    else why it failed (exit code, signal, or stall)."""
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    last = [time.monotonic()]
+
+    def pump() -> None:
+        decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
+        fd = proc.stdout.fileno()
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            last[0] = time.monotonic()
+            _say(decode(chunk))
+        _say(decode(b"", final=True))
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    stalled = False
+    try:
+        while proc.poll() is None:
+            if time.monotonic() - last[0] > stall_s:
+                print(f"--- unit {key}: no output for {stall_s:g} s; stopping its process "
+                      f"group {proc.pid}", flush=True)
+                _end_group(proc)
+                stalled = True
+                break
+            time.sleep(POLL_S)
+    except BaseException:                             # Ctrl-C or SIGTERM: take the child along
+        _end_group(proc)
+        raise
+    finally:
+        _killpg(proc.pid, signal.SIGKILL)             # whatever it left behind in its group
+        reader.join(timeout=5)
+        proc.stdout.close()
+    if stalled:
+        return f"stalled (no output for {stall_s:g} s)"
+    code = proc.returncode
+    if code == 0:
+        return None
+    if code is not None and code < 0:
+        try:
+            return f"crashed ({signal.Signals(-code).name})"
+        except ValueError:
+            return f"crashed (signal {-code})"
+    return f"exit {code}"
+
+
+def _raise_interrupt(signum, _frame):
+    raise KeyboardInterrupt(f"signal {signum}")
+
+
+def run_isolated(argv: list[str], out: Path, unit: dict, video: bool,
+                 stall_s: float) -> tuple[dict | None, list[str]]:
+    """Run a unit in a child process, once more if it fails: (part or None, failures)."""
+    reasons = []
+    for attempt in (1, 2):
+        what = f"unit {unit['key']}" + (" (retry)" if attempt == 2 else "")
+        print(f"\n=== {what}", flush=True)
+        reason = run_child(unit_command(argv, out, unit["key"]), unit["key"], stall_s)
+        part = load_part(out, unit, video)
+        if part is not None:
+            # A child can crash in teardown after saving its part (the WSL "double free"
+            # aborts came right after a rollout ended); the saved part is complete.
+            if reason is not None:
+                print(f"=== {what}: {reason} after saving its part; using the part", flush=True)
+            return part, reasons
+        if reason is None:
+            reason = "exited 0 without a valid part"
+        reasons.append(reason)
+        print(f"=== {what} failed: {reason}"
+              + ("; trying once more" if attempt == 1 else "; not evaluated"), flush=True)
+    return None, reasons
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("runs", nargs="*", type=Path, help="training run directories (none: zero actions)")
     p.add_argument("--course", required=True,
@@ -111,9 +415,24 @@ def main() -> None:
     p.add_argument("--device", default=None)
     p.add_argument("--video", action="store_true", help="follow-camera videos of --robots")
     p.add_argument("--robots", type=int, nargs="+", default=[0], help="robots to film")
+    p.add_argument("--video-stride", type=int, default=2,
+                   help="draw every N-th control step (playback stays real time)")
+    p.add_argument("--video-size", type=video_size, default=(960, 540), metavar="WxH",
+                   help="video frame size (default 960x540)")
     p.add_argument("--preview", action="store_true", help="only draw the course (no policy, no sim)")
     p.add_argument("--out", type=Path, help="output directory")
-    args = p.parse_args()
+    p.add_argument("--isolate", action=argparse.BooleanOptionalAction, default=None,
+                   help="run each unit (run, or run and ladder) in a child process of its own "
+                        "(default: when there is more than one unit)")
+    p.add_argument("--unit-stall", type=float, default=900.0, metavar="S",
+                   help="isolated: stop a unit's child after this long without output, and "
+                        "retry it once (default 900)")
+    p.add_argument("--fresh", action="store_true",
+                   help="ignore the parts saved in --out by an earlier call; rerun every unit")
+    p.add_argument("--unit", help=argparse.SUPPRESS)  # child: run this unit, save its part
+    args = p.parse_args(argv)
+    if args.unit is not None:
+        die_with_parent()
 
     course = C.load_course(args.course)
     kind = course["kind"]
@@ -138,10 +457,14 @@ def main() -> None:
                  E.preview_beacon(course, out, args.num_envs, seeds[0]))
         for path in paths:
             print(f"Saved {path}")
-        return
+        return 0
 
     if any(not 0 <= r < args.num_envs for r in args.robots):
         sys.exit(f"--robots must be between 0 and {args.num_envs - 1}")
+    if args.video_stride < 1:
+        sys.exit("--video-stride must be at least 1")
+    if args.unit_stall <= 0:
+        sys.exit("--unit-stall must be positive")
     runs = args.runs or [None]
     ckpts = args.checkpoint or [None]
     if len(ckpts) not in (1, len(runs)):
@@ -153,49 +476,43 @@ def main() -> None:
             E.check_compatible(algo, task)
         except ValueError as e:
             sys.exit(f"{run_dir}: {e}")
+    units = make_units(args, kind, runs, ckpts, tracks, seeds)
+
+    if args.unit is not None:                         # a child: one unit, its part, done
+        unit = next((u for u in units if u["key"] == args.unit), None)
+        if unit is None:
+            sys.exit(f"--unit {args.unit}: no such unit ({', '.join(u['key'] for u in units)})")
+        run_unit(args, course, unit, seeds, out)
+        return 0
 
     t_start = time.perf_counter()
-    rows_all, per_run_rows, blocks, run_meta = [], {}, [], []
-    scores_all, per_run_scores = [], {}
-    repeated = len(set(runs)) < len(runs)             # one run at several checkpoints
-    for run_dir, ckpt in zip(runs, ckpts):
-        label = run_label(run_dir, args.robot)
-        if repeated and ckpt:
-            label += f"@{Path(ckpt).stem}"
-        if kind == "ladders":                         # one pass per ladder, all robots on it
-            per_run_scores[label] = []
-            for name in tracks:
-                lc = C.ladder_course(course, name)
-                rows_l, robots_l = run_course(args, lc, run_dir, ckpt, seeds, label, out,
-                                              run_meta, tag=name)
-                rows_all += [{"run": label, "ladder": name, **r} for r in rows_l]
-                scores = E.ladder_scores(rows_l, lc)
-                per_run_scores[label] += scores
-                scores_all += [{"run": label, **r} for r in scores]
-                blocks.append(E.format_gauntlet(f"{label}, ladder {name}", rows_l, robots_l))
-            continue
-        rows_run, robots_run = run_course(args, course, run_dir, ckpt, seeds, label, out, run_meta)
-        for r in rows_run:
-            rows_all.append({"run": label, **r})
-        per_run_rows[label] = rows_run
-        blocks.append(E.format_gauntlet(label, rows_run, robots_run) if kind == "gauntlet"
-                      else E.format_beacon(label, rows_run))
+    isolate = args.isolate if args.isolate is not None else len(units) > 1
+    parts: dict[str, dict] = {}
+    failed: dict[str, list[str]] = {}                 # key -> why each attempt failed
+    saved = None
+    if isolate and threading.current_thread() is threading.main_thread():
+        saved = signal.signal(signal.SIGTERM, _raise_interrupt)   # so the child is taken along
+    try:
+        for unit in units:
+            key = unit["key"]
+            part = None if args.fresh else load_part(out, unit, args.video)
+            if part is not None:
+                print(f"reusing {key}", flush=True)
+                parts[key] = part
+            elif not isolate:
+                parts[key] = run_unit(args, course, unit, seeds, out)
+            else:
+                part, reasons = run_isolated(argv, out, unit, args.video, args.unit_stall)
+                if part is None:
+                    failed[key] = reasons
+                else:
+                    parts[key] = part
+    finally:
+        if saved is not None:
+            signal.signal(signal.SIGTERM, saved)
 
     out.mkdir(parents=True, exist_ok=True)
-    E.write_csv(rows_all, out / "results.csv")
-    header = (f"Course: {kind} ({args.course})   seeds: {seeds}   robots per seed: {args.num_envs}\n"
-              f"Conditions: no domain randomization, no observation noise, deterministic actions, "
-              f"exact start poses; an attempt ends at its first fall.\n")
-    if kind == "ladders":
-        E.write_csv(scores_all, out / "ladder_scores.csv")
-        E.plot_ladder_profile(per_run_scores, course, out / "profile.png")
-        text = (header + f"Ladders: {', '.join(tracks)}\n\n" + E.format_ladders(per_run_scores, course)
-                + "\nPer ladder and section\n\n" + "\n".join(blocks))
-    else:
-        compare = (E.compare_gauntlet(per_run_rows) if kind == "gauntlet"
-                   else E.compare_beacon(per_run_rows))
-        text = header + "\n" + "\n".join(blocks) + "\n" + compare
-    (out / "summary.txt").write_text(text)
+    text, run_meta, videos = build_outputs(args, course, tracks, seeds, units, parts, failed, out)
     meta = {"created": datetime.datetime.now().isoformat(timespec="seconds"), "git": git_hash(),
             "course_name": args.course, "course": course, "seeds": seeds, "num_envs": args.num_envs,
             "speed": args.speed, "time_limit_override_s": args.time_limit, "tracks": tracks,
@@ -204,12 +521,78 @@ def main() -> None:
     (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
     print("\n" + text)
     print(f"Saved to {out}/  ({time.perf_counter() - t_start:.0f} s)")
+    if failed:
+        print(f"{len(failed)} of {len(units)} units not evaluated: {', '.join(failed)}")
+
+    if videos:                                        # last: a failure here keeps the results
+        print(f"\nRendering videos of robots {args.robots} for {len(videos)} recording(s)")
+        failed_videos = render_videos(videos, args)
+        n = len(videos) * len(args.robots)
+        if failed_videos:
+            print(f"\n{len(failed_videos)} of {n} videos failed: {', '.join(failed_videos)}")
+        else:
+            print(f"All {n} videos saved  ({time.perf_counter() - t_start:.0f} s in total)")
+    return 1 if failed else 0
+
+
+def build_outputs(args, course: dict, tracks: list[str] | None, seeds: list[int],
+                  units: list[dict], parts: dict[str, dict], failed: dict[str, list[str]],
+                  out: Path) -> tuple[str, list[dict], list[tuple[Path, list[int]]]]:
+    """Write results.csv, summary.txt (ladders: also ladder_scores.csv, profile.png) from the
+    parts there are. Returns (summary text, run meta, video jobs)."""
+    kind = course["kind"]
+    rows_all, per_run_rows, blocks, run_meta = [], {}, [], []
+    scores_all, per_run_scores = [], {}
+    videos = []                                       # (recording dir, robots): rendered last
+    for unit in units:
+        part = parts.get(unit["key"])
+        if part is None:
+            continue
+        label, name = part["label"], part["tag"]
+        rows_u, robots_u = part["rows"], part["robots"]
+        run_meta += part["run_meta"]
+        if args.video:
+            videos += [(Path(rec), list(args.robots)) for rec in part.get("recordings", [])]
+        if kind == "ladders":                         # one pass per ladder, all robots on it
+            rows_all += [{"run": label, "ladder": name, **r} for r in rows_u]
+            scores = E.ladder_scores(rows_u, C.ladder_course(course, name))
+            per_run_scores.setdefault(label, []).extend(scores)
+            scores_all += [{"run": label, **r} for r in scores]
+            blocks.append(E.format_gauntlet(f"{label}, ladder {name}", rows_u, robots_u))
+            continue
+        rows_all += [{"run": label, **r} for r in rows_u]
+        per_run_rows[label] = rows_u
+        blocks.append(E.format_gauntlet(label, rows_u, robots_u) if kind == "gauntlet"
+                      else E.format_beacon(label, rows_u))
+
+    E.write_csv(rows_all, out / "results.csv")
+    header = (f"Course: {kind} ({args.course})   seeds: {seeds}   robots per seed: {args.num_envs}\n"
+              f"Conditions: no domain randomization, no observation noise, deterministic actions, "
+              f"exact start poses; an attempt ends at its first fall.\n")
+    if failed:
+        header += ("\nNot evaluated (failed twice; rerun the same command to retry only these):\n"
+                   + "".join(f"  {k}: {'; '.join(why)}\n" for k, why in failed.items()))
+    if kind == "ladders":
+        E.write_csv(scores_all, out / "ladder_scores.csv")
+        profile = ""
+        if per_run_scores:
+            E.plot_ladder_profile(per_run_scores, course, out / "profile.png")
+            profile = E.format_ladders(per_run_scores, course)
+        text = (header + f"Ladders: {', '.join(tracks)}\n\n" + profile
+                + "\nPer ladder and section\n\n" + "\n".join(blocks))
+    else:
+        compare = ("" if not per_run_rows else E.compare_gauntlet(per_run_rows) if kind == "gauntlet"
+                   else E.compare_beacon(per_run_rows))
+        text = header + "\n" + "\n".join(blocks) + "\n" + compare
+    (out / "summary.txt").write_text(text)
+    return text, run_meta, videos
 
 
 def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds: list[int],
-               label: str, out: Path, run_meta: list, tag: str | None = None
+               label: str, out: Path, run_meta: list, videos: list, tag: str | None = None
                ) -> tuple[list[dict], list[dict]]:
-    """Run one gauntlet-kind course (a ladder: ``tag`` = its name) or the beacon field."""
+    """Run one gauntlet-kind course (a ladder: ``tag`` = its name) or the beacon field.
+    With --video, saves each seed's recording and adds it to ``videos`` for main to render."""
     import mujoco
 
     from quadruped_rl.evaluation import render
@@ -286,8 +669,7 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
                 meta["course_sections"] = [{"label": s.label, "x0": s.x0, "x1": s.x1,
                                             "mode": s.mode} for s in C.gauntlet_sections(course)]
             render.save_recording(rec, rollout, model, meta)
-            for r in args.robots:
-                render.render_video(model, rollout, meta, [rec / f"video_robot{r}.mp4"], robot=r)
+            videos.append((rec, list(args.robots)))
             print(f"  recording: {rec}  (python scripts/replay.py {rec})")
 
     run_meta.append({"run": label, **({"ladder": tag} if tag else {}),
@@ -301,4 +683,4 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

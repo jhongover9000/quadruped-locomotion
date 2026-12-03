@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from quadruped_rl.evaluation import render
-from quadruped_rl.evaluation.rollout import SCENARIOS, fixed_command_task, make_schedule
+from quadruped_rl.evaluation.rollout import SCENARIOS, eval_task, fixed_command_task, make_schedule
 
 T, N, DT = 200, 3, 0.02
 
@@ -54,6 +54,17 @@ def test_fixed_command_task_pins_the_sampler():
     assert out["commands"]["lin_vel_x"] == [0.8, 0.8] and out["commands"]["ang_vel_z"] == [-0.2, -0.2]
     assert out["commands"]["standing_fraction"] == 0.0
     assert task["commands"]["lin_vel_x"] == [-1, 1]       # input left alone
+
+
+def test_eval_task_turns_heading_commands_off():
+    task = {"commands": {"lin_vel_x": [-1, 1], "lin_vel_y": [-0.5, 0.5], "ang_vel_z": [-1, 1],
+                         "heading_fraction": 0.7}}
+    out = eval_task(task)
+    assert out["commands"]["heading_fraction"] == 0.0
+    assert task["commands"]["heading_fraction"] == 0.7     # input left alone
+    plain = {"commands": {"lin_vel_x": [-1, 1]}}
+    assert eval_task(plain) is plain                       # nothing to change
+    assert eval_task({"motions": {}}) == {"motions": {}}   # tracking tasks have no commands
 
 
 def test_valid_mask_skips_settling_and_falls():
@@ -191,3 +202,88 @@ def test_summary_lists_spawn_tiles_of_every_robot():
     text = render.format_summary(render.summarize(rollout, meta), meta).split("Spawn tiles")[1]
     listed = [int(line.split()[0]) for line in text.splitlines()[2:] if line.strip()[:1].isdigit()]
     assert listed == list(range(n))
+
+
+# ---- rendering errors (no OpenGL: mujoco.Renderer is replaced by a stub) ------------------
+
+GHOST_XML = """<mujoco><worldbody><geom type="plane" size="5 5 0.1"/>
+  <body name="base" pos="0 0 0.3"><freejoint/><geom type="box" size="0.2 0.1 0.05"/></body>
+</worldbody></mujoco>"""
+
+
+def _ghost_setup(monkeypatch, T=10, N=3):
+    mujoco = pytest.importorskip("mujoco")
+
+    class StubRenderer:
+        def __init__(self, model, height, width):
+            self.scene = mujoco.MjvScene(model, maxgeom=200)
+            self.shape = (height, width, 3)
+
+        def update_scene(self, data, camera=None, scene_option=None):
+            self.scene.ngeom = 0
+
+        def render(self):
+            return np.zeros(self.shape, dtype=np.uint8)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mujoco, "Renderer", StubRenderer)
+    model = mujoco.MjModel.from_xml_string(GHOST_XML)
+    qpos = np.zeros((T, N, 7))
+    qpos[:, :, 0] = np.arange(N)
+    qpos[:, :, 2] = 0.3
+    qpos[:, :, 3] = 1.0
+    rollout = {"qpos": qpos, "fell": np.zeros((T, N), bool), "command": np.zeros((T, N, 3)),
+               "base_lin_vel_b": np.zeros((T, N, 3)), "base_ang_vel_b": np.zeros((T, N, 3))}
+    meta = {"root_body": "base", "dt": 0.02}
+    return model, rollout, meta
+
+
+def test_ghost_failure_skips_ghosts_without_raising(monkeypatch, capsys):
+    model, rollout, meta = _ghost_setup(monkeypatch)
+    r = render.RolloutRenderer(model, rollout, meta, 64, 48, hud=False, arrows=False)
+    assert r.ghost_data is not r.data
+    r.frame(0, 0)                                   # ghosts work: 2 neighbours drawn
+    assert r.renderer.scene.ngeom > 0 and r.ghost_failures == 0
+
+    def broken(model, data, opt, pert, scene, rollout, t, robot, count):
+        scene.ngeom += 1                            # half-drawn ghost, then a failure
+        raise ValueError("assignment destination is read-only")
+
+    monkeypatch.setattr(render, "add_neighbors", broken)
+    for t in range(3):
+        img = r.frame(t, 1)
+        assert img.shape == (48, 64, 3)
+        assert r.renderer.scene.ngeom == 0          # the partial ghost was dropped
+    assert r.ghost_failures == 3
+    err = capsys.readouterr().err
+    assert err.count("drawing ghosts failed") == 1 and "t=0 for robot 1" in err
+    assert "read-only" in err                       # with the traceback
+
+
+def test_render_video_stride_and_ghost_count(monkeypatch, tmp_path, capsys):
+    model, rollout, meta = _ghost_setup(monkeypatch, T=10)
+    added = []
+
+    class Sink:
+        def __init__(self, path, fps, frame_stride=1):
+            added.append(("fps", fps, frame_stride))
+
+        def add(self, i, frame):
+            added.append(i)
+
+        def close(self):
+            pass
+
+    def broken(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(render, "_VideoSink", Sink)
+    monkeypatch.setattr(render, "add_neighbors", broken)
+    skipped = render.render_video(model, rollout, meta, tmp_path / "v.mp4", robot=0, width=64,
+                                  height=48, stride=2, progress=False)
+    assert added[0] == ("fps", pytest.approx(25.0), 2)   # real-time playback at half the frames
+    assert added[1:] == [0, 1, 2, 3, 4]
+    assert skipped == 5
+    assert "5 of 5 frames rendered without ghosts" in capsys.readouterr().err

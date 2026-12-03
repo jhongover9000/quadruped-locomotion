@@ -1,0 +1,318 @@
+algo:
+  name: ppo
+  default_task: flat_velocity
+  num_envs: 4096
+  steps_per_env: 24
+  max_iterations: 1500
+  learning_rate: 0.001
+  adaptive_lr_target_kl: 0.01
+  num_epochs: 5
+  num_minibatches: 4
+  clip_ratio: 0.2
+  gamma: 0.99
+  gae_lambda: 0.95
+  entropy_coef: 0.01
+  value_loss_coef: 1.0
+  max_grad_norm: 1.0
+  init_noise_std: 1.0
+  actor_hidden:
+  - 512
+  - 256
+  - 128
+  critic_hidden:
+  - 512
+  - 256
+  - 128
+  activation: elu
+  save_interval: 100
+task:
+  name: rough_velocity
+  kind: velocity
+  sim:
+    physics_dt: 0.005
+    decimation: 4
+    episode_length_s: 20.0
+  terrain:
+    type: curriculum
+    tile_size:
+    - 8.0
+    - 8.0
+    levels: 10
+    tiles_per_level: 20
+    max_init_level: 5
+    sub_terrains:
+      flat: 0.1
+      pyramid_stairs:
+        proportion: 0.15
+        step_height_range:
+        - 0.0
+        - 0.1
+      pyramid_stairs_inv:
+        proportion: 0.15
+        step_height_range:
+        - 0.0
+        - 0.1
+      hf_pyramid_slope:
+        proportion: 0.2
+        slope_range:
+        - 0.0
+        - 0.6
+      hf_pyramid_slope_inv:
+        proportion: 0.2
+        slope_range:
+        - 0.0
+        - 0.6
+      random_rough: 0.1
+      wave_terrain: 0.1
+    play_difficulty_range:
+    - 0.0
+    - 1.0
+  commands:
+    resample_interval_s: 10.0
+    standing_fraction: 0.1
+    lin_vel_x:
+    - -1.0
+    - 1.0
+    lin_vel_y:
+    - -0.5
+    - 0.5
+    ang_vel_z:
+    - -1.0
+    - 1.0
+    heading_fraction: 0.7
+    heading_stiffness: 1.0
+  observations:
+    actor:
+    - base_ang_vel
+    - projected_gravity
+    - velocity_command
+    - joint_pos_rel
+    - joint_vel
+    - last_action
+    critic:
+    - base_lin_vel
+    - base_ang_vel
+    - projected_gravity
+    - velocity_command
+    - joint_pos_rel
+    - joint_vel
+    - last_action
+    - foot_contacts
+    - height_scan
+    noise:
+      base_ang_vel: 0.2
+      projected_gravity: 0.05
+      joint_pos_rel: 0.01
+      joint_vel: 1.5
+  action:
+    type: joint_position_residual
+    scale: 0.25
+    scale_mode: absolute
+  rewards:
+    track_lin_vel_xy: 1.0
+    track_ang_vel_z: 0.5
+    lin_vel_z: -2.0
+    ang_vel_xy: -0.05
+    flat_orientation: -0.2
+    torques: 0.0
+    joint_acc: -2.5e-07
+    action_rate: -0.01
+    joint_pos_limits: -10.0
+    feet_air_time: 1.0
+    undesired_contacts: -1.0
+    base_height: 0.0
+    foot_clearance: 0.0
+    feet_slip: -2.0
+    feet_stumble: 0.0
+    base_height_band: -100.0
+    knee_bend: -0.3
+    torques_rated: -0.015
+    torque_rate: 0.0
+    feet_impact: 0.0
+    stand_still: 0.0
+  reward_ramps:
+    torques_rated:
+      start_steps: 7200
+      end_steps: 24000
+      start_scale: 0.0
+  reward_params:
+    tracking_sigma: 0.25
+    air_time_target: 0.5
+    base_height_target: null
+    foot_clearance_target: 0.07
+    foot_clearance_std: 0.01
+    foot_clearance_tanh_mult: 2.0
+    stumble_force_ratio: 2.0
+    base_height_band:
+    - 0.43
+    - 0.47
+    knee_min_bend: 0.9
+    impact_force_k: 1.5
+  clip_reward_at_zero: true
+  terminations:
+    base_contact: true
+    bad_orientation_rad: null
+  curriculum:
+    promote_requires_timeout: true
+robot:
+  name: astra_stance2
+  model_path: assets/robots/astra/mjcf/astra.xml
+  base_body: trunk
+  foot_geoms:
+  - FR_foot_collision
+  - FL_foot_collision
+  - RR_foot_collision
+  - RL_foot_collision
+  foot_sites:
+  - FR
+  - FL
+  - RR
+  - RL
+  collision_geoms: .*_collision\d*
+  base_contact_geoms:
+  - trunk_collision
+  - trunk_collision2
+  - trunk_collision3
+  - trunk_collision4
+  - trunk_collision5
+  undesired_contact_geoms:
+  - .*_thigh_collision\d*
+  - .*_calf_collision\d*
+  joint_names:
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+  default_joint_pos:
+  - 0.2
+  - 0.65
+  - -1.1
+  - -0.2
+  - 0.65
+  - -1.1
+  - 0.2
+  - 0.65
+  - -1.1
+  - -0.2
+  - 0.65
+  - -1.1
+  base_height_nominal: 0.4808
+  mass_nominal: 17.0
+  actuator:
+    model: dc_motor
+    kp:
+    - 50
+    - 50
+    - 80
+    kd:
+    - 2
+    - 2
+    - 3.2
+    torque_limit:
+    - 30
+    - 30
+    - 30
+    velocity_limit:
+    - 20
+    - 20
+    - 20
+    armature:
+    - 0.015
+    - 0.015
+    - 0.015
+    frictionloss:
+    - 0.2
+    - 0.2
+    - 2
+    viscous_damping: null
+    continuous_torque:
+    - 5
+    - 5
+    - 5
+    params:
+      saturation_effort: 250
+      no_load_speed: 22.6
+  domain_randomization:
+    friction:
+    - 0.3
+    - 1.5
+    added_base_mass:
+    - -1.36
+    - 2.72
+    base_com_offset:
+    - -0.035
+    - 0.035
+    kp_scale:
+    - 0.9
+    - 1.1
+    kd_scale:
+    - 0.9
+    - 1.1
+    motor_strength:
+    - 0.9
+    - 1.1
+    frictionloss_scale:
+    - 1.0
+    - 1.25
+    armature_scale:
+    - 0.5
+    - 1.5
+    encoder_bias: 0.015
+    action_delay_steps:
+    - 0
+    - 1
+    push_interval_s:
+    - 5.0
+    - 10.0
+    push_velocity: 0.59
+  hardware:
+    urdf_joint_names:
+    - FR_j1
+    - FR_j2
+    - FR_j3
+    - FL_j1
+    - FL_j2
+    - FL_j3
+    - RR_j1
+    - RR_j2
+    - RR_j3
+    - RL_j1
+    - RL_j2
+    - RL_j3
+    sign:
+    - 1
+    - -1
+    - 1
+    - -1
+    - -1
+    - 1
+    - 1
+    - -1
+    - 1
+    - -1
+    - -1
+    - 1
+    offset:
+    - 0
+    - 1.5707963
+    - 3.1415927
+    - 0
+    - 1.5707963
+    - 3.1415927
+    - 0
+    - 1.5707963
+    - 3.1415927
+    - 0
+    - 1.5707963
+    - 3.1415927
+seed: 1
+preset: astra_K_heading
+overrides: []

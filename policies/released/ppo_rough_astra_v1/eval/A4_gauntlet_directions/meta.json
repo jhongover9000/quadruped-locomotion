@@ -1,0 +1,538 @@
+{
+  "created": "2026-12-01T23:38:07",
+  "git": "7803b7cea5c43c2ab50de260c1513b01454c8850-dirty",
+  "course_name": "gauntlet_directions",
+  "course": {
+    "kind": "gauntlet",
+    "seed": 2301,
+    "lane_width_m": 2.0,
+    "spawn_x_m": 1.0,
+    "finish_margin_m": 1.0,
+    "hfield_resolution_m": 0.05,
+    "border_width_m": 10.0,
+    "time_limit_factor": 3.0,
+    "default_seeds": [
+      1000
+    ],
+    "controller": {
+      "speed": 0.8,
+      "mode_speeds": {
+        "backward": 0.5,
+        "left": 0.35,
+        "right": 0.35,
+        "diag_fl": 0.5,
+        "diag_fr": 0.5,
+        "diag_bl": 0.5,
+        "diag_br": 0.5
+      },
+      "k_y": 1.0,
+      "vy_max": 0.3,
+      "k_yaw": 1.5,
+      "wz_max": 1.0,
+      "transition_deg": 15.0,
+      "transition_speed_factor": 0.3
+    },
+    "sections": [
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "mode": "forward",
+        "label": "start"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "mode": "left",
+        "label": "left"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "mode": "right",
+        "label": "right"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "mode": "backward",
+        "label": "backward"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "mode": "diag_fl",
+        "label": "diagonal"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "mode": "spin",
+        "spin_deg": 360,
+        "label": "spin"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": 10,
+        "mode": "left",
+        "label": "side up 10"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "mode": "left",
+        "label": "side top"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": -10,
+        "mode": "right",
+        "label": "side down 10"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": 10,
+        "mode": "forward",
+        "label": "fwd up 10"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": -10,
+        "mode": "backward",
+        "label": "back down 10"
+      },
+      {
+        "type": "rough",
+        "length_m": 5.0,
+        "amplitude_m": 0.03,
+        "cell_m": 0.1,
+        "mode": "diag_fr",
+        "label": "diag rough"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "friction": 0.4,
+        "mode": "left",
+        "label": "side slippery"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.05,
+        "direction": "up",
+        "mode": "backward",
+        "label": "back curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "mode": "backward",
+        "label": "back curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.05,
+        "direction": "down",
+        "mode": "backward",
+        "label": "back curb down"
+      },
+      {
+        "type": "stairs",
+        "n": 3,
+        "rise_m": 0.06,
+        "tread_m": 0.3,
+        "direction": "up",
+        "mode": "forward",
+        "label": "fwd stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "mode": "forward",
+        "label": "fwd stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 3,
+        "rise_m": 0.06,
+        "tread_m": 0.3,
+        "direction": "down",
+        "mode": "forward",
+        "label": "fwd stairs down"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "mode": "forward",
+        "label": "finish"
+      }
+    ]
+  },
+  "seeds": [
+    1000
+  ],
+  "num_envs": 16,
+  "speed": null,
+  "time_limit_override_s": null,
+  "tracks": null,
+  "runs": [
+    {
+      "run": "astra_J_rough_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_J_rough_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_J_rough_s0@model_3000",
+      "run_dir": "outputs/ppo/rough_velocity/astra_J_rough_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_J_rough_s0/checkpoints/model_3000.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_K_heading_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_K_heading_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_K_heading_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_K_heading_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_K_heading_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_K_heading_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_L_torque_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_L_torque_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_L_torque_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_L_torque_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_L_torque_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_L_torque_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_M_tall_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_M_tall_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_M_tall_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_M_tall_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_M_tall_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_M_tall_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_N_stand_s0@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_N_stand_s0",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_N_stand_s0/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    },
+    {
+      "run": "astra_N_stand_s1@model_1500",
+      "run_dir": "outputs/ppo/rough_velocity/astra_N_stand_s1",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_N_stand_s1/checkpoints/model_1500.pt",
+      "robot": "astra_stance2",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -1.0,
+          1.0
+        ],
+        "lin_vel_y": [
+          -0.5,
+          0.5
+        ],
+        "ang_vel_z": [
+          -1.0,
+          1.0
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    }
+  ],
+  "command": "scripts/course.py outputs/ppo/rough_velocity/astra_J_rough_s0 outputs/ppo/rough_velocity/astra_J_rough_s1 outputs/ppo/rough_velocity/astra_J_rough_s0 outputs/ppo/rough_velocity/astra_K_heading_s0 outputs/ppo/rough_velocity/astra_K_heading_s1 outputs/ppo/rough_velocity/astra_L_torque_s0 outputs/ppo/rough_velocity/astra_L_torque_s1 outputs/ppo/rough_velocity/astra_M_tall_s0 outputs/ppo/rough_velocity/astra_M_tall_s1 outputs/ppo/rough_velocity/astra_N_stand_s0 outputs/ppo/rough_velocity/astra_N_stand_s1 --course gauntlet_directions --checkpoint model_1500.pt model_1500.pt model_3000.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt model_1500.pt --out outputs/courses/A4_gauntlet_directions"
+}

@@ -16,6 +16,11 @@ commands:
   lin_vel_x: [-1.0, 1.0]      # m/s
   lin_vel_y: [-0.5, 0.5]      # m/s
   ang_vel_z: [-1.0, 1.0]      # rad/s
+  # Heading commands (legged_gym): this share of envs also samples a heading in [-pi, pi]
+  # and its wz is heading_stiffness * heading error each step (clipped to ang_vel_z), so the
+  # robot turns, then walks straight. 0: wz is sampled for every env. Evaluation sets it to 0.
+  heading_fraction: 0.0
+  heading_stiffness: 1.0      # rad/s per rad of heading error
 
 observations:
   # Actor: only what the real robot can measure. Terms live in envs/observations.py.
@@ -56,6 +61,7 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
   torques_rated: 0.0          # - : sum of (tau / continuous_torque)^2, torque_limit if no rating
   torque_rate: 0.0            # - : sum of ((tau_t - tau_t-1) / continuous_torque)^2 (as torques_rated)
   feet_impact: 0.0            # - : sum of (max(0, |F_z| - impact_force_k * m g / 4) / (m g))^2
+  stand_still: 0.0            # - : sum of |q - q_default| (rad) while the command is ~zero
 
 # Linear weight ramps, in env steps (env.common_step_counter). One PPO iteration is
 # steps_per_env env steps (24 in algorithms/ppo.yaml), so iteration i = 24 * i steps.

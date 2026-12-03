@@ -125,6 +125,25 @@ def test_checkpoint_from_another_trainer_is_named_in_the_error(tmp_path):
         require_format(ours, "amp", tmp_path / "a.pt")
 
 
+def test_resumed_run_records_the_absolute_end(tmp_path):
+    """train.py --resume CKPT --max-iterations M saves max_iterations = CKPT's iteration + M,
+    so --continue-run on that run goes on to the same end point."""
+    torch = pytest.importorskip("torch")
+    from quadruped_rl.algorithms.checkpoints import checkpoint_iteration, resume_target
+
+    files = {"ppo": {"model": {}, "optimizer": {}, "learning_rate": 1e-3, "iteration": 1500},
+             "rsl": {"actor_state_dict": {}, "iter": 299},
+             "mpc": {"mpc": {}, "kinematics": {}, "rigid_body": {}}}
+    for name, ckpt in files.items():
+        torch.save(ckpt, tmp_path / f"{name}.pt")
+    assert checkpoint_iteration(tmp_path / "ppo.pt") == 1500
+    assert checkpoint_iteration(tmp_path / "rsl.pt") == 299
+    assert checkpoint_iteration(tmp_path / "mpc.pt") is None
+    assert resume_target(tmp_path / "ppo.pt", 1500) == 3000
+    assert resume_target(tmp_path / "rsl.pt", 100) == 399
+    assert resume_target(tmp_path / "mpc.pt", 0) == 0                 # no iteration: extra alone
+
+
 PPO_ALGO = {"steps_per_env": 8, "learning_rate": 1e-3, "num_epochs": 1, "num_minibatches": 1,
             "clip_ratio": 0.2, "gamma": 0.99, "gae_lambda": 0.95, "entropy_coef": 0.0,
             "value_loss_coef": 1.0, "max_grad_norm": 1.0, "init_noise_std": 0.5,

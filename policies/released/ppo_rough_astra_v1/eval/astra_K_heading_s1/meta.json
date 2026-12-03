@@ -1,0 +1,297 @@
+{
+  "created": "2026-12-01T23:40:15",
+  "run_dir": "outputs/ppo/rough_velocity/astra_K_heading_s1",
+  "run_name": "ppo/rough_velocity/astra_K_heading_s1",
+  "checkpoint": "outputs/ppo/rough_velocity/astra_K_heading_s1/checkpoints/model_1500.pt",
+  "checkpoint_name": "model_1500.pt",
+  "task_name": "rough_velocity",
+  "robot_name": "astra_stance2",
+  "scenario": "tour",
+  "segments": [
+    {
+      "label": "stand",
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "start_s": 0.0,
+      "end_s": 2.0
+    },
+    {
+      "label": "walk forward 0.5 m/s",
+      "command": [
+        0.5,
+        0.0,
+        0.0
+      ],
+      "start_s": 2.0,
+      "end_s": 6.0
+    },
+    {
+      "label": "forward 1.0 m/s",
+      "command": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "start_s": 6.0,
+      "end_s": 10.0
+    },
+    {
+      "label": "backward 0.5 m/s",
+      "command": [
+        -0.5,
+        0.0,
+        0.0
+      ],
+      "start_s": 10.0,
+      "end_s": 14.0
+    },
+    {
+      "label": "sideways left 0.4 m/s",
+      "command": [
+        0.0,
+        0.4,
+        0.0
+      ],
+      "start_s": 14.0,
+      "end_s": 17.0
+    },
+    {
+      "label": "sideways right 0.4 m/s",
+      "command": [
+        0.0,
+        -0.4,
+        0.0
+      ],
+      "start_s": 17.0,
+      "end_s": 20.0
+    },
+    {
+      "label": "turn left 1.0 rad/s",
+      "command": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "start_s": 20.0,
+      "end_s": 23.0
+    },
+    {
+      "label": "turn right 1.0 rad/s",
+      "command": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "start_s": 23.0,
+      "end_s": 26.0
+    },
+    {
+      "label": "forward + turn",
+      "command": [
+        0.5,
+        0.0,
+        0.5
+      ],
+      "start_s": 26.0,
+      "end_s": 30.0
+    },
+    {
+      "label": "stand",
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "start_s": 30.0,
+      "end_s": 32.0
+    }
+  ],
+  "dt": 0.019999999552965164,
+  "num_envs": 16,
+  "seed": 0,
+  "root_body": "robot/trunk",
+  "mass": 17.000040000000002,
+  "joint_names": [
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint"
+  ],
+  "foot_names": [
+    "FR",
+    "FL",
+    "RR",
+    "RL"
+  ],
+  "torque_limits": [
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0,
+    30.0
+  ],
+  "command": null,
+  "kind": "velocity",
+  "continuous_torque": [
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0,
+    5.0
+  ],
+  "terrain_tiles": [
+    {
+      "robot": 0,
+      "row": 1,
+      "col": 0,
+      "type": "pyramid_stairs",
+      "difficulty": 0.7816,
+      "slope_deg": null
+    },
+    {
+      "robot": 1,
+      "row": 2,
+      "col": 0,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.6949,
+      "slope_deg": 22.63
+    },
+    {
+      "robot": 2,
+      "row": 1,
+      "col": 0,
+      "type": "pyramid_stairs",
+      "difficulty": 0.7816,
+      "slope_deg": null
+    },
+    {
+      "robot": 3,
+      "row": 2,
+      "col": 0,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.6949,
+      "slope_deg": 22.63
+    },
+    {
+      "robot": 4,
+      "row": 3,
+      "col": 1,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.2459,
+      "slope_deg": 8.39
+    },
+    {
+      "robot": 5,
+      "row": 4,
+      "col": 1,
+      "type": "pyramid_stairs_inv",
+      "difficulty": 0.1739,
+      "slope_deg": null
+    },
+    {
+      "robot": 6,
+      "row": 3,
+      "col": 1,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.2459,
+      "slope_deg": 8.39
+    },
+    {
+      "robot": 7,
+      "row": 3,
+      "col": 2,
+      "type": "flat",
+      "difficulty": 0.7841,
+      "slope_deg": null
+    },
+    {
+      "robot": 8,
+      "row": 2,
+      "col": 2,
+      "type": "hf_pyramid_slope_inv",
+      "difficulty": 0.4797,
+      "slope_deg": 16.06
+    },
+    {
+      "robot": 9,
+      "row": 3,
+      "col": 2,
+      "type": "flat",
+      "difficulty": 0.7841,
+      "slope_deg": null
+    },
+    {
+      "robot": 10,
+      "row": 0,
+      "col": 3,
+      "type": "pyramid_stairs_inv",
+      "difficulty": 0.9506,
+      "slope_deg": null
+    },
+    {
+      "robot": 11,
+      "row": 2,
+      "col": 3,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.0374,
+      "slope_deg": 1.29
+    },
+    {
+      "robot": 12,
+      "row": 3,
+      "col": 3,
+      "type": "pyramid_stairs_inv",
+      "difficulty": 0.013,
+      "slope_deg": null
+    },
+    {
+      "robot": 13,
+      "row": 4,
+      "col": 4,
+      "type": "hf_pyramid_slope",
+      "difficulty": 0.4282,
+      "slope_deg": 14.41
+    },
+    {
+      "robot": 14,
+      "row": 3,
+      "col": 4,
+      "type": "pyramid_stairs",
+      "difficulty": 0.2048,
+      "slope_deg": null
+    },
+    {
+      "robot": 15,
+      "row": 3,
+      "col": 4,
+      "type": "pyramid_stairs",
+      "difficulty": 0.2048,
+      "slope_deg": null
+    }
+  ]
+}

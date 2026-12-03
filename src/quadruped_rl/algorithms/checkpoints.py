@@ -34,6 +34,22 @@ def load_checkpoint(path: Path, device: str = "cpu") -> dict:
         return torch.load(path, map_location=device, weights_only=False)
 
 
+def checkpoint_iteration(path: Path) -> int | None:
+    """The training iteration a checkpoint was saved at (None: the file records none, as the
+    MPC controller's). Our trainers and SuperMimic store ``iteration``, rsl_rl ``iter``."""
+    ckpt = load_checkpoint(path)
+    for key in ("iteration", "iter"):
+        if key in ckpt:
+            return int(ckpt[key])
+    return None
+
+
+def resume_target(checkpoint: Path, extra: int) -> int:
+    """The absolute end iteration of a run resumed from ``checkpoint`` that trains ``extra``
+    more (every trainer counts --resume iterations from the checkpoint's own)."""
+    return (checkpoint_iteration(checkpoint) or 0) + int(extra)
+
+
 def checkpoint_format(ckpt: dict) -> str:
     for name, keys in _SIGNATURES.items():
         if all(k in ckpt for k in keys):

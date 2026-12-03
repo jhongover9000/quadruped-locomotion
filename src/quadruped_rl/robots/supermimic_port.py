@@ -8,9 +8,10 @@ from our robot YAML and model, so the YAML stays the one place robot numbers are
     <supermimic>/configs/robots/<name>.yaml             retargeting: legs, stance
     <supermimic>/src/supermimic/robots/<name>.py        training spec (generated, do not edit)
     <supermimic>/src/supermimic/robots/__init__.py      one registry line
-    configs/algorithms/supermimic.yaml                  backend.robot_specs entry
+    configs/algorithms/{supermimic,deepmimic}.yaml      backend.robot_specs entry
 
 Run it again after any change to the robot YAML (scripts/import_robot.py --sync <name>).
+If any step fails, every file the call wrote is put back as it was.
 Quantities SuperMimic tunes per robot size (reward widths, reset noise, push speeds,
 world-model scales) are scaled from the Go1 spec by standing height; the world-model scales
 should then be measured (scripts/calibrate_scales.py there) and stored under ``supermimic:``
@@ -24,6 +25,7 @@ import math
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import mujoco
@@ -33,6 +35,8 @@ from quadruped_rl.utils.paths import REPO_ROOT
 LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
+# Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
+ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
 
 class PortError(ValueError):
@@ -74,8 +78,23 @@ def _stand_height(model: mujoco.MjModel, home: list[float]) -> float:
 
 
 def retarget_yaml(robot, xml_rel: str) -> str:
+    """The retargeting config. Its stance is (thigh, calf) of the front right leg, with the
+    front right hip first when it is not 0: SuperMimic reads [hip, thigh, calf] as hip on the
+    right legs and -hip on the left ones (the abad mirror, as in the spec's HOME)."""
     q = dict(zip(robot.joint_names, robot.default_joint_pos))
+    hip = float(q["FR_hip_joint"])
+    for leg in LEGS:
+        want = hip if leg in ("FR", "RR") else -hip
+        if abs(q[f"{leg}_hip_joint"] - want) > 1e-4:
+            raise PortError(f"{robot.name}: default hip angles {[q[f'{l}_hip_joint'] for l in LEGS]} ({list(LEGS)}) "
+                            "are not one abduction mirrored left-right (FR = RR = -FL = -RL), which is all "
+                            "the SuperMimic retargeting stance can describe")
     front = (q["FR_thigh_joint"], q["FR_calf_joint"])
+    if round(hip, 4) != 0:
+        stance = (f"stance: [{hip:.4f}, {front[0]:.4f}, {front[1]:.4f}]   # (hip, thigh, calf) of the standing pose; "
+                  "hip on FR/RR, -hip on FL/RL\n")
+    else:
+        stance = f"stance: [{front[0]:.4f}, {front[1]:.4f}]   # (thigh, calf) of the standing pose\n"
     legs = "\n".join(f"  {leg}: [{leg}_hip_joint, {leg}_thigh_joint, {leg}_calf_joint, {leg}]"
                      for leg in ("FL", "FR", "RL", "RR"))
     return (f"# {robot.name}. GENERATED from quadruped-locomotion configs/robots/{robot.name}.yaml by\n"
@@ -84,8 +103,7 @@ def retarget_yaml(robot, xml_rel: str) -> str:
             f"# leg: [abad joint, thigh joint, calf joint, foot site]\nlegs:\n{legs}\n"
             "geoms:\n  foot: FL_foot_collision   # sphere: its radius is the foot radius\n"
             "  trunk: trunk_collision    # box: trunk-ground check\n"
-            f"knee_sign: {-1 if front[1] < 0 else 1}\n"
-            f"stance: [{front[0]:.4f}, {front[1]:.4f}]   # (thigh, calf) of the standing pose\n")
+            f"knee_sign: {-1 if front[1] < 0 else 1}\n" + stance)
 
 
 def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrides: dict) -> str:
@@ -340,6 +358,26 @@ def _insert_once(path: Path, pattern: str, line: str, present: str) -> bool:
     return True
 
 
+def add_robot_spec(algo_yaml: Path, name: str) -> bool:
+    """Map ``name`` to the RobotSpec of the same name in ``algo_yaml``'s backend.robot_specs."""
+    return _insert_once(Path(algo_yaml), r"^  robot_specs:.*(\n    [a-z0-9_]+: [a-z0-9_]+)*", f"    {name}: {name}",
+                        rf"^    {name}: ")
+
+
+def task_action_cfg(preset: str | None = None) -> dict:
+    """The ``action`` block of the velocity task a policy was trained with: the task an
+    experiment preset resolves to, with the preset's overrides, as scripts/train.py builds it
+    (no preset: flat_velocity)."""
+    from quadruped_rl.utils.config import apply_dotted, load_group, load_preset
+
+    if not preset:
+        return dict(load_group("tasks", "flat_velocity").get("action") or {})
+    cfg = load_preset(preset)
+    task_name = cfg.get("task_name") or load_group("algorithms", cfg.get("algo") or "ppo")["default_task"]
+    task = apply_dotted(load_group("tasks", task_name), cfg.get("task"))
+    return dict(task.get("action") or {})
+
+
 def action_scales(robot, action_cfg: dict) -> list[float]:
     """Per-joint action scale of the velocity tasks (envs/builder.py make_action)."""
     scale = float(action_cfg.get("scale", 0.25))
@@ -348,9 +386,55 @@ def action_scales(robot, action_cfg: dict) -> list[float]:
     return [scale] * robot.num_joints
 
 
-def sync(robot, raw: dict, supermimic_root: Path, action_cfg: dict | None = None) -> list[str]:
+class _Rollback:
+    """Records the files and directories a sync is about to write, and puts them back as they
+    were (or removes them, if they did not exist) when the sync fails."""
+
+    def __init__(self) -> None:
+        self._tmp = Path(tempfile.mkdtemp(prefix="supermimic_sync_"))
+        self._saved: list[tuple[Path, Path | None]] = []
+
+    def save(self, path: Path) -> None:
+        if any(p == path for p, _ in self._saved):
+            return
+        backup = None
+        if path.exists():
+            backup = self._tmp / str(len(self._saved))
+            (shutil.copytree if path.is_dir() else shutil.copy2)(path, backup)
+        self._saved.append((path, backup))
+
+    def restore(self) -> None:
+        for path, backup in reversed(self._saved):
+            if path.is_dir():
+                shutil.rmtree(path)
+            elif path.exists():
+                path.unlink()
+            if backup is not None:
+                (shutil.copytree if backup.is_dir() else shutil.copy2)(backup, path)
+        self.discard()
+
+    def discard(self) -> None:
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+
+def _load_retarget(root: Path, cfg: Path):
+    """SuperMimic's retargeting robot for ``cfg``: its own checks (leg geometry, axes, foot sites)."""
+    sys.path.insert(0, str(root / "src"))
+    try:
+        from quadmotion.robot import load_robot as load_retarget
+
+        return load_retarget(cfg)
+    finally:
+        sys.path.remove(str(root / "src"))
+
+
+def sync(robot, raw: dict, supermimic_root: Path, action_cfg: dict | None = None,
+         algo_configs: tuple[Path, ...] = ALGO_CONFIGS) -> list[str]:
     """Write the robot into the SuperMimic repository. Returns the paths written.
-    ``action_cfg``: the velocity task's ``action`` block, so both policies scale actions alike."""
+    ``action_cfg``: the ``action`` block of the velocity task the PPO policy is trained with
+    (``task_action_cfg``), so both policies scale actions alike. ``algo_configs``: the
+    algorithm YAMLs that get the backend.robot_specs entry. On any failure, every file
+    written here is restored (or removed, if it is new) before the error propagates."""
     name = robot.name
     if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in ("g1", "rover", "go1", "spec"):
         raise PortError(f"robot name '{name}' cannot be used as a SuperMimic module name")
@@ -359,8 +443,24 @@ def sync(robot, raw: dict, supermimic_root: Path, action_cfg: dict | None = None
     if not (robots_dir / "__init__.py").exists():
         raise PortError(f"{root} is not the SuperMimic repository (no src/supermimic/robots)")
     model = check_layout(robot)
+    rollback = _Rollback()
+    try:
+        written = _write(robot, raw, root, robots_dir, model, action_cfg, algo_configs, rollback)
+    except BaseException:
+        rollback.restore()
+        raise
+    rollback.discard()
+    return written
 
+
+def _write(robot, raw: dict, root: Path, robots_dir: Path, model: mujoco.MjModel, action_cfg: dict | None,
+           algo_configs: tuple[Path, ...], rollback: _Rollback) -> list[str]:
+    name = robot.name
     asset_dir = robots_dir / "assets" / name
+    cfg = root / "configs" / "robots" / f"{name}.yaml"
+    spec = robots_dir / f"{name}.py"
+    for path in (asset_dir, cfg, spec, robots_dir / "__init__.py", *algo_configs):
+        rollback.save(Path(path))
     asset_dir.mkdir(parents=True, exist_ok=True)
     text = robot.model_file.read_text()
     meshdir = re.search(r'meshdir="([^"]*)"', text)
@@ -374,29 +474,20 @@ def sync(robot, raw: dict, supermimic_root: Path, action_cfg: dict | None = None
     xml = asset_dir / f"{name}.xml"
     xml.write_text(text)
 
-    cfg = root / "configs" / "robots" / f"{name}.yaml"
     cfg.write_text(retarget_yaml(robot, str(xml.relative_to(root))))
     # The retargeting's own checks (leg geometry, axes, foot sites) on what was just written.
-    sys.path.insert(0, str(root / "src"))
     try:
-        from quadmotion.robot import load_robot as load_retarget
-
-        quad = load_retarget(cfg)
+        quad = _load_retarget(root, cfg)
     except AssertionError as e:
-        cfg.unlink()
         raise PortError(f"{name}: the motion retargeting cannot use this model: {e}") from e
-    finally:
-        sys.path.remove(str(root / "src"))
     if abs(quad.nominal_root_height() - robot.base_height_nominal) > 0.01:
         raise PortError(f"{name}: retargeting stance height {quad.nominal_root_height():.3f} m differs from "
                         f"base_height_nominal {robot.base_height_nominal} m (front and rear legs differ?)")
 
-    spec = robots_dir / f"{name}.py"
     spec.write_text(spec_source(robot, model, action_scales(robot, action_cfg or {}), raw.get("supermimic") or {}))
     _insert_once(robots_dir / "__init__.py", r'^    "[a-z0-9_]+": "supermimic\.robots\.[a-z0-9_]+:[a-z0-9_]+",$',
                  f'    "{name}": "supermimic.robots.{name}:{name}_spec",', rf'^\s+"{name}": "supermimic\.robots\.')
-    algo = REPO_ROOT / "configs" / "algorithms" / "supermimic.yaml"
-    _insert_once(algo, r"^  robot_specs:.*(\n    [a-z0-9_]+: [a-z0-9_]+)*", f"    {name}: {name}",
-                 rf"^    {name}: ")
-    return [str(p) for p in (xml, cfg, spec, robots_dir / "__init__.py", algo)]
+    for algo in algo_configs:
+        add_robot_spec(algo, name)
+    return [str(p) for p in (xml, cfg, spec, robots_dir / "__init__.py", *algo_configs)]
 
