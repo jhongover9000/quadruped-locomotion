@@ -27,4 +27,4 @@ Make one with
 It refuses to overwrite an existing release without `--force`. Publishing on the Hugging
 Face Hub (pick a license first; the model card has a TODO for it):
 
-    huggingface-cli upload <org>/<repo> policies/released/<release> .
+    hf upload <user>/<release> policies/released/<release> . --private

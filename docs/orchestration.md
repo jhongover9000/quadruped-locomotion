@@ -83,8 +83,10 @@ Where it stands:
   in the Log (11-26).
 - **Curriculum stall, 11-27.** Fixed in code with heading commands; K showed the fix works
   (Log, 11-27). A4 compares four variants against J.
-- **A4: waiting to run.** Four presets, 1500 iterations, seeds 0 and 1
-  (`docs/specs/a4_variants.md`). The queue is `scripts/dev/queue_phaseA4.py`:
+- **A4: done 12-02. Pick: K (`astra_K_heading`).** Four presets, 1500 iterations, seeds 0
+  and 1 (`docs/specs/a4_variants.md`; results in `outputs/courses/A4_*`, Log 12-02). K is
+  the PPO base for phase B and the first release (`ppo_rough_astra_v1`, K s1 at 1500).
+  The queue was `scripts/dev/queue_phaseA4.py`:
   ```bash
   python scripts/dev/queue_phaseA4.py --dry-run     # the plan, nothing runs
   nohup python scripts/dev/queue_phaseA4.py > /dev/null 2>&1 &
@@ -93,8 +95,13 @@ Where it stands:
   ```
   Rerun the same command to resume. Exit 3 means a child is stuck in state D (see
   Environment and gotchas): restart WSL first.
-- **Left in phase A:** the A4 results and a decision on the variants, then whatever the
-  specs list after A4. Phase B waits for that.
+- **A6: K to 3000 iterations** (`docs/specs/a6_queue.md`, `scripts/dev/queue_phaseA6.py`),
+  which also runs the Go1 B1 checks. If 3000 beats 1500 on the courses, it becomes
+  `ppo_rough_astra_v2` and the phase B baseline.
+- **Knee torque is not solved by reward shaping.** No A4 variant got the calf under the
+  5 N m rating; K is 7.3 to 7.6 N m RMS standing and 11.4 to 11.9 at 1.0 m/s. That is now a
+  hardware question (the knee heat test, the gear ratio).
+- Phase B can start (branch `amp-deepmimic`, from `ppo-tuning`).
 
 ### Astra import, 2026-11-18 (historical)
 
@@ -554,7 +561,9 @@ Done 11-18 afternoon (CPU, reviewed, adversarial review clean):
 ### Phase 3: sim2sim
 
 - [ ] **P3.1 Write `scripts/sim2sim.py` and `src/quadruped_rl/envs/backends/mujoco_cpu.py`.**
-  Both are stubs. The point is an independent check: plain MuJoCo on CPU, with the
+  Written (11-30) and run on K s0: observation self-check and ONNX check pass, no falls on
+  the flat tour. Still open: a stated tolerance against the training simulator, and harder
+  conditions (rough ground, randomisation, delay). Original task: The point is an independent check: plain MuJoCo on CPU, with the
   observation built by separate code from the training environment. Done when a trained
   policy's tracking error and fall rate there are within a stated tolerance of the
   training simulator. This is the first box in `docs/deployment_checklist.md`.
@@ -562,7 +571,9 @@ Done 11-18 afternoon (CPU, reviewed, adversarial review clean):
 ### Phase 4: sim2real
 
 - [ ] **P4.1 Write the export and runtime.** `scripts/export_policy.py` and
-  `src/quadruped_rl/deploy/{export,obs_builder,policy_runner,safety}.py` are stubs.
+  `src/quadruped_rl/deploy/{export,obs_builder,policy_runner,safety}.py` are written
+  (11-30); the export makes `policies/released/<name>/` with a Hugging Face model card.
+  Not yet measured on the Pi; the hardware interface is still open.
   Observation normalisation has to be baked into the exported file.
   Target hardware is a Raspberry Pi 4 with moteus r4.11 controllers (decision 7), which
   sets these constraints; check each against the moteus reference before relying on it:
@@ -590,9 +601,10 @@ Done 11-18 afternoon (CPU, reviewed, adversarial review clean):
 
 ### Phase 5: DeepMimic, AMP and MPC
 
-In scope by Joseph's decision of 11-16. All three are stubs today and `train.py` refuses
-them; `tests/test_compatibility.py` asserts that refusal and has to change with each one.
-They do not block phases 1 to 4 and can proceed alongside them, but code changes must not
+In scope by Joseph's decision of 11-16. All three are implemented (landed in `d96dfb0`)
+but have never trained on the GPU; the Go1 learning checks are phase B1, in the A6 queue.
+On Astra they wait for a motion library: SuperMimic has no Astra robot yet
+(`docs/specs/b2_astra_supermimic.md`). They do not block phases 1 to 4 and can proceed alongside them, but code changes must not
 land in the checkout while a pipeline validation run is using it. Order: DeepMimic first,
 because AMP reuses its motion sampling and reference-state resets; MPC is independent.
 Each gets a spec from the main session, then an implementer, then a diff review.
@@ -765,3 +777,10 @@ Each gets a spec from the main session, then an implementer, then a diff review.
 - 2026-11-29: docs brought up to date. Git: `astra-import` is being merged to `main`; the
   rest of phase A continues on a new branch `ppo-tuning`; phase B on a later branch such as
   `amp-deepmimic`.
+- 2026-12-02: A4 evaluated with both seeds. K is the only preset where both seeds finish
+  the directions course (16/16 each); ladder sums 26 and 28 against J's 26 and 17 at 1500;
+  graded falls 9 and 7, median furthest level L5. L is weaker on terrain, M has one weak
+  seed, N s1 collapsed (falls at spawn, every joint at the 30 N m clip; cause not yet
+  found). J s1 at 1500 is far below J s0, so seed spread is as large as the gaps between
+  variants. Course reruns with the same seed are not exactly reproducible (N s0 graded
+  falls 13, then 6). Decision: K is the PPO base. A6 specified (K to 3000).

@@ -1,0 +1,23 @@
+Policy: /home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v1
+ONNX: /home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v1/policy.onnx   checkpoint: /home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v1/model.pt
+Robot: astra_stance2   plain MuJoCo 3.11.0 (CPU mj_step), flat ground, nominal model, no randomization, no delay
+Control 50 Hz, physics 0.005 s, actuator dc_motor (PD + torque-speed clip in numpy every physics step)
+Observation self-check: PASS, max |diff| 1.19e-07 over 8 states (tol 1e-05)
+ONNX vs PyTorch on the tour's observations: max |diff| 7.15e-07 on 1700 observations
+Total falls: 0   safety trips: 0   control overruns: 0
+
+segment                            command        actual (mean)  rmse xy  rmse wz  falls  trips  knee rms  knee peak
+stand                    +0.00 +0.00 +0.00    -0.01 -0.00 -0.02    0.009    0.019      0      0     7.24*       7.85
+forward 0.5 m/s          +0.50 +0.00 +0.00    +0.49 +0.04 +0.00    0.066    0.043      0      0     8.46*      29.27
+forward 1.0 m/s          +1.00 +0.00 +0.00    +1.01 +0.07 +0.00    0.089    0.075      0      0     9.80*      30.00
+backward 0.5 m/s         -0.50 +0.00 +0.00    -0.43 +0.03 -0.03    0.117    0.070      0      0     6.90*      27.32
+sideways left 0.4 m/s    +0.00 +0.40 +0.00    +0.00 +0.31 -0.01    0.102    0.051      0      0     7.00*      20.92
+sideways right 0.4 m/s   +0.00 -0.40 +0.00    +0.04 -0.38 +0.00    0.059    0.037      0      0     7.94*      25.63
+turn left 1.0 rad/s      +0.00 +0.00 +1.00    +0.00 +0.06 +0.98    0.072    0.067      0      0     7.03*      30.00
+turn right 1.0 rad/s     +0.00 +0.00 -1.00    -0.01 +0.05 -0.99    0.067    0.086      0      0     7.00*      22.84
+stand                    +0.00 +0.00 +0.00    -0.00 -0.01 -0.01    0.010    0.016      0      0     7.44*       8.10
+
+Columns: command and actual are vx m/s, vy m/s, wz rad/s (trunk frame); rmse excludes the first 1 s of each segment and after each reset.
+Knee = calf joints, N m, from the applied motor torque at every physics step; rms is the largest over the four legs, peak the largest |torque|.
+* knee RMS above the continuous rating (5.0 N m).
+Safety clamps (joint-steps clamped by limit / by rate): forward 1.0 m/s 10/51; backward 0.5 m/s 1/1; sideways right 0.4 m/s 9/0; turn left 1.0 rad/s 4/0; turn right 1.0 rad/s 10/0

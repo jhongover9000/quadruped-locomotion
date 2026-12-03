@@ -1,0 +1,72 @@
+Run: outputs/ppo/rough_velocity/astra_K_heading_s1
+Checkpoint: outputs/ppo/rough_velocity/astra_K_heading_s1/checkpoints/model_1500.pt
+Task: rough_velocity   robot: astra_stance2   scenario: tour
+16 robots x 32.0 s;  falls: 0 (0 robots fell at least once)
+
+segment                                    command           actual (mean)  rmse xy  rmse wz  falls
+stand                            +0.00 +0.00 +0.00       -0.01 -0.01 -0.02    0.023    0.033      0
+walk forward 0.5 m/s             +0.50 +0.00 +0.00       +0.42 +0.02 -0.00    0.128    0.064      0
+forward 1.0 m/s                  +1.00 +0.00 +0.00       +0.94 +0.03 +0.02    0.144    0.125      0
+backward 0.5 m/s                 -0.50 +0.00 +0.00       -0.39 -0.01 -0.02    0.173    0.076      0
+sideways left 0.4 m/s            +0.00 +0.40 +0.00       +0.02 +0.29 -0.01    0.155    0.079      0
+sideways right 0.4 m/s           +0.00 -0.40 +0.00       +0.03 -0.30 +0.01    0.157    0.086      0
+turn left 1.0 rad/s              +0.00 +0.00 +1.00       +0.01 +0.03 +0.93    0.104    0.118      0
+turn right 1.0 rad/s             +0.00 +0.00 -1.00       +0.00 +0.01 -0.93    0.108    0.190      0
+forward + turn                   +0.50 +0.00 +0.50       +0.44 +0.05 +0.47    0.119    0.087      0
+stand                            +0.00 +0.00 +0.00       -0.02 -0.00 -0.02    0.052    0.046      0
+
+Columns: command and actual are vx m/s, vy m/s, wz rad/s; rmse excludes the first 1 s of each segment and after each fall.
+
+Joint torque, N m: RMS and peak |torque|, largest over the four legs (same steps as rmse)
+segment                         hip rms  thigh rms   calf rms    hip peak  thigh peak   calf peak
+stand                             2.02       4.98       7.64*        5.83        8.72       11.69
+walk forward 0.5 m/s              3.04       3.65       9.20*       15.26       30.00       30.00
+forward 1.0 m/s                   3.94       6.10*     11.85*       27.40       30.00       30.00
+backward 0.5 m/s                  3.16       6.00*      7.63*       22.46       30.00       30.00
+sideways left 0.4 m/s             3.10       5.68*      8.72*       18.04       27.75       30.00
+sideways right 0.4 m/s            4.37       5.40*      8.94*       23.03       25.81       30.00
+turn left 1.0 rad/s               4.48       5.96*      8.67*       18.24       24.33       30.00
+turn right 1.0 rad/s              4.41       5.36*      8.26*       19.78       30.00       30.00
+forward + turn                    4.06       4.70       9.13*       19.59       27.83       30.00
+stand                             2.37       5.18*      7.48*        7.90       18.02       30.00
+* RMS above the continuous torque rating (hip 5, thigh 5, calf 5 N m; robot config actuator.continuous_torque) on at least one leg.
+
+Gait (same steps as rmse): swing foot clearance median / p90 mm, thigh and calf excursion p95-p5 rad, mean calf rad, trunk m, stride Hz, duty, power W
+segment                       clear   p90  thigh   calf  calf q  trunk  stride  duty  power
+stand                           320   320   0.03   0.03   -1.04  0.659    0.05  0.75      1
+walk forward 0.5 m/s            150   576   0.34   0.28   -1.11  0.660    1.28  0.51     31
+forward 1.0 m/s                 132   372   0.63   0.64   -1.27  0.531    1.94  0.46    150
+backward 0.5 m/s                 48   151   0.59   0.26   -1.06  0.484    1.43  0.52     34
+sideways left 0.4 m/s            28   277   0.19   0.22   -1.11  0.507    1.56  0.51     24
+sideways right 0.4 m/s           26   144   0.26   0.27   -1.10  0.499    1.32  0.51     27
+turn left 1.0 rad/s              21    73   0.21   0.23   -1.08  0.500    1.82  0.51     32
+turn right 1.0 rad/s             26   348   0.29   0.29   -1.13  0.481    1.71  0.52     34
+forward + turn                   34    78   0.36   0.35   -1.15  0.432    1.42  0.50     44
+stand                          -267    21   0.07   0.08   -1.12  0.412    0.18  0.70      3
+
+Spawn tiles (sub-terrain each robot started on; slope for slope tiles):
+  robot     tile  type                  difficulty    slope  falls
+  0        1,0    pyramid_stairs              0.78        -      0
+  1        2,0    hf_pyramid_slope            0.69 22.6 deg      0
+  2        1,0    pyramid_stairs              0.78        -      0
+  3        2,0    hf_pyramid_slope            0.69 22.6 deg      0
+  4        3,1    hf_pyramid_slope            0.25  8.4 deg      0
+  5        4,1    pyramid_stairs_inv          0.17        -      0
+  6        3,1    hf_pyramid_slope            0.25  8.4 deg      0
+  7        3,2    flat                        0.78        -      0
+  8        2,2    hf_pyramid_slope_inv        0.48 16.1 deg      0
+  9        3,2    flat                        0.78        -      0
+  10       0,3    pyramid_stairs_inv          0.95        -      0
+  11       2,3    hf_pyramid_slope            0.04  1.3 deg      0
+  12       3,3    pyramid_stairs_inv          0.01        -      0
+  13       4,4    hf_pyramid_slope            0.43 14.4 deg      0
+  14       3,4    pyramid_stairs              0.20        -      0
+  15       3,4    pyramid_stairs              0.20        -      0
+
+Smoothness and efficiency (mean over 16 robots without falls; see evaluation/metrics.py):
+  velocity_tracking_error   0.2184
+  joint_jerk                2.47e+08
+  action_smoothness         1.029
+  torque_hf_fraction        0.2032
+  cost_of_transport         0.7783
+  foot_slip                 0.03128

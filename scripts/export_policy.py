@@ -244,7 +244,8 @@ def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None) -
         "## Upload",
         "",
         "```bash",
-        f"huggingface-cli upload <org>/<repo> policies/released/{name} .",
+        "hf auth login                      # once, with a write token",
+        f"hf upload <user>/{name} policies/released/{name} . --private",
         "```",
         "",
     ]
