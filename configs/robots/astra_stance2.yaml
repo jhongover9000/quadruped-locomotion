@@ -2,7 +2,12 @@
 # with the low-torque stance from scripts/dev/stance_sweep.py (2026-11-18): hip abduction
 # 0.20 rad inward (feet towards the abduction axes), thigh 0.65, calf -1.10. Same model.
 # If it wins, the importer gets a 3-value --stance (hip, thigh, calf) and astra is
-# re-imported with it; delete this file then. Do not run --sync on it.
+# re-imported with it; delete this file then.
+# Its SuperMimic files (for --algo supermimic / deepmimic / amp clips) are written with
+#   python scripts/import_robot.py --sync astra_stance2 --preset astra_K_heading
+# --preset makes the spec's action scale the K policies' absolute 0.25 rad (without it,
+# flat_velocity's effort_relative one), and the retarget config gets the 3-value stance
+# [hip, thigh, calf] that SuperMimic reads, so retargeted clips keep the 0.20 rad abduction.
 #
 # Original header of astra.yaml:
 # astra: imported from astra.urdf by scripts/import_robot.py on 2026-11-18.

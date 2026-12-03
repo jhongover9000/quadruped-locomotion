@@ -19,6 +19,7 @@ backend:
   robot_specs:                # our robot name -> RobotSpec name in the reference repository
     go1: go1
     testdog: testdog
+    astra_stance2: astra_stance2
 
 env:
   action_noise_std: 0.1       # exploration noise on actions during collection

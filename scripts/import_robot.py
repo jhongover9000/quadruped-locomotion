@@ -4,6 +4,8 @@
         --kp 20 20 20 --kd 0.5 0.5 0.5 \
         --measurements data/sysid/processed/mydog.yaml
     python scripts/import_robot.py --sync mydog        # after editing configs/robots/mydog.yaml
+    python scripts/import_robot.py --sync astra_stance2 --preset astra_K_heading
+                                                       # action settings of that preset's task
 
 From a URDF it writes (docs/robot_import.md is the guide):
 
@@ -40,6 +42,7 @@ import yaml
 from quadruped_rl.robots import supermimic_port
 from quadruped_rl.robots import urdf_import as ui
 from quadruped_rl.robots.config import robot_from_dict
+from quadruped_rl.utils.config import available
 from quadruped_rl.utils.paths import ASSET_DIR, CONFIG_DIR, REPO_ROOT
 
 
@@ -269,7 +272,10 @@ def do_sync(name: str, args) -> list[str]:
     if root is None:
         raise supermimic_port.PortError(
             "the SuperMimic repository was not found (set SUPERMIMIC_ROOT or --supermimic-root)")
-    written = supermimic_port.sync(robot, raw, root, load_group("tasks", "flat_velocity").get("action", {}))
+    preset = getattr(args, "preset", None)
+    action = supermimic_port.task_action_cfg(preset)
+    print(f"action settings from {f'preset {preset}' if preset else 'tasks/flat_velocity'}: {action}")
+    written = supermimic_port.sync(robot, raw, root, action)
     print(f"SuperMimic files for '{name}' written in {root}:")
     for p in written:
         print(f"  {p}")
@@ -315,6 +321,9 @@ def main() -> None:
     p.add_argument("--measurements", type=Path, help="YAML of bench measurements that replace CAD values")
     p.add_argument("--out-dir", type=Path, help="default: assets/robots/<name>")
     p.add_argument("--supermimic-root", help="SuperMimic repository (default: $SUPERMIMIC_ROOT, ../supermimic-quadruped)")
+    p.add_argument("--preset", choices=available("experiments"),
+                   help="experiment preset (configs/experiments/) the PPO policy trains with: its task's "
+                        "action settings set the SuperMimic spec's action scale (default: tasks/flat_velocity)")
     p.add_argument("--no-supermimic", action="store_true", help="do not write the SuperMimic files")
     p.add_argument("--force", action="store_true", help="overwrite an existing configs/robots/<name>.yaml")
     args = p.parse_args()
