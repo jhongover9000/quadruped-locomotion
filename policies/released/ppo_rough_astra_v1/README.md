@@ -5,7 +5,7 @@ tags:
 - reinforcement-learning
 - legged-locomotion
 - mujoco
-# license: TODO, the team picks one before publishing
+license: apache-2.0
 ---
 
 # ppo_rough_astra_v1
@@ -326,6 +326,13 @@ sideways left 0.4 m/s            28   277   0.19   0.22   -1.11  0.507    1.56  
 - Not yet run on hardware.
 - Heading commands were a training-only aid (70% of training environments turned to a sampled heading). On the robot, command wz directly.
 - Hardware test outcome: **TODO** (hanging, standing, gantry, free walking; see docs/deployment_checklist.md).
+
+## License
+
+Apache-2.0, for the weights and every file here. The policy was trained with PPO in
+simulation on velocity commands only; no motion-capture data went into it. (Policies trained
+on the project's retargeted motion clips, AMP or DeepMimic, inherit those sources'
+non-commercial terms and should be released as `cc-by-nc-4.0` instead.)
 
 ## Run it with onnxruntime
 

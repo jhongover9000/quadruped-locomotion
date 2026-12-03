@@ -88,7 +88,8 @@ def _fmt(values, digits: int = 3) -> str:
     return ", ".join(f"{v:.{digits}g}" for v in values)
 
 
-def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None) -> str:
+def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None,
+               license_id: str | None = None) -> str:
     src, obs, act, joints = spec["source"], spec["observation"], spec["action"], spec["joints"]
     actuator, timing, cmd, hw = spec["actuator"], spec["timing"], spec["commands"], spec["hardware"]
     n_obs, n_act = obs["dim"], act["dim"]
@@ -117,7 +118,7 @@ def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None) -
         "- reinforcement-learning",
         "- legged-locomotion",
         "- mujoco",
-        "# license: TODO, the team picks one before publishing",
+        f"license: {license_id}" if license_id else "# license: TODO, the team picks one before publishing",
         "---",
         "",
         f"# {name}",
@@ -263,6 +264,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="course/tour summary.txt files or their directories to include")
     p.add_argument("--sim2sim", action="store_true", help="run scripts/sim2sim.py on the release")
     p.add_argument("--force", action="store_true", help="replace an existing release")
+    p.add_argument("--license", help="Hugging Face license id for the model card, e.g. apache-2.0 "
+                   "(policies trained on the CC BY-NC motion clips: cc-by-nc-4.0)")
     args = p.parse_args(argv)
 
     from quadruped_rl.deploy import export
@@ -311,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             sim["text"] = (out / "summary.txt").read_text()
         else:
             print("sim2sim wrote no summary", file=sys.stderr)
-    (dest / "README.md").write_text(model_card(args.name, spec, evals, sim))
+    (dest / "README.md").write_text(model_card(args.name, spec, evals, sim, args.license))
     print(f"Wrote {dest}")
     for f in sorted(dest.rglob("*")):
         if f.is_file():
