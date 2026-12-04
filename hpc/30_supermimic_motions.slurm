@@ -11,7 +11,7 @@
 # Stage 3: the reference-motion library SuperMimic trains on (dog motion capture
 # retargeted to the robot, 50 Hz clips, with train / hard / holdout groups).
 # Skipped when the library is already there, e.g. copied from a workstation:
-#   rsync -a <workstation>:~/code/supermimic-quadruped/data/npz/go1/ $SUPERMIMIC_ROOT/data/npz/go1/
+#   rsync -a <workstation>:~/code/quadruped-locomotion/third_party/supermimic/data/npz/go1/ $SUPERMIMIC_ROOT/data/npz/go1/
 # Building it needs the raw captures in $SUPERMIMIC_ROOT/data/raw (~470 MB). Compute nodes
 # usually have no internet, so hpc/00_setup.sh downloads them on the login node.
 

@@ -1,0 +1,14 @@
+# astra_K_amp: AMP on astra_K_heading (B3, 12-03): the same robot, terrain, curriculum,
+# heading commands and rewards, plus a style reward from a discriminator trained on the
+# astra_stance2 clip library (amp.motions in configs/algorithms/amp.yaml; check it first
+# with  python scripts/motions.py --robot astra_stance2 --amp). The clips are recorded on
+# flat ground, so the base-height feature is left out (amp.base_height: none); the task
+# reward's base_height_band term keeps the trunk height. Task and style weights stay at
+# the amp.yaml defaults (0.5 / 0.5). 3000 iterations (K went on improving to 3000),
+# compared with ppo_rough_astra_v2 (K at 3000) on the courses.
+#   python scripts/train.py --preset astra_K_amp
+inherit: experiments/astra_K_heading.yaml
+algo: amp
+algo_set:
+  max_iterations: 3000
+  amp.base_height: none

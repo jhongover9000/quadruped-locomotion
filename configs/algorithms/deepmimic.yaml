@@ -16,7 +16,7 @@ max_iterations: 2000
 # env: everything SuperMimic sets except its exploration noise) so both methods train in the
 # same environment; tests/test_deepmimic.py checks it.
 backend:
-  root: null                  # reference repository; null: $SUPERMIMIC_ROOT, then ../supermimic-quadruped
+  root: null                  # reference implementation; null: $SUPERMIMIC_ROOT, then third_party/supermimic
   robot_specs:                # our robot name -> RobotSpec name in the reference repository
     go1: go1
     testdog: testdog

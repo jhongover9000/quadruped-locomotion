@@ -137,3 +137,25 @@ Implementation (worktree `agent-aa519201bbcd5026d`), 2026-11-16:
   `_extra_scalars`, `_extra_state`, `_load_extra_state` (no-ops) and a `checkpoint_kind`
   class attribute used by `load()`. The episode return logged as `Train/mean_return` stays
   the environment's task return, not the mixed reward.
+
+## Astra / rough terrain (B3 prep, 2026-12-03; `docs/specs/b3_amp_astra.md`)
+
+- **Base-height issue:** the last feature is the trunk height above the env origin. The
+  clips are recorded on flat ground, so on slopes, stairs and blocks this feature is off
+  by the terrain height and the discriminator would punish the policy for climbing.
+- **Key `amp.base_height`** (`configs/algorithms/amp.yaml`): `origin` (default, the
+  behaviour above, so Go1 runs are unchanged) or `none` (the feature is left out of both
+  `clip_features` and `env_features`: 2 J + 9 numbers per state). The discriminator is
+  sized from the same switch (`features.feature_dim`), `_on_learn_start` checks that the
+  clip and environment windows match it, and checkpoints record the mode: resuming with
+  the other mode raises (checkpoints without the key count as `origin`; `actor_only`
+  loads for play are unaffected). On rough terrain the task reward's `base_height_band`
+  term keeps the trunk height instead.
+- **Preset `astra_K_amp`:** `astra_K_heading` (rough_velocity, heading commands, J terrain
+  and rewards) with `algo: amp`, `amp.base_height: none`, 3000 iterations, weights 0.5 / 0.5:
+  `python scripts/train.py --preset astra_K_amp`.
+- **Readiness check:** `python scripts/motions.py --robot astra_stance2 --amp` selects the
+  style clips with the code AMP uses (`amp/agent.py` `style_clip_names`) and prints clips
+  per manifest group and category, the clips and seconds AMP keeps, clips whose fps is not
+  the control rate, whether the root body is in `body_names`, and the feature size per
+  mode. Exit 1 when AMP would keep no clip, a kept clip fails, or there is no library.

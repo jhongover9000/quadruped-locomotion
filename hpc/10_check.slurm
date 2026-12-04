@@ -12,7 +12,7 @@
 # GPU visible to PyTorch and Warp, the repository's tests pass, both PPO trainers train
 # for a few iterations, the MPC baseline builds, AMP and DeepMimic train for a few
 # iterations (only when the motion library exists; on a fresh cluster stage motions
-# builds it later), offscreen rendering works, and the SuperMimic reference repository is
+# builds it later), offscreen rendering works, and the vendored SuperMimic is
 # where config.sh says.
 
 # Find hpc/ (Slurm runs a copy of this file from its spool directory).

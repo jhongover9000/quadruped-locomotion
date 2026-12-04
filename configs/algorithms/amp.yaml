@@ -2,12 +2,17 @@
 # (src/quadruped_rl/algorithms/amp/). PPO settings come from ppo.yaml.
 inherit: algorithms/ppo.yaml
 name: amp
-# Flat by default: the style clips are recorded on flat ground and the base-height feature is measured from the env origin (rough_velocity is allowed).
+# Flat by default: the style clips are recorded on flat ground. rough_velocity is allowed;
+# there set amp.base_height: none (see below and configs/experiments/astra_K_amp.yaml).
 default_task: flat_velocity
 amp:
+  # Base-height feature (features.py): origin = trunk height above the env origin, which on
+  # slopes, stairs and blocks is off by the terrain height; none = left out (2 J + 9 numbers
+  # per state instead of 2 J + 10). A checkpoint only resumes with the mode it was trained with.
+  base_height: origin
   # The style: clips of the library SuperMimic trains on (50 Hz .npz, the control rate),
   # found like SuperMimic's: relative paths are tried in this repository, then in the
-  # reference repository ($SUPERMIMIC_ROOT or ../supermimic-quadruped). {robot} is our robot name.
+  # SuperMimic root ($SUPERMIMIC_ROOT, else the vendored third_party/supermimic). {robot} is our robot name.
   motions:
     dir: data/npz/{robot}
     manifest: data/npz/{robot}/manifest.csv

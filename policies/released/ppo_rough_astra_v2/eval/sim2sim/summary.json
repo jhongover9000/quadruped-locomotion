@@ -1,0 +1,320 @@
+{
+  "meta": {
+    "label": "/home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v2",
+    "onnx": "/home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v2/policy.onnx",
+    "checkpoint": "/home/aimlab/code/quadruped-locomotion/policies/released/ppo_rough_astra_v2/model.pt",
+    "robot": "astra_stance2",
+    "mujoco": "3.11.0",
+    "control_hz": 50.0,
+    "physics_dt": 0.005,
+    "actuator": "dc_motor",
+    "check_obs": "PASS, max |diff| 1.19e-07 over 8 states (tol 1e-05)",
+    "onnx_vs_torch": "max |diff| 9.54e-07 on 1700 observations",
+    "falls": 0,
+    "trips": 0,
+    "overruns": 0,
+    "knee_rating": 5.0,
+    "mean_compute_ms": 0.0,
+    "stamp": "20261203_201605",
+    "source": {
+      "run_dir": "/home/aimlab/code/quadruped-locomotion/outputs/ppo/rough_velocity/astra_K_heading_3000_s1",
+      "checkpoint": "/home/aimlab/code/quadruped-locomotion/outputs/ppo/rough_velocity/astra_K_heading_3000_s1/checkpoints/model_3000.pt",
+      "iteration": 3000,
+      "algo": "ppo",
+      "task": "rough_velocity",
+      "preset": "astra_K_heading",
+      "seed": 1,
+      "overrides": [],
+      "export_git_commit": "122e30ae157dc5973dc64037da4879a67e6755c8-dirty",
+      "training_git_commit": "not recorded in the run config",
+      "exported_at": "2026-12-03T20:16:03",
+      "release": "ppo_rough_astra_v2"
+    }
+  },
+  "segments": [
+    {
+      "label": "stand",
+      "duration_s": 3.0,
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_mean": [
+        -0.002371526128242902,
+        0.0015357758322389354,
+        -0.009597702559706158
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.0035494256379644267,
+      "rmse_wz": 0.011534569902668285,
+      "knee_rms": 7.127119955302868,
+      "knee_rms_per_leg": [
+        6.1886160056171935,
+        1.439497879752538,
+        0.24780523001888796,
+        7.127119955302868
+      ],
+      "knee_peak": 7.4874673859461085,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 100
+    },
+    {
+      "label": "forward 0.5 m/s",
+      "duration_s": 4.0,
+      "command": [
+        0.5,
+        0.0,
+        0.0
+      ],
+      "actual_mean": [
+        0.3430131193480501,
+        -0.026277192354326996,
+        -0.03154315624645132
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.17668896241358154,
+      "rmse_wz": 0.053622972877437114,
+      "knee_rms": 8.27703665513786,
+      "knee_rms_per_leg": [
+        8.27703665513786,
+        6.744186158841516,
+        6.9956392163352765,
+        7.760446606005508
+      ],
+      "knee_peak": 30.0,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "forward 1.0 m/s",
+      "duration_s": 4.0,
+      "command": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "actual_mean": [
+        0.92225283825774,
+        -0.007795849807312338,
+        -0.007994100924228066
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.09082912531353696,
+      "rmse_wz": 0.06643083186481352,
+      "knee_rms": 9.275620098252448,
+      "knee_rms_per_leg": [
+        8.132359891898771,
+        8.776442399512812,
+        9.275620098252448,
+        8.158615507723411
+      ],
+      "knee_peak": 30.0,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 5,
+      "clamped_rate": 35,
+      "samples": 150
+    },
+    {
+      "label": "backward 0.5 m/s",
+      "duration_s": 4.0,
+      "command": [
+        -0.5,
+        0.0,
+        0.0
+      ],
+      "actual_mean": [
+        -0.43687517997578756,
+        0.0023688630911502073,
+        -0.010791876813976748
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.09346446077754257,
+      "rmse_wz": 0.041955442084730434,
+      "knee_rms": 6.249883252180915,
+      "knee_rms_per_leg": [
+        6.249883252180915,
+        4.956282106796993,
+        5.274755256353597,
+        5.562865103792197
+      ],
+      "knee_peak": 22.46455309528846,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "sideways left 0.4 m/s",
+      "duration_s": 4.0,
+      "command": [
+        0.0,
+        0.4,
+        0.0
+      ],
+      "actual_mean": [
+        0.008252729949009734,
+        0.317134217840985,
+        -0.012568731311055898
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.0931181971111285,
+      "rmse_wz": 0.03859239845558409,
+      "knee_rms": 6.372582716264573,
+      "knee_rms_per_leg": [
+        6.372582716264573,
+        6.048154119730495,
+        5.4819358129715265,
+        6.0866360598994165
+      ],
+      "knee_peak": 17.968553323210344,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "sideways right 0.4 m/s",
+      "duration_s": 4.0,
+      "command": [
+        0.0,
+        -0.4,
+        0.0
+      ],
+      "actual_mean": [
+        0.006185475004239566,
+        -0.3492901528001481,
+        -0.01983818336375219
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.06703801039131678,
+      "rmse_wz": 0.0483773152807625,
+      "knee_rms": 7.348250689683358,
+      "knee_rms_per_leg": [
+        7.348250689683358,
+        4.928680132665883,
+        4.533525077404069,
+        6.371960734025276
+      ],
+      "knee_peak": 26.90346657226973,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "turn left 1.0 rad/s",
+      "duration_s": 4.0,
+      "command": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "actual_mean": [
+        -0.008831100687708595,
+        0.02939131397813391,
+        1.001733913251642
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.040193972973891705,
+      "rmse_wz": 0.06673911919612789,
+      "knee_rms": 6.751244774644058,
+      "knee_rms_per_leg": [
+        6.39589754011878,
+        4.595315202056305,
+        4.754668268153879,
+        6.751244774644058
+      ],
+      "knee_peak": 24.52897183382079,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "turn right 1.0 rad/s",
+      "duration_s": 4.0,
+      "command": [
+        0.0,
+        0.0,
+        -1.0
+      ],
+      "actual_mean": [
+        -0.006901806266092595,
+        -0.006218188134119403,
+        -1.023977792397541
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.024307577675395105,
+      "rmse_wz": 0.08382860117235788,
+      "knee_rms": 6.418861169809864,
+      "knee_rms_per_leg": [
+        6.418861169809864,
+        5.601046260682735,
+        4.861338249749385,
+        5.315256063000142
+      ],
+      "knee_peak": 16.09177858349509,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 11,
+      "clamped_rate": 0,
+      "samples": 150
+    },
+    {
+      "label": "stand",
+      "duration_s": 3.0,
+      "command": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "actual_mean": [
+        -0.0018143071029011473,
+        0.0017313831876066056,
+        0.00788739518651865
+      ],
+      "falls": 0,
+      "trips": [],
+      "rmse_xy": 0.003086085852962451,
+      "rmse_wz": 0.008274532829295083,
+      "knee_rms": 6.773220736512166,
+      "knee_rms_per_leg": [
+        6.773220736512166,
+        1.5557881180085171,
+        0.1376036298683238,
+        4.573798943292668
+      ],
+      "knee_peak": 6.792747303822102,
+      "knee_continuous_rating": 5.0,
+      "clamped_limit": 0,
+      "clamped_rate": 0,
+      "samples": 100
+    }
+  ],
+  "check_obs": {
+    "ok": true,
+    "tol": 1e-05,
+    "n_states": 8,
+    "max_abs_diff": 1.1920928955078125e-07,
+    "per_term": {
+      "base_ang_vel": 1.1920928955078125e-07,
+      "projected_gravity": 5.960464477539063e-08,
+      "velocity_command": 0.0,
+      "joint_pos_rel": 8.195638656616211e-08,
+      "joint_vel": 0.0,
+      "last_action": 0.0
+    }
+  }
+}

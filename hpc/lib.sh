@@ -13,7 +13,7 @@ source "$HPC_DIR/config.sh"
 # On a workstation (no /scratch), fall back to the checkout this file is in.
 if [[ ! -d "$PROJECT_DIR" ]]; then
   PROJECT_DIR="$(cd "$HPC_DIR/.." && pwd)"
-  [[ -d "$SUPERMIMIC_ROOT" ]] || SUPERMIMIC_ROOT="$(cd "$PROJECT_DIR/.." && pwd)/supermimic-quadruped"
+  [[ -d "$SUPERMIMIC_ROOT" ]] || SUPERMIMIC_ROOT="$PROJECT_DIR/third_party/supermimic"
   export QUADRUPED_OUTPUT_DIR="${QUADRUPED_OUTPUT_DIR_OVERRIDE:-$PROJECT_DIR/outputs}"
   PIPELINE_DIR="$QUADRUPED_OUTPUT_DIR/pipelines"
 fi

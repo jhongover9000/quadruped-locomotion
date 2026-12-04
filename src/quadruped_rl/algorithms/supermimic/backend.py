@@ -1,15 +1,16 @@
 """Bridge to the SuperMimic reference implementation (the ``supermimic`` package).
 
 The world model, imagined rollouts, BPTT policy update, tracking environment and motion
-library all live in the reference repository; this module finds it, translates this
+library all live in the reference implementation, vendored at third_party/supermimic/
+and maintained here (see VENDORED.md there); this module finds it, translates this
 repository's YAML configs into its ``TrainConfig``, and checks that the robot it simulates
 is the robot described by our robot YAML.
 
-Where the reference repository is looked for, in order:
+Where the reference implementation is looked for, in order:
 
     1. ``backend.root`` in configs/algorithms/supermimic.yaml
     2. the ``SUPERMIMIC_ROOT`` environment variable
-    3. ``../supermimic-quadruped`` next to this repository
+    3. ``third_party/supermimic`` in this repository (the vendored copy)
     4. an installed ``supermimic`` package (``pip install --no-deps -e <root>``)
 """
 
@@ -32,9 +33,11 @@ class BackendNotFound(ImportError):
 
 
 def find_root(algo_cfg: dict | None = None) -> Path | None:
-    """Directory of the reference repository, or None when only an installed package exists."""
+    """Directory of the reference implementation (normally the vendored
+    third_party/supermimic), or None when only an installed package exists."""
     configured = ((algo_cfg or {}).get("backend") or {}).get("root")
-    candidates = [configured, os.environ.get("SUPERMIMIC_ROOT"), REPO_ROOT.parent / "supermimic-quadruped"]
+    candidates = [configured, os.environ.get("SUPERMIMIC_ROOT"),
+                  REPO_ROOT / "third_party" / "supermimic"]
     for c in candidates:
         if c and (Path(c).expanduser() / "src" / "supermimic").is_dir():
             return Path(c).expanduser().resolve()
@@ -50,9 +53,10 @@ def ensure_importable(algo_cfg: dict | None = None) -> Path | None:
         importlib.import_module("supermimic")
     except ImportError as e:
         raise BackendNotFound(
-            "The SuperMimic reference implementation was not found. Put the repository at "
-            f"{REPO_ROOT.parent / 'supermimic-quadruped'}, or point SUPERMIMIC_ROOT (or "
-            "backend.root in configs/algorithms/supermimic.yaml) at it.") from e
+            "The SuperMimic reference implementation was not found. It is vendored at "
+            f"{REPO_ROOT / 'third_party' / 'supermimic'} (check that the directory is complete), "
+            "or point SUPERMIMIC_ROOT (or backend.root in configs/algorithms/supermimic.yaml) "
+            "at another copy.") from e
     return root
 
 

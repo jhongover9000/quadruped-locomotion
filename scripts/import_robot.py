@@ -195,7 +195,7 @@ hardware:
   sign: {_fmt([j.sign for j in joints])}
   offset: {_fmt([j.offset for j in joints], 8)}
 
-# SuperMimic world-model scales, once measured (supermimic-quadruped scripts/calibrate_scales.py
+# SuperMimic world-model scales, once measured (third_party/supermimic scripts/calibrate_scales.py
 # --robot {robot.name}); until then they are scaled from the Go1 by standing height.
 # supermimic:
 #   err_scale: [...]
@@ -320,7 +320,8 @@ def main() -> None:
                         "(default: kept from the existing config on a re-import, else unknown)")
     p.add_argument("--measurements", type=Path, help="YAML of bench measurements that replace CAD values")
     p.add_argument("--out-dir", type=Path, help="default: assets/robots/<name>")
-    p.add_argument("--supermimic-root", help="SuperMimic repository (default: $SUPERMIMIC_ROOT, ../supermimic-quadruped)")
+    p.add_argument("--supermimic-root",
+                   help="SuperMimic root (default: $SUPERMIMIC_ROOT, then third_party/supermimic)")
     p.add_argument("--preset", choices=available("experiments"),
                    help="experiment preset (configs/experiments/) the PPO policy trains with: its task's "
                         "action settings set the SuperMimic spec's action scale (default: tasks/flat_velocity)")

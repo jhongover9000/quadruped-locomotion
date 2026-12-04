@@ -79,7 +79,7 @@ hardware:
   sign: [1, -1, 1, -1, -1, 1, 1, -1, 1, -1, -1, 1]
   offset: [0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927]
 
-# SuperMimic world-model scales, once measured (supermimic-quadruped scripts/calibrate_scales.py
+# SuperMimic world-model scales, once measured (third_party/supermimic scripts/calibrate_scales.py
 # --robot astra); until then they are scaled from the Go1 by standing height.
 # supermimic:
 #   err_scale: [...]

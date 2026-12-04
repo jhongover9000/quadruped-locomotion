@@ -1,0 +1,141 @@
+Course: gauntlet (gauntlet_directions)   seeds: [1000]   robots per seed: 16
+Conditions: no domain randomization, no observation noise, deterministic actions, exact start poses; an attempt ends at its first fall.
+
+Run: astra_K_heading_s1
+16 attempts; finished 16; median time 160.7 s; falls 0
+
+section                  mode  entered  done   rate  median s  speed  hdg deg  v rmse  wz rmse  settle s  falls  t/o
+start                 forward       16    16   100%       3.0   0.68      0.5    0.23     0.07       0.0      0    0
+left                     left       16    16   100%      15.7   0.25     18.2    0.13     0.07       1.6      0    0
+right                   right       16    16   100%      14.3   0.28     50.6    0.08     0.08       3.1      0    0
+backward             backward       16    16   100%      10.2   0.39     22.2    0.11     0.08       1.6      0    0
+diagonal              diag_fl       16    16   100%      10.1   0.39     40.5    0.11     0.09       2.4      0    0
+spin                     spin       16    16   100%       9.8   0.20     14.0    0.16     0.10       0.7      0    0
+side up 10               left       16    16   100%      13.0   0.26     18.1    0.17     0.11       1.7      0    0
+side top                 left       16    16   100%       5.5   0.27      0.6    0.09     0.05       0.0      0    0
+side down 10            right       16    16   100%      11.5   0.35     57.1    0.12     0.10       3.2      0    0
+fwd up 10             forward       16    16   100%       7.1   0.57     28.9    0.16     0.15       1.9      0    0
+back down 10         backward       16    16   100%      10.1   0.39     63.3    0.17     0.13       3.3      0    0
+diag rough            diag_fr       16    16   100%      13.9   0.36     34.3    0.15     0.12       2.5      0    0
+side slippery            left       16    16   100%      17.1   0.21     29.9    0.15     0.10       2.4      0    0
+back curb up         backward       16    16   100%       3.1   0.16     40.8    0.24     0.17       1.7      0    0
+back curb top        backward       16    16   100%       4.4   0.45      0.8    0.08     0.05       0.0      0    0
+back curb down       backward       16    16   100%       1.6   0.30      1.9    0.25     0.14       0.0      0    0
+fwd stairs up         forward       16    16   100%       3.9   0.24    103.7    0.21     0.21       3.4      0    0
+fwd stairs landing    forward       16    16   100%       2.1   0.71      3.6    0.18     0.09       0.1      0    0
+fwd stairs down       forward       16    16   100%       1.1   0.80      1.7    0.13     0.13       0.0      0    0
+finish                forward       16    16   100%       2.5   0.79      0.8    0.09     0.09       0.0      0    0
+spin 'spin': completed 16/16; median spin time 6.5 s, median drift 0.15 m (spin start to spin end)
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  hdg deg: RMS error to the mode's body yaw (spins excluded);  v rmse / wz rmse: body-frame command tracking RMSE, m/s and rad/s;  settle s: mean time with heading error above 15 deg.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_K_heading_3000_s1
+16 attempts; finished 16; median time 168.3 s; falls 0
+
+section                  mode  entered  done   rate  median s  speed  hdg deg  v rmse  wz rmse  settle s  falls  t/o
+start                 forward       16    16   100%       3.2   0.63      0.7    0.25     0.06       0.0      0    0
+left                     left       16    16   100%      14.6   0.27     18.3    0.11     0.06       1.5      0    0
+right                   right       16    16   100%      15.2   0.26     48.8    0.08     0.08       3.1      0    0
+backward             backward       16    16   100%       9.9   0.40     22.9    0.10     0.08       1.6      0    0
+diagonal              diag_fl       16    16   100%      11.8   0.34     37.3    0.14     0.08       2.4      0    0
+spin                     spin       16    16   100%       9.9   0.20     13.7    0.15     0.09       0.7      0    0
+side up 10               left       16    16   100%      18.3   0.22     17.0    0.16     0.10       1.7      0    0
+side top                 left       16    16   100%       5.1   0.29      0.4    0.08     0.04       0.0      0    0
+side down 10            right       16    16   100%      12.9   0.31     53.9    0.10     0.10       3.2      0    0
+fwd up 10             forward       16    16   100%       7.1   0.56     28.1    0.16     0.15       1.8      0    0
+back down 10         backward       16    16   100%       9.9   0.40     61.2    0.17     0.10       3.1      0    0
+diag rough            diag_fr       16    16   100%      14.1   0.35     34.1    0.16     0.12       2.5      0    0
+side slippery            left       16    16   100%      16.7   0.21     27.5    0.16     0.09       2.3      0    0
+back curb up         backward       16    16   100%       2.7   0.18     42.8    0.21     0.17       1.6      0    0
+back curb top        backward       16    16   100%       4.5   0.44      0.8    0.10     0.06       0.0      0    0
+back curb down       backward       16    16   100%       1.2   0.38      1.2    0.17     0.09       0.0      0    0
+fwd stairs up         forward       16    16   100%       3.5   0.25    103.9    0.20     0.18       3.2      0    0
+fwd stairs landing    forward       16    16   100%       2.3   0.67      3.7    0.19     0.08       0.0      0    0
+fwd stairs down       forward       16    16   100%       1.4   0.66      0.7    0.15     0.10       0.0      0    0
+finish                forward       16    16   100%       2.8   0.71      0.7    0.11     0.07       0.0      0    0
+spin 'spin': completed 16/16; median spin time 6.4 s, median drift 0.15 m (spin start to spin end)
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  hdg deg: RMS error to the mode's body yaw (spins excluded);  v rmse / wz rmse: body-frame command tracking RMSE, m/s and rad/s;  settle s: mean time with heading error above 15 deg.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_K_heading_s0
+16 attempts; finished 16; median time 189.6 s; falls 0
+
+section                  mode  entered  done   rate  median s  speed  hdg deg  v rmse  wz rmse  settle s  falls  t/o
+start                 forward       16    16   100%       3.2   0.63      0.7    0.26     0.06       0.0      0    0
+left                     left       16    16   100%      15.8   0.25     18.3    0.14     0.09       1.6      0    0
+right                   right       16    16   100%      14.7   0.27     50.3    0.08     0.07       3.2      0    0
+backward             backward       16    16   100%      10.8   0.37     21.8    0.13     0.08       1.6      0    0
+diagonal              diag_fl       16    16   100%      11.5   0.35     37.4    0.13     0.09       2.4      0    0
+spin                     spin       16    16   100%      10.0   0.20     14.1    0.14     0.09       0.7      0    0
+side up 10               left       16    16   100%      35.6   0.11     12.7    0.25     0.12       1.7      0    0
+side top                 left       16    16   100%       5.9   0.26      1.0    0.11     0.08       0.0      0    0
+side down 10            right       16    16   100%      13.2   0.30     53.9    0.10     0.12       3.3      0    0
+fwd up 10             forward       16    16   100%       7.1   0.57     28.9    0.16     0.15       1.8      0    0
+back down 10         backward       16    16   100%       9.1   0.44     65.7    0.17     0.12       3.2      0    0
+diag rough            diag_fr       16    16   100%      14.0   0.36     35.4    0.15     0.11       2.5      0    0
+side slippery            left       16    16   100%      18.9   0.20     28.7    0.17     0.11       2.4      0    0
+back curb up         backward       16    16   100%       2.9   0.17     41.8    0.19     0.17       1.6      0    0
+back curb top        backward       16    16   100%       4.8   0.42      1.1    0.11     0.05       0.0      0    0
+back curb down       backward       16    16   100%       1.4   0.34      1.1    0.21     0.10       0.0      0    0
+fwd stairs up         forward       16    16   100%       4.0   0.22     99.8    0.23     0.21       3.5      0    0
+fwd stairs landing    forward       16    16   100%       2.2   0.69      1.7    0.19     0.08       0.0      0    0
+fwd stairs down       forward       16    16   100%       1.2   0.74      0.7    0.10     0.11       0.0      0    0
+finish                forward       16    16   100%       2.7   0.74      0.7    0.10     0.07       0.0      0    0
+spin 'spin': completed 16/16; median spin time 6.5 s, median drift 0.15 m (spin start to spin end)
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  hdg deg: RMS error to the mode's body yaw (spins excluded);  v rmse / wz rmse: body-frame command tracking RMSE, m/s and rad/s;  settle s: mean time with heading error above 15 deg.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_K_heading_3000_s0
+16 attempts; finished 16; median time 184.9 s; falls 0
+
+section                  mode  entered  done   rate  median s  speed  hdg deg  v rmse  wz rmse  settle s  falls  t/o
+start                 forward       16    16   100%       3.1   0.65      0.4    0.23     0.05       0.0      0    0
+left                     left       16    16   100%      16.9   0.24     17.3    0.14     0.07       1.6      0    0
+right                   right       16    16   100%      16.1   0.25     48.5    0.09     0.08       3.2      0    0
+backward             backward       16    16   100%      10.5   0.38     22.0    0.11     0.07       1.6      0    0
+diagonal              diag_fl       16    16   100%      11.0   0.36     38.4    0.12     0.08       2.4      0    0
+spin                     spin       16    16   100%       9.9   0.20     13.7    0.15     0.10       0.7      0    0
+side up 10               left       16    16   100%      27.7   0.14     13.8    0.21     0.08       1.6      0    0
+side top                 left       16    16   100%       6.5   0.23      0.6    0.13     0.05       0.0      0    0
+side down 10            right       16    16   100%      12.6   0.32     52.9    0.12     0.11       3.0      0    0
+fwd up 10             forward       16    16   100%       7.2   0.55     27.7    0.17     0.12       1.7      0    0
+back down 10         backward       16    16   100%       9.5   0.42     65.4    0.16     0.12       3.3      0    0
+diag rough            diag_fr       16    16   100%      15.0   0.33     33.5    0.18     0.10       2.4      0    0
+side slippery            left       16    16   100%      19.9   0.17     25.6    0.20     0.09       2.4      0    0
+back curb up         backward       16    16   100%       2.9   0.17     41.6    0.20     0.17       1.7      0    0
+back curb top        backward       16    16   100%       4.6   0.43      0.7    0.10     0.04       0.0      0    0
+back curb down       backward       16    16   100%       1.4   0.36      1.1    0.17     0.10       0.0      0    0
+fwd stairs up         forward       16    16   100%       3.9   0.23    100.6    0.22     0.18       3.3      0    0
+fwd stairs landing    forward       16    16   100%       2.1   0.71      1.6    0.16     0.06       0.0      0    0
+fwd stairs down       forward       16    16   100%       1.2   0.75      0.5    0.10     0.08       0.0      0    0
+finish                forward       16    16   100%       2.7   0.74      0.5    0.09     0.06       0.0      0    0
+spin 'spin': completed 16/16; median spin time 6.5 s, median drift 0.19 m (spin start to spin end)
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  hdg deg: RMS error to the mode's body yaw (spins excluded);  v rmse / wz rmse: body-frame command tracking RMSE, m/s and rad/s;  settle s: mean time with heading error above 15 deg.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Comparison: completion rate / median seconds per section
+section                    astra_K_heading_s1  astra_K_heading_3000_s1       astra_K_heading_s0  astra_K_heading_3000_s0
+start                              100% / 3.0               100% / 3.2               100% / 3.2               100% / 3.1
+left                              100% / 15.7              100% / 14.6              100% / 15.8              100% / 16.9
+right                             100% / 14.3              100% / 15.2              100% / 14.7              100% / 16.1
+backward                          100% / 10.2               100% / 9.9              100% / 10.8              100% / 10.5
+diagonal                          100% / 10.1              100% / 11.8              100% / 11.5              100% / 11.0
+spin                               100% / 9.8               100% / 9.9              100% / 10.0               100% / 9.9
+side up 10                        100% / 13.0              100% / 18.3              100% / 35.6              100% / 27.7
+side top                           100% / 5.5               100% / 5.1               100% / 5.9               100% / 6.5
+side down 10                      100% / 11.5              100% / 12.9              100% / 13.2              100% / 12.6
+fwd up 10                          100% / 7.1               100% / 7.1               100% / 7.1               100% / 7.2
+back down 10                      100% / 10.1               100% / 9.9               100% / 9.1               100% / 9.5
+diag rough                        100% / 13.9              100% / 14.1              100% / 14.0              100% / 15.0
+side slippery                     100% / 17.1              100% / 16.7              100% / 18.9              100% / 19.9
+back curb up                       100% / 3.1               100% / 2.7               100% / 2.9               100% / 2.9
+back curb top                      100% / 4.4               100% / 4.5               100% / 4.8               100% / 4.6
+back curb down                     100% / 1.6               100% / 1.2               100% / 1.4               100% / 1.4
+fwd stairs up                      100% / 3.9               100% / 3.5               100% / 4.0               100% / 3.9
+fwd stairs landing                 100% / 2.1               100% / 2.3               100% / 2.2               100% / 2.1
+fwd stairs down                    100% / 1.1               100% / 1.4               100% / 1.2               100% / 1.2
+finish                             100% / 2.5               100% / 2.8               100% / 2.7               100% / 2.7

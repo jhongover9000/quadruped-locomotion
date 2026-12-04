@@ -64,7 +64,7 @@ Still open:
 
 ## Work in flight
 
-State as of 2026-11-29. Branches: `astra-import` is being merged to `main`. The rest of
+State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The rest of
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
 
@@ -95,14 +95,32 @@ Where it stands:
   ```
   Rerun the same command to resume. Exit 3 means a child is stuck in state D (see
   Environment and gotchas): restart WSL first.
-- **A6: K to 3000 iterations** (`docs/specs/a6_queue.md`, `scripts/dev/queue_phaseA6.py`),
-  which also runs the Go1 B1 checks. If 3000 beats 1500 on the courses, it becomes
-  `ppo_rough_astra_v2` and the phase B baseline.
+- **A6: done 12-03. 3000 is equal to or better than 1500 for both seeds; release v2 is
+  K_3000 s1** (`astra_K_heading_3000_s1@model_3000.pt`, `ppo_rough_astra_v2`), and it is
+  the phase B baseline. Ladders and directions ran (`outputs/courses/A6_*`); the graded
+  gauntlet and the tours were dropped by decision (Log, 12-03).
+  20:30: SuperMimic vendored into `third_party/supermimic/` (code from `aa469a9`; data/ and logs/
+  moved there, gitignored; the old dir renamed `../supermimic-quadruped.moved-20261203`).
+  `backend.find_root` now falls back to the vendored path. Uncommitted and untested, like the B3 prep.
+  20:00: the user runs the v2 export and upload themselves (steps in my_tasks.md). Native Windows
+  import loop 30/30 fine, so the problem is in the WSL VM, not the hardware.
+  18:50: after the restart, the first python wedged again (D state, `__vma_start_write`, 16 min
+  after boot); the v2 steps below have still not run. The B3 prep code is written (uncommitted,
+  on `ppo-tuning`, not yet tested: amp features/agent, amp.yaml, `configs/experiments/astra_K_amp.yaml`,
+  `scripts/motions.py --amp`, `tests/test_amp_library.py`, amp.md); move it to `amp-deepmimic`.
+  State at 17:10: `policies/released/ppo_rough_astra_v2` is exported but PARTIAL (ONNX checked,
+  4.8e-6; no `eval/sim2sim`). sim2sim and `pytest -m sim` wedged the kernel (D state in
+  `__vma_start_write`); waiting for `wsl --shutdown`. After the restart, one python at a time:
+  `scripts/sim2sim.py --release policies/released/ppo_rough_astra_v2 --out <run>/sim2sim/<stamp>`,
+  then the export with `--force` (same command as before plus `--force`), then
+  `hf upload sephu/ppo_rough_astra_v2 policies/released/ppo_rough_astra_v2 . --private`, then
+  `pytest -q -m sim`. B3/B4 prep is specified in `docs/specs/b3_amp_astra.md` (implementer, branch
+  `amp-deepmimic`); uncommitted: the docs updates and that spec.
 - **Knee torque is not solved by reward shaping.** No A4 variant got the calf under the
   5 N m rating; K is 7.3 to 7.6 N m RMS standing and 11.4 to 11.9 at 1.0 m/s. That is now a
   hardware question (the knee heat test, the gear ratio).
 - **Phase B prep, 12-02.**
-  - B1: the AMP Go1 check passed (11-18 run, read 12-02); DeepMimic is in the A6 queue.
+  - B1: done. AMP passed (11-18 run, read 12-02), DeepMimic passed (12-03, A6 queue).
   - B2: SuperMimic learned a 3-value stance (`docs/specs/b2_astra_supermimic.md`), so clips
     retarget onto astra_stance2's 0.20 rad hip abduction. The repo side is in `b84fb5c`. The
     SM patch is in `outputs/debug/b2/`, not yet applied, because SM has no git. Then the user
@@ -791,3 +809,17 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   found). J s1 at 1500 is far below J s0, so seed spread is as large as the gaps between
   variants. Course reruns with the same seed are not exactly reproducible (N s0 graded
   falls 13, then 6). Decision: K is the PPO base. A6 specified (K to 3000).
+- 2026-12-03: A6 read. Both `astra_K_heading_3000_s{0,1}` reached model_3000 (no NaN). The
+  terrain curriculum restarts on resume (mean level about 2.5 at iteration 1501, back to 5.5).
+  s1's early resumed segment has dips and low throughput from the stall/restart cycles of
+  12-02 and 12-03; it ends healthy. Courses (`outputs/courses/A6_ladders`,
+  `A6_gauntlet_directions`): directions 16/16 with 0 falls for all four policies, so it no
+  longer separates them. Ladder sum of medians over 6 ladders: s0 26 to 29, s1 29 to 29
+  (A4 had s1 at 28; the stairs median moved). s1's completions rose on blocks (10 to 15/16)
+  and wave (14 to 16/16). Training at 2951-3000 against 1451-1500: s0 base-contact 0.093
+  to 0.065 and return 12.0 to 13.1; s1 is flat (0.039 to 0.048, within noise). No ladder
+  regresses. The graded gauntlet and the tours were not run (the user decided they were not
+  needed). Decision: v2 = K_3000 s1 at model_3000 (same seed line as v1, faster directions
+  time than s0, ties on ladders). B1 DeepMimic Go1 check passed: return -0.41 to 5.37,
+  episode length 36 to 91, root_height terminations 2.31 to 0.04, no NaN
+  (`outputs/debug/p5/deepmimic_learn`). Queue logs `outputs/queue/phaseA6_2026120{2,3}_*.log`.

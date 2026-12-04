@@ -6,20 +6,23 @@ through short imagined rollouts. Here it tracks dog motion capture retargeted to
 
 ## How it is wired in
 
-The implementation is the reference repository `supermimic-quadruped`; this repository
-adapts it rather than copying it.
+The implementation is the SuperMimic reference implementation (formerly the separate
+repository `supermimic-quadruped`), vendored at `third_party/supermimic/` and modified
+there in place (see `third_party/supermimic/VENDORED.md`). This repository wraps it with
+an adapter rather than merging it into `src/`.
 
 | Piece | Where |
 |---|---|
-| World model, imagined rollouts, policy update, tracking environment, GPU motion library | reference repository, `src/supermimic/` |
-| Go1 robot spec (dimensions, calibrated state scales, reward scales, mirror map) | reference repository, `src/supermimic/robots/go1.py` |
+| World model, imagined rollouts, policy update, tracking environment, GPU motion library | `third_party/supermimic/src/supermimic/` |
+| Go1 robot spec (dimensions, calibrated state scales, reward scales, mirror map) | `third_party/supermimic/src/supermimic/robots/go1.py` |
 | Agent adapter: train, play, evaluate through the common interface | `src/quadruped_rl/algorithms/supermimic/agent.py` |
-| Finding the reference repository, YAML → its `TrainConfig`, robot consistency check | `src/quadruped_rl/algorithms/supermimic/backend.py` |
+| Finding the reference implementation, YAML → its `TrainConfig`, robot consistency check | `src/quadruped_rl/algorithms/supermimic/backend.py` |
 | Settings | `configs/algorithms/supermimic.yaml`, `configs/tasks/motion_tracking.yaml` |
 | Clip format and library view (numpy only) | `src/quadruped_rl/motions/` |
 
-The reference repository is looked for at `backend.root` in the algorithm YAML, then
-`$SUPERMIMIC_ROOT`, then `../supermimic-quadruped` next to this repository.
+The reference implementation is looked for at `backend.root` in the algorithm YAML, then
+`$SUPERMIMIC_ROOT`, then the vendored `third_party/supermimic`. Its motion data
+(`third_party/supermimic/data/`) and its own runs (`logs/`, `out/`) are local and gitignored.
 
 Because of the adapter, a SuperMimic run is an ordinary run directory:
 `train.py`, `play.py`, `record.py`, `replay.py`, `evaluate.py` and `plot_training.py`
@@ -69,7 +72,8 @@ assigned to a group in `manifest.csv`:
 
 Counts include mirrored copies. The data is licensed for non-commercial research
 (CC BY-NC and a research-only licence), so it is not committed here; it is built by the
-reference repository's scripts (`scripts/data/`, run by `hpc/30_supermimic_motions.slurm`):
+vendored scripts (`third_party/supermimic/scripts/data/`, run by `hpc/30_supermimic_motions.slurm`
+or by hand: `cd third_party/supermimic && PYTHONPATH=src python scripts/data/...`):
 `fetch_sources.py`, `build_dataset.py --robot go1`, `check_library.py --robot go1`,
 `screen_clips.py --robot go1 --stiffness 76`, `assign_groups.py --robot go1`.
 

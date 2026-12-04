@@ -9,7 +9,7 @@ model honest as measurements improve.
 URDF + meshes ─┐
                ├─> scripts/import_robot.py ─> assets/robots/<name>/   model, meshes, report
 measurements ──┘                              configs/robots/<name>.yaml   <- the one file you edit
-                                              SuperMimic repo: retarget config + training spec
+                                              third_party/supermimic: retarget config + training spec
 ```
 
 `configs/robots/<name>.yaml` is the single place robot numbers live. PPO reads it
@@ -183,8 +183,8 @@ of them invalidates trained policies, so settle them before long runs.
 
 ## 6. SuperMimic
 
-The import already wrote the robot into the SuperMimic repository (when it is at
-`$SUPERMIMIC_ROOT` or `../supermimic-quadruped`):
+The import already wrote the robot into the vendored SuperMimic (`third_party/supermimic`,
+or `$SUPERMIMIC_ROOT` if set):
 
 | File there | What |
 |---|---|
@@ -197,7 +197,8 @@ Build the robot's motion library there (dog motion capture retargeted to its leg
 takes the longest of these steps:
 
 ```bash
-cd ../supermimic-quadruped
+cd third_party/supermimic
+export PYTHONPATH=src                                               # its packages: supermimic, quadmotion
 python -m pytest tests/test_quadmotion_robot.py -q                  # kinematics of every robot config
 python scripts/data/build_dataset.py --robot mydog                  # retarget every capture
 python scripts/data/check_library.py --robot mydog                  # joint limits, ground contact

@@ -4,8 +4,8 @@
 #     bash hpc/00_setup.sh
 #
 # 1. creates the conda environment and installs this repository with its GPU stack
-# 2. checks that the SuperMimic reference repository is in place (it is not on GitHub:
-#    copy it from your workstation, including src/supermimic/robots/go1.py)
+# 2. checks that the SuperMimic reference implementation is in place (it comes with this
+#    repository, vendored at third_party/supermimic, with src/supermimic/robots/go1.py)
 # 3. downloads the raw motion captures (~470 MB) unless a built library is already there
 #
 # Safe to run again: every step is skipped when its result exists.
@@ -37,13 +37,14 @@ print("torch", torch.__version__, "| CUDA build:", torch.version.cuda,
       "| GPU visible here:", torch.cuda.is_available(), "(login nodes often have none)")
 PY
 
-echo "==== [2] SuperMimic reference repository ===="
+echo "==== [2] SuperMimic reference implementation ===="
 if [[ ! -d "$SUPERMIMIC_ROOT/src/supermimic" ]]; then
   echo "MISSING: $SUPERMIMIC_ROOT"
-  echo "Copy it from your workstation (it is not a git repository), for example:"
-  echo "  rsync -a --exclude logs --exclude data/raw --exclude '*.pt' \\"
-  echo "      ~/code/supermimic-quadruped/ <cluster>:$SUPERMIMIC_ROOT/"
-  echo "Including data/npz/go1/ in the copy saves rebuilding the motion library here."
+  echo "It is vendored in this repository at third_party/supermimic: check that the checkout"
+  echo "is complete (and SUPERMIMIC_ROOT, if you set it). Its motion data is not in git;"
+  echo "copying a built library saves rebuilding it here, for example:"
+  echo "  rsync -a ~/code/quadruped-locomotion/third_party/supermimic/data/npz/go1/ \\"
+  echo "      <cluster>:$SUPERMIMIC_ROOT/data/npz/go1/"
   exit 1
 fi
 [[ -f "$SUPERMIMIC_ROOT/src/supermimic/robots/go1.py" ]] || {

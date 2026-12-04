@@ -1,0 +1,160 @@
+# Robot section of outputs/ppo/rough_velocity/astra_K_heading_3000_s1/config.yaml: the robot exactly as this policy was trained.
+# Original file: configs/robots/astra_stance2.yaml (may have changed since).
+name: astra_stance2
+model_path: assets/robots/astra/mjcf/astra.xml
+base_body: trunk
+foot_geoms:
+- FR_foot_collision
+- FL_foot_collision
+- RR_foot_collision
+- RL_foot_collision
+foot_sites:
+- FR
+- FL
+- RR
+- RL
+collision_geoms: .*_collision\d*
+base_contact_geoms:
+- trunk_collision
+- trunk_collision2
+- trunk_collision3
+- trunk_collision4
+- trunk_collision5
+undesired_contact_geoms:
+- .*_thigh_collision\d*
+- .*_calf_collision\d*
+joint_names:
+- FR_hip_joint
+- FR_thigh_joint
+- FR_calf_joint
+- FL_hip_joint
+- FL_thigh_joint
+- FL_calf_joint
+- RR_hip_joint
+- RR_thigh_joint
+- RR_calf_joint
+- RL_hip_joint
+- RL_thigh_joint
+- RL_calf_joint
+default_joint_pos:
+- 0.2
+- 0.65
+- -1.1
+- -0.2
+- 0.65
+- -1.1
+- 0.2
+- 0.65
+- -1.1
+- -0.2
+- 0.65
+- -1.1
+base_height_nominal: 0.4808
+mass_nominal: 17.0
+actuator:
+  model: dc_motor
+  kp:
+  - 50
+  - 50
+  - 80
+  kd:
+  - 2
+  - 2
+  - 3.2
+  torque_limit:
+  - 30
+  - 30
+  - 30
+  velocity_limit:
+  - 20
+  - 20
+  - 20
+  armature:
+  - 0.015
+  - 0.015
+  - 0.015
+  frictionloss:
+  - 0.2
+  - 0.2
+  - 2
+  viscous_damping: null
+  continuous_torque:
+  - 5
+  - 5
+  - 5
+  params:
+    saturation_effort: 250
+    no_load_speed: 22.6
+domain_randomization:
+  friction:
+  - 0.3
+  - 1.5
+  added_base_mass:
+  - -1.36
+  - 2.72
+  base_com_offset:
+  - -0.035
+  - 0.035
+  kp_scale:
+  - 0.9
+  - 1.1
+  kd_scale:
+  - 0.9
+  - 1.1
+  motor_strength:
+  - 0.9
+  - 1.1
+  frictionloss_scale:
+  - 1.0
+  - 1.25
+  armature_scale:
+  - 0.5
+  - 1.5
+  encoder_bias: 0.015
+  action_delay_steps:
+  - 0
+  - 1
+  push_interval_s:
+  - 5.0
+  - 10.0
+  push_velocity: 0.59
+hardware:
+  urdf_joint_names:
+  - FR_j1
+  - FR_j2
+  - FR_j3
+  - FL_j1
+  - FL_j2
+  - FL_j3
+  - RR_j1
+  - RR_j2
+  - RR_j3
+  - RL_j1
+  - RL_j2
+  - RL_j3
+  sign:
+  - 1
+  - -1
+  - 1
+  - -1
+  - -1
+  - 1
+  - 1
+  - -1
+  - 1
+  - -1
+  - -1
+  - 1
+  offset:
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927

@@ -11,8 +11,8 @@ How it is built:
   `PPOAgent` and leaves `learn()` unchanged.
 - The environment is the SuperMimic backend's tracking environment, built from
   `configs/tasks/motion_tracking.yaml` by the code SuperMimic uses
-  (`algorithms/supermimic/tracking.py`, `backend.py`). It needs the reference repository
-  `supermimic-quadruped` (see `docs/supermimic.md`). `envs/builder.py` does not build
+  (`algorithms/supermimic/tracking.py`, `backend.py`). It needs the reference implementation,
+  vendored at `third_party/supermimic` (see `docs/supermimic.md`). `envs/builder.py` does not build
   tracking tasks.
 - Observations: actor and critic both see the backend's `policy` group (10 frames of
   proprioception) followed by its `goal` group (the next 10 reference frames, in place

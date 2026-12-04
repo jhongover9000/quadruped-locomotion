@@ -135,3 +135,14 @@ docs/my_tasks.md
 
 # Report/preview page built locally; not part of the repo
 /index.html
+
+# ==============================================================
+# Vendored SuperMimic (third_party/supermimic/, see VENDORED.md there)
+# Its motion data (CC BY-NC sources, see its THIRD_PARTY_NOTICES.md), training runs
+# and renders stay local and are never committed.
+# ==============================================================
+/third_party/supermimic/data/
+/third_party/supermimic/logs/
+/third_party/supermimic/out/
+# ...but its README showcase GIFs are part of the vendored tree
+!/third_party/supermimic/assets/showcase/*.gif

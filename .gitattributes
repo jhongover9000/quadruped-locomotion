@@ -28,6 +28,10 @@
 *.STEP filter=lfs diff=lfs merge=lfs -text
 policies/released/**/*.onnx filter=lfs diff=lfs merge=lfs -text
 policies/released/**/*.pt   filter=lfs diff=lfs merge=lfs -text
+# Vendored SuperMimic meshes (third_party/supermimic/: 23 files, all under 7.5 MB). The global
+# *.stl / *.STL rules above already cover them; these lines make the scope explicit.
+third_party/supermimic/**/*.stl filter=lfs diff=lfs merge=lfs -text
+third_party/supermimic/**/*.STL filter=lfs diff=lfs merge=lfs -text
 
 # Other binaries: never diff or merge as text
 *.png binary

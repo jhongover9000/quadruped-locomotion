@@ -1,0 +1,15 @@
+# testdog. GENERATED from quadruped-locomotion configs/robots/testdog.yaml by
+# scripts/import_robot.py; edit that file and re-run with --sync testdog.
+xml: src/supermimic/robots/assets/testdog/testdog.xml
+root_body: trunk
+# leg: [abad joint, thigh joint, calf joint, foot site]
+legs:
+  FL: [FL_hip_joint, FL_thigh_joint, FL_calf_joint, FL]
+  FR: [FR_hip_joint, FR_thigh_joint, FR_calf_joint, FR]
+  RL: [RL_hip_joint, RL_thigh_joint, RL_calf_joint, RL]
+  RR: [RR_hip_joint, RR_thigh_joint, RR_calf_joint, RR]
+geoms:
+  foot: FL_foot_collision   # sphere: its radius is the foot radius
+  trunk: trunk_collision    # box: trunk-ground check
+knee_sign: -1
+stance: [0.9333, -1.8049]   # (thigh, calf) of the standing pose

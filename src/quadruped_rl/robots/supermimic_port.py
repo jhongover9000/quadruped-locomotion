@@ -55,7 +55,7 @@ def check_layout(robot) -> mujoco.MjModel:
     if list(robot.joint_names) != want:
         raise PortError(f"{robot.name}: joint_names must be {want} (the layout scripts/import_robot.py "
                         "writes); SuperMimic files for other layouts are written by hand "
-                        "(see supermimic-quadruped/docs/PORTING.md)")
+                        "(see third_party/supermimic/docs/PORTING.md)")
     names = [mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, j) for j in range(1, model.njnt)]
     if names != want:
         raise PortError(f"{robot.name}: the model's joint order {names} differs from joint_names")

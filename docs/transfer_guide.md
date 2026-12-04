@@ -17,9 +17,9 @@ built; system-ID fitting and the robot's hardware interface (CAN-FD, IMU, e-stop
 URDF + meshes ──────┐
 bench measurements ─┴─> scripts/import_robot.py ─> configs/robots/<name>.yaml  (the one robot file)
                               │                    assets/robots/<name>/       (model, report)
-                              └──────────────────> SuperMimic repo: retarget config + RobotSpec
+                              └──────────────────> third_party/supermimic: retarget config + RobotSpec
                                                           │
-dog mocap (SuperMimic repo data/raw/) ─> build / check / screen / assign groups
+dog mocap (SuperMimic data/raw/)      ─> build / check / screen / assign groups
                                                           │
                                          data/npz/<name>/*.npz + manifest.csv  (references)
                                                           │
@@ -38,7 +38,7 @@ dog mocap (SuperMimic repo data/raw/) ─> build / check / screen / assign group
 | Environment | `conda activate mujoco && pip install -e ".[mjlab,dev,video,supermimic]"` (`video`: imageio for `record.py`; `supermimic`: SuperMimic dependencies) | the `mujoco` env | [setup_wsl2.md](setup_wsl2.md) | built |
 | Measure | bench procedures | `data/sysid/processed/<name>.yaml` | [measurement_protocol.md](measurement_protocol.md) | procedures; fitting scripts are stubs |
 | Import | `scripts/import_robot.py robot.urdf --name <name> ...` | robot YAML, MJCF, `import_report.md`, SuperMimic files | [robot_import.md](robot_import.md) | built |
-| References | SuperMimic repo `scripts/data/*.py --robot <name>` | `data/npz/<name>/` | [robot_import.md](robot_import.md#6-supermimic), [supermimic.md](supermimic.md#the-motion-library) | built (in the SuperMimic repo) |
+| References | `third_party/supermimic/scripts/data/*.py --robot <name>` | `third_party/supermimic/data/npz/<name>/` | [robot_import.md](robot_import.md#6-supermimic), [supermimic.md](supermimic.md#the-motion-library) | built (in third_party/supermimic) |
 | Inspect references | `scripts/motions.py --robot <name>` | groups, counts, validation | [supermimic.md](supermimic.md#commands) | built |
 | Train | `scripts/train.py --algo ppo\|supermimic --robot <name>` | `outputs/<algo>/<task>/<run>/` | [README.md](../README.md#training) | built |
 | Check in sim | `record.py`, `evaluate.py`, `plot_training.py`, `replay.py` | videos, CSV, plots | [README.md](../README.md#looking-at-results) | built |
@@ -54,12 +54,13 @@ Windows): [setup_wsl2.md](setup_wsl2.md#3-install-miniconda), then the checks in
 [section 4](setup_wsl2.md#4-verify-from-known-good-to-ours) there. Install with pip, not
 conda.
 
-For anything SuperMimic (references, motion tracking), the reference repository
-`supermimic-quadruped` must be found, in this order: `backend.root` in
-`configs/algorithms/supermimic.yaml`, `$SUPERMIMIC_ROOT`, `../supermimic-quadruped`
-(`src/quadruped_rl/algorithms/supermimic/backend.py`). It is not on GitHub; copy it from a
-team workstation. Its own docs write commands as `uv run python ...`; with the `mujoco`
-environment active, plain `python` is what this repository's docs use.
+For anything SuperMimic (references, motion tracking), the reference implementation
+(formerly the repository `supermimic-quadruped`) must be found, in this order:
+`backend.root` in `configs/algorithms/supermimic.yaml`, `$SUPERMIMIC_ROOT`, the vendored
+`third_party/supermimic` (`src/quadruped_rl/algorithms/supermimic/backend.py`). It comes
+with this repository; its motion data does not (`third_party/supermimic/data/`,
+gitignored). Its own docs write commands as `uv run python ...`; with the `mujoco`
+environment active, run them from `third_party/supermimic` as `PYTHONPATH=src python ...`.
 
 Extras for later steps are declared in `pyproject.toml` but their code is not written yet:
 `trajopt` (Pinocchio + CasADi), `sysid` (CMA-ES), `deploy` (ONNX, onnxruntime).
@@ -106,7 +107,7 @@ python scripts/import_robot.py assets/robots/custom/urdf/<robot>.urdf --name myd
 `--kp`/`--kd` must be the gains the motor drivers will run. The import refuses to write
 anything unless the rebuilt model reproduces the URDF. It writes
 `assets/robots/mydog/{mjcf,meshes,urdf}/`, `assets/robots/mydog/import_report.md`,
-`configs/robots/mydog.yaml`, and, when the SuperMimic repository is found, the robot's
+`configs/robots/mydog.yaml`, and, when the SuperMimic tree is found (normally `third_party/supermimic`), the robot's
 retarget config and generated `RobotSpec` there plus a `backend.robot_specs` entry in
 `configs/algorithms/supermimic.yaml`. Options (`--stance`, `--knees`, `--foot-links`,
 `--foot-radius`, `--no-supermimic`, `--force`, ...): [robot_import.md, section 3](robot_import.md#3-import).
@@ -154,8 +155,8 @@ Only the motion-tracking task uses them; the velocity tasks (PPO) do not.
 
 | Source | Status |
 |---|---|
-| Dog motion capture (AI4Animation, Tencent Labrador, CyberDog2 lists), downloaded by the SuperMimic repo's `scripts/data/fetch_sources.py` into its `data/raw/` | **built**; the only source in use |
-| `scripts/retarget_motion.py` / `src/quadruped_rl/motions/retarget.py` (retargeting in this repository) | **stub**; retargeting is done by the SuperMimic repository |
+| Dog motion capture (AI4Animation, Tencent Labrador, CyberDog2 lists), downloaded by `third_party/supermimic/scripts/data/fetch_sources.py` into its `data/raw/` | **built**; the only source in use |
+| `scripts/retarget_motion.py` / `src/quadruped_rl/motions/retarget.py` (retargeting in this repository) | **stub**; retargeting is done by the vendored SuperMimic |
 | `scripts/generate_trajopt_gait.py` / `src/quadruped_rl/motions/trajopt_gait.py` (trajectory-optimized gaits) | **stub** |
 
 Two of the three sources are restricted (AI4Animation, 354 clips, CC BY-NC; Tencent, 150 clips, research-only); only the 16 CyberDog2 clips are Apache-2.0. The library as a whole therefore cannot be used commercially without a licence check, so clips are not committed; they are
@@ -166,12 +167,13 @@ clips (see `data/README.md`) and are empty; no task reads them unless you point
 
 ### Building a library for the team's robot
 
-The Go1 library (520 clips, `data/npz/go1/` in the SuperMimic repo) is retargeted to the
+The Go1 library (520 clips, `third_party/supermimic/data/npz/go1/`) is retargeted to the
 Go1's legs and cannot be reused for another robot. After the import, build one in the
-SuperMimic repository:
+vendored SuperMimic:
 
 ```bash
-cd ../supermimic-quadruped
+cd third_party/supermimic
+export PYTHONPATH=src                                               # its packages: supermimic, quadmotion
 python -m pytest tests/test_quadmotion_robot.py -q                  # kinematics of every robot config
 python scripts/data/build_dataset.py --robot mydog                  # retarget, cut, mirror -> data/npz/mydog/
 python scripts/data/check_library.py --robot mydog                  # limits, feet below ground, foot sliding
@@ -188,7 +190,7 @@ Details and how to turn `calibrate_scales.py`'s output into `supermimic:` scales
 - `screen_clips.py` deliberately uses a stiffer servo than the robot's (its docstring
   explains why); 76 is the cluster default (`SM_STIFFNESS` in `hpc/config.sh`) used for the
   Go1. `import_robot.py --sync` prints the same steps with `--stiffness <kp>` left for you.
-- `scripts/data/render_preview.py --robot mydog --sampler 3` (SuperMimic repo, needs
+- `scripts/data/render_preview.py --robot mydog --sampler 3` (in `third_party/supermimic`, needs
   `MUJOCO_GL=egl` headless) renders kinematic previews of the retargeted clips.
 - On the cluster, stage `motions` (`hpc/30_supermimic_motions.slurm`) runs the first four
   library steps for `$ROBOT` if the library is missing ([hpc/README.md](../hpc/README.md)).
@@ -220,7 +222,7 @@ clips: null                                 # or an explicit list
 ```
 
 plus `future_frames`, `sampling` (mode, clip weighting) and `terminations`. Relative paths
-are tried in this repository first, then in the SuperMimic repository
+are tried in this repository first, then in the SuperMimic root (`third_party/supermimic`)
 (`backend.resolve_path`); the spec name comes from `backend.robot_specs` in
 `configs/algorithms/supermimic.yaml`. `backend.build_train_config` copies these into the
 reference `TrainConfig` (`data.npz_dir`, `data.manifest`, `data.group`, ...); the
@@ -239,7 +241,7 @@ python scripts/motions.py --robot mydog --clip <name>       # one clip
 `--check` fails if a clip's joint order differs from `joint_names` in
 `configs/robots/mydog.yaml`. To watch a policy follow a clip, with the reference drawn as a
 blue ghost: `python scripts/record.py <supermimic run>/ --clips <name>`. This repository has
-no kinematic clip viewer without a trained policy; use the SuperMimic repo's
+no kinematic clip viewer without a trained policy; use the vendored SuperMimic's
 `render_preview.py` for that.
 
 ## 5. Part C: Training and checking in sim
@@ -443,8 +445,9 @@ Once `fit_sysid.py` and `fit_actuator_model.py` exist, they are the step between
 - **`Robot 'mydog' has no SuperMimic RobotSpec`.** The import did not write the SuperMimic
   side (repository not found, `--no-supermimic`, or unsupported leg geometry; see the
   import report). Fix the cause and run `python scripts/import_robot.py --sync mydog`.
-- **`The SuperMimic reference implementation was not found`.** Put it at
-  `../supermimic-quadruped` or set `SUPERMIMIC_ROOT` ([section 2](#2-prerequisites)).
+- **`The SuperMimic reference implementation was not found`.** It should be at
+  `third_party/supermimic` (check that the checkout is complete) or set `SUPERMIMIC_ROOT`
+  ([section 2](#2-prerequisites)).
 - **`No motion library at .../data/npz/mydog`** (from `scripts/motions.py`). The library
   has not been built for this robot ([Part B](#building-a-library-for-the-teams-robot)),
   or `motions.dir` points elsewhere.

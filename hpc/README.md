@@ -29,14 +29,15 @@ were modelled on.
 
 ## First time
 
-1. **Copy both repositories to scratch.** The defaults in `config.sh` expect
-   `/scratch/$USER/quadruped-locomotion` and `/scratch/$USER/supermimic-quadruped`.
-   The SuperMimic reference repository is not on GitHub, so copy it from your workstation.
-   Including its built motion library saves rebuilding it on the cluster:
+1. **Put this repository on scratch.** The defaults in `config.sh` expect
+   `/scratch/$USER/quadruped-locomotion` (clone it, with Git LFS for the meshes). The
+   SuperMimic reference implementation comes with it, vendored at `third_party/supermimic`
+   (`SUPERMIMIC_ROOT` defaults to that). Its motion data is not in git; copying the built
+   library from your workstation saves rebuilding it on the cluster:
 
    ```bash
-   rsync -a --exclude logs --exclude data/raw --exclude '*.pt' \
-       ~/code/supermimic-quadruped/ <cluster>:/scratch/$USER/supermimic-quadruped/
+   rsync -a ~/code/quadruped-locomotion/third_party/supermimic/data/npz/go1/ \
+       <cluster>:/scratch/$USER/quadruped-locomotion/third_party/supermimic/data/npz/go1/
    ```
 
 2. **Set up the environment on the login node** (needs internet):
@@ -47,7 +48,7 @@ were modelled on.
    ```
 
    It creates the `mujoco` conda environment, installs this repository, checks that the
-   SuperMimic repository and its Go1 spec are there, and downloads the raw motion captures
+   vendored SuperMimic and its Go1 spec are there, and downloads the raw motion captures
    only if no built library was copied.
 
 3. **Check your settings** in `hpc/config.sh`: partition, GPU type, seeds, environment

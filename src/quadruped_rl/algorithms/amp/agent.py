@@ -20,7 +20,8 @@ Each iteration:
      buffer) and policy windows (replay buffer). The input normalizer is then refreshed
      with the rollout's windows and as many clip windows.
 
-The checkpoint is PPO's plus the discriminator (with its normalizer) and its optimizer;
+The checkpoint is PPO's plus the discriminator (with its normalizer), its optimizer and
+the amp.base_height mode it was trained with (a checkpoint with the other mode is refused);
 the replay buffer is not saved and refills after --continue-run. play.py, record.py and
 evaluate.py load only the actor, as for PPO.
 """
@@ -30,10 +31,34 @@ from __future__ import annotations
 import torch
 
 from quadruped_rl.algorithms.amp.discriminator import Discriminator
-from quadruped_rl.algorithms.amp.features import clip_features, env_features, feature_dim
+from quadruped_rl.algorithms.amp.features import (
+    check_base_height,
+    clip_features,
+    env_features,
+    feature_dim,
+)
 from quadruped_rl.algorithms.amp.motion_buffer import MotionBuffer, ReplayBuffer
 from quadruped_rl.algorithms.ppo.agent import PPOAgent
 from quadruped_rl.algorithms.ppo.storage import RolloutStorage
+
+
+def style_clip_names(algo_cfg: dict, robot_name: str):
+    """(library, names): the clip library amp.motions points at and the clips that define
+    the style, by manifest groups and categories, looked up like SuperMimic's library
+    (algorithms/supermimic/backend.py). Used by AMPAgent and scripts/motions.py --amp.
+    Raises FileNotFoundError when the library directory does not exist."""
+    from quadruped_rl.algorithms.supermimic import backend
+    from quadruped_rl.motions.motion_lib import MotionLibrary
+
+    m = algo_cfg["amp"]["motions"]
+    root = backend.find_root(algo_cfg)
+    directory = backend.resolve_path(m["dir"], root, robot_name)
+    lib = MotionLibrary(directory, backend.resolve_path(m.get("manifest"), root, robot_name))
+    categories = set(m["categories"]) if m.get("categories") else None
+    category = {r["name"]: r.get("category") for r in lib.rows}
+    names = [n for n in lib.names(m.get("groups"), exclude=m.get("exclude"))
+             if categories is None or category.get(n) in categories]
+    return lib, names
 
 
 class AMPAgent(PPOAgent):
@@ -48,29 +73,22 @@ class AMPAgent(PPOAgent):
         super().build(actor_dim, critic_dim, action_dim)
         a = self.algo_cfg["amp"]
         self.num_frames = int(a["disc_obs_frames"])
-        dim = self.num_frames * feature_dim(self.robot.num_joints)
-        self.discriminator = Discriminator(dim, a["disc_hidden"]).to(self.device)
+        self.base_height = check_base_height(a.get("base_height", "origin"))
+        per_state = feature_dim(self.robot.num_joints, self.base_height)
+        self.disc_input_dim = self.num_frames * per_state
+        self.discriminator = Discriminator(self.disc_input_dim, a["disc_hidden"]).to(self.device)
         self.disc_optimizer = torch.optim.Adam(self.discriminator.parameters(),
                                                lr=float(a["disc_learning_rate"]))
 
     def style_clips(self) -> list:
-        """The clips that define the style: manifest groups and categories from amp.motions,
-        looked up like SuperMimic's library (algorithms/supermimic/backend.py)."""
-        from quadruped_rl.algorithms.supermimic import backend
+        """The clips that define the style (style_clip_names), loaded and validated."""
         from quadruped_rl.motions.format import validate_clip
-        from quadruped_rl.motions.motion_lib import MotionLibrary
 
         m = self.algo_cfg["amp"]["motions"]
-        root = backend.find_root(self.algo_cfg)
-        directory = backend.resolve_path(m["dir"], root, self.robot.name)
-        lib = MotionLibrary(directory, backend.resolve_path(m.get("manifest"), root, self.robot.name))
-        categories = set(m["categories"]) if m.get("categories") else None
-        category = {r["name"]: r.get("category") for r in lib.rows}
-        names = [n for n in lib.names(m.get("groups"), exclude=m.get("exclude"))
-                 if categories is None or category.get(n) in categories]
+        lib, names = style_clip_names(self.algo_cfg, self.robot.name)
         if not names:
             raise FileNotFoundError(
-                f"No style clips in {directory} for groups={m.get('groups')} "
+                f"No style clips in {lib.directory} for groups={m.get('groups')} "
                 f"categories={m.get('categories')} (see amp.motions in configs/algorithms/amp.yaml)")
         clips = [lib.load(n) for n in names]
         for clip in clips:
@@ -84,8 +102,8 @@ class AMPAgent(PPOAgent):
             raise ValueError(f"AMP needs clips at the control rate ({1.0 / step_dt:g} Hz); "
                              f"{len(wrong)} are not, e.g. {wrong[0]}")
         m = self.algo_cfg["amp"]["motions"]
-        buffer = MotionBuffer([clip_features(c, self.robot.base_body) for c in clips],
-                              self.num_frames, self.device,
+        features = [clip_features(c, self.robot.base_body, self.base_height) for c in clips]
+        buffer = MotionBuffer(features, self.num_frames, self.device,
                               float(m.get("clip_weight_alpha", 0.5)))
         print(f"[amp] {buffer.num_clips} style clips, {buffer.features.shape[0]} frames", flush=True)
         return buffer
@@ -98,12 +116,17 @@ class AMPAgent(PPOAgent):
         self.step_dt = float(env.step_dt)
         if self.motions is None:
             self.motions = self._load_motions(self.step_dt)
+        features = env_features(env, base_height=self.base_height)
+        # The discriminator was sized from amp.base_height; both feature paths must agree.
+        dims = {"clips": self.motions.dim, "environment": self.num_frames * features.shape[-1]}
+        if any(d != self.disc_input_dim for d in dims.values()):
+            raise ValueError(f"AMP windows {dims} do not match the discriminator input "
+                             f"{self.disc_input_dim} (amp.base_height={self.base_height})")
         if self.replay is None:
             self.replay = ReplayBuffer(int(a["replay_buffer_size"]), self.motions.dim, self.device)
         if self.discriminator.norm.count == 0:      # fresh run: start from the clips' statistics
             self.discriminator.norm.update(self.motions.sample(100_000))
         self.w_task, self.w_style = float(a["task_reward_weight"]), float(a["style_reward_weight"])
-        features = env_features(env)
         self._history = features.unsqueeze(1).repeat(1, self.num_frames, 1)   # [N, frames, D]
         self._age = torch.ones(env.num_envs, dtype=torch.long, device=self.device)
         self._windows: list[torch.Tensor] = []
@@ -111,7 +134,7 @@ class AMPAgent(PPOAgent):
 
     def _process_rewards(self, env, rewards, terminated, truncated):
         done = terminated | truncated
-        features = env_features(env)
+        features = env_features(env, base_height=self.base_height)
         self._history = torch.cat([self._history[:, 1:], features.unsqueeze(1)], dim=1)
         # States since the last reset, the current one included: a done environment's
         # current state is already its post-reset state.
@@ -171,8 +194,15 @@ class AMPAgent(PPOAgent):
 
     def _extra_state(self) -> dict:
         return {"discriminator": self.discriminator.state_dict(),
-                "disc_optimizer": self.disc_optimizer.state_dict()}
+                "disc_optimizer": self.disc_optimizer.state_dict(),
+                "amp_base_height": self.base_height}
 
     def _load_extra_state(self, ckpt: dict) -> None:
+        saved = ckpt.get("amp_base_height", "origin")     # checkpoints from before the key
+        if saved != self.base_height:
+            raise ValueError(
+                f"This AMP checkpoint was trained with amp.base_height={saved}, but the config "
+                f"has amp.base_height={self.base_height}: the discriminator inputs differ. "
+                f"Resume with --algo-set amp.base_height={saved}.")
         self.discriminator.load_state_dict(ckpt["discriminator"])
         self.disc_optimizer.load_state_dict(ckpt["disc_optimizer"])
