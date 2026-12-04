@@ -1,0 +1,58 @@
+# Astra on a Raspberry Pi 4 with an mjbots pi3hat: 12 moteus r4.11 controllers on CAN-FD
+# and the pi3hat's IMU. Read by src/quadruped_rl/deploy/moteus_io.py.
+#
+# Every line marked CHECK is a proposal (docs/robot_requirements.md) to confirm on the robot,
+# with the motors limp (scripts/robot_check.py), before anything moves.
+name: astra_pi3hat
+transport: pi3hat
+
+# Joint -> controller CAN id (id.id on each controller) and pi3hat CAN-FD bus (1 to 4).
+# CHECK: ids 1 to 12 in joint order and one leg per bus are the proposal, not the wiring.
+# zero_rev: added to commanded positions, subtracted from readings; 0 once the joints are
+# homed so that the output position in revolutions is the URDF angle / 2 pi.
+servos:
+  FR_hip_joint:   {id: 1,  bus: 1}
+  FR_thigh_joint: {id: 2,  bus: 1}
+  FR_calf_joint:  {id: 3,  bus: 1}
+  FL_hip_joint:   {id: 4,  bus: 2}
+  FL_thigh_joint: {id: 5,  bus: 2}
+  FL_calf_joint:  {id: 6,  bus: 2}
+  RR_hip_joint:   {id: 7,  bus: 3}
+  RR_thigh_joint: {id: 8,  bus: 3}
+  RR_calf_joint:  {id: 9,  bus: 3}
+  RL_hip_joint:   {id: 10, bus: 4}
+  RL_thigh_joint: {id: 11, bus: 4}
+  RL_calf_joint:  {id: 12, bus: 4}
+
+# The gains configured on every controller (servo.pid_position.kp / kd). Commands can only
+# scale them down, so they are a ceiling on the policy's kp / kd (50, 50, 80 and 2, 2, 3.2).
+# CHECK units: per_rad if 318 is N m/rad as stated (scales 0.157 and 0.252); per_rev if it is
+# moteus's own N m per revolution, which is only 50.6 N m/rad: then the knee's kp 80 is above
+# the ceiling and the driver refuses to run until the controllers' gains are raised.
+gain_ceiling:
+  kp: 318.0
+  kd: 7.16
+  units: per_rad
+
+# Torque cap on every command, N m. The policy's limit is 30 N m; a lower cap for the first
+# hanging and standing tests (standing alone needs about 5 to 10 N m at the knees in sim).
+# Set to null to use the policy's torque_limit.
+max_torque_nm: 12.0
+
+# Each position command carries this watchdog: if the Pi stops sending, the controllers
+# enter their timeout state (servo.timeout_mode) after this long.
+command_timeout_s: 0.1
+
+imu:
+  # CHECK: the IMU's axes relative to the trunk (x forward, y left, z up), as roll, pitch,
+  # yaw in degrees: R_trunk_imu = Rz(yaw) Ry(pitch) Rx(roll). [180, 0, 0] if the pi3hat
+  # reports x forward, y right, z down.
+  mounting_rpy_deg: [0.0, 0.0, 0.0]
+  # CHECK: the direction of gravity in the frame the pi3hat's attitude is relative to:
+  # [0, 0, -1] for a z-up world, [0, 0, 1] for a z-down one. Level robot: robot_check.py must
+  # show gravity (0, 0, -1).
+  world_gravity: [0.0, 0.0, -1.0]
+
+# The pose the robot is powered on in, for homing (set output nearest), URDF angles in rad
+# per joint. CHECK with Matteo; null until known (robot_check.py --home refuses without it).
+home_pose_urdf_rad: null
