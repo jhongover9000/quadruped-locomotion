@@ -105,7 +105,7 @@ def test_targets_become_revolutions_with_scaled_gains(robot, cfg):
         assert kw["velocity"] == 0.0 and kw["feedforward_torque"] == 0.0
         assert kw["kp_scale"] == pytest.approx(robot.actuator.kp[i] / 318.0)
         assert kw["kd_scale"] == pytest.approx(robot.actuator.kd[i] / 7.16)
-        assert kw["maximum_torque"] == pytest.approx(12.0)      # the config's bring-up cap
+        assert kw["maximum_torque"] == pytest.approx(20.0)      # the config's bring-up cap
         assert kw["watchdog_timeout"] == pytest.approx(0.1)
 
 

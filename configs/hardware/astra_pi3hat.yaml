@@ -42,10 +42,12 @@ gain_ceiling:
 
 # Torque cap on every command, N m. The policy's limit is 30 N m, and the robot side sends
 # maximum_torque 30 with every policy command (without a cap the moteus reached 37-56 N m in
-# impacts). This lower cap is for the first hanging and standing tests (standing needs about
-# 7 to 8 N m at the knees in sim). Set to null to use the policy's torque_limit before walking.
+# impacts). This lower cap is for the first hanging and standing tests. In sim
+# (scripts/run_robot.py --sim) standing up from the seated pose peaks at 16 N m at the rear
+# knees and fails with a 14 N m cap; holding the stand needs about 7. Set to null to use the
+# policy's torque_limit before walking.
 # The boards also run servo.max_power_W 500 (hip, thigh) and 900 (knee).
-max_torque_nm: 12.0
+max_torque_nm: 20.0
 
 # Each position command carries this watchdog: if the Pi stops sending, the controllers
 # enter their timeout state (servo.timeout_mode) after this long.
