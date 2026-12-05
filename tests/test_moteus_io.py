@@ -56,10 +56,40 @@ def _spec(robot):
     }
 
 
+def _rev(io, q_urdf):
+    """The controllers' output position for URDF angles: q = sign * 2 pi * rev + offset."""
+    return io.sign * (np.asarray(q_urdf) - io.offset) / TWO_PI
+
+
 def test_astra_config_covers_every_joint(robot, cfg):
     assert sorted(s.joint for s in cfg.servos) == sorted(robot.joint_names)
-    assert len({s.id for s in cfg.servos}) == 12
     assert cfg.kp_ceiling == pytest.approx(318.0) and cfg.kd_ceiling == pytest.approx(7.16)
+    # the robot's wiring: ids <leg><joint>, moteus legs 1 FR, 2 FL, 3 RL, 4 RR, one per bus
+    by = {s.joint: s for s in cfg.servos}
+    for leg_no, leg in ((1, "FR"), (2, "FL"), (3, "RL"), (4, "RR")):
+        for j_no, j in ((1, "hip"), (2, "thigh"), (3, "calf")):
+            s = by[f"{leg}_{j}_joint"]
+            assert (s.id, s.bus) == (10 * leg_no + j_no, leg_no)
+            assert s.sign in (1, -1)
+    assert cfg.power_on_urdf_rad == {"hip": 0.0, "thigh": None, "calf": 0.0}
+
+
+def test_calibration_signs_and_offsets(robot, cfg):
+    """A joint with sign -1 turns the other way in revolutions, readings undo it exactly,
+    and velocities follow the sign."""
+    io = MoteusIO.fake(cfg, robot.joint_names, robot.actuator.torque_limit)
+    assert set(io.sign) == {1.0, -1.0}                  # the real calibration has both
+    q = np.linspace(-0.4, 2.6, 12)
+    io.send_targets(q, robot.actuator.kp, robot.actuator.kd)
+    sent = np.array([c[2]["position"] for c in io.transport.sent[-1]])
+    np.testing.assert_allclose(sent, _rev(io, q), atol=1e-12)
+    np.testing.assert_allclose(io.read_state().q, q, atol=1e-12)
+    fr_calf = robot.joint_names.index("FR_calf_joint")  # sign -1, offset 0.12875
+    assert io.sign[fr_calf] == -1.0
+    assert sent[fr_calf] == pytest.approx(-(q[fr_calf] - 0.12875) / TWO_PI)
+    for s in io.servos:
+        io.transport.velocity[s.id] = 0.5                # rev/s at every output
+    np.testing.assert_allclose(io.read_state().dq, io.sign * 0.5 * TWO_PI, atol=1e-12)
 
 
 def test_targets_become_revolutions_with_scaled_gains(robot, cfg):
@@ -68,9 +98,10 @@ def test_targets_become_revolutions_with_scaled_gains(robot, cfg):
     io.send_targets(q, robot.actuator.kp, robot.actuator.kd)
     commands = io.transport.sent[-1]
     assert [c[0] for c in commands] == ["position"] * 12
+    rev = _rev(io, q)
     for i, (_, cid, kw) in enumerate(commands):
         assert cid == io.servos[i].id
-        assert kw["position"] == pytest.approx(q[i] / TWO_PI)
+        assert kw["position"] == pytest.approx(rev[i])
         assert kw["velocity"] == 0.0 and kw["feedforward_torque"] == 0.0
         assert kw["kp_scale"] == pytest.approx(robot.actuator.kp[i] / 318.0)
         assert kw["kd_scale"] == pytest.approx(robot.actuator.kd[i] / 7.16)
@@ -107,9 +138,10 @@ def test_gains_above_the_ceiling_are_refused(robot, cfg, tmp_path):
 def test_faults_timeouts_and_silence_read_nan(robot, cfg):
     io = MoteusIO.fake(cfg, robot.joint_names, robot.actuator.torque_limit, q_urdf=_stand_urdf(robot))
     bus = io.transport
-    bus.fault[3] = 39                   # FR calf: outside limit
-    bus.silent.add(5)                   # FL thigh: no reply
-    bus.mode[8] = 11                    # RR thigh: timeout
+    cid = {s.joint: s.id for s in io.servos}
+    bus.fault[cid["FR_calf_joint"]] = 39            # outside limit
+    bus.silent.add(cid["FL_thigh_joint"])           # no reply
+    bus.mode[cid["RR_thigh_joint"]] = 11            # timeout
     s = io.read_state()
     bad = {robot.joint_names.index(j) for j in ("FR_calf_joint", "FL_thigh_joint", "RR_thigh_joint")}
     assert set(np.flatnonzero(np.isnan(s.q))) == bad
@@ -144,16 +176,21 @@ def test_imu_mounted_upside_down_in_a_z_down_world(robot, cfg):
         np.testing.assert_allclose(s.gyro, w_trunk, atol=1e-9)
 
 
-def test_homing_sends_set_output_nearest(robot, cfg):
-    io = MoteusIO.fake(cfg, robot.joint_names, robot.actuator.torque_limit)
-    with pytest.raises(ValueError, match="home_pose_urdf_rad"):
-        io.set_output_nearest()                                 # null in the config
-    q = np.linspace(0.1, 1.2, 12)
-    io.set_output_nearest(q)
-    commands = io.transport.sent[-1]
-    assert [c[0] for c in commands] == ["nearest"] * 12
-    assert [c[2]["position"] for c in commands] == pytest.approx(list(q / TWO_PI))
-    np.testing.assert_allclose(io.read_state().q, q, atol=1e-12)
+def test_power_on_pose_check(robot, cfg):
+    """Seated rest pose: hip and calf at 0 (thigh free). A joint 36 deg off (one motor turn
+    through the 10:1 gearbox) means the robot was not powered on in that pose."""
+    names = robot.joint_names
+    seated = np.array([0.0 if ("hip" in n or "calf" in n) else 1.3 for n in names])
+    io = MoteusIO.fake(cfg, names, robot.actuator.torque_limit, q_urdf=seated)
+    q = io.read_state().q
+    np.testing.assert_allclose(q, seated, atol=1e-12)
+    assert io.power_on_problems(q) == []
+    off = seated.copy()
+    off[names.index("RL_calf_joint")] += np.radians(36.0)
+    problems = io.power_on_problems(off)
+    assert len(problems) == 1 and problems[0].startswith("RL_calf_joint reads +36.0 deg")
+    assert io.power_on_problems(np.full(12, np.nan))            # no reply is flagged too
+    assert io.power_on_problems(_stand_urdf(robot))             # standing is not the rest pose
 
 
 def test_the_onboard_loop_runs_on_the_driver(robot, cfg, tmp_path):
@@ -182,8 +219,8 @@ def test_the_onboard_loop_runs_on_the_driver(robot, cfg, tmp_path):
     assert not rec.safety.tripped
     np.testing.assert_allclose(rec.obs[9:21], 0.0, atol=1e-6)            # q - default = 0
     sent = io.transport.sent[-1]
-    np.testing.assert_allclose([c[2]["position"] for c in sent], stand / TWO_PI, atol=1e-9)
-    io.transport.fault[3] = 33                                           # a driver fault
+    np.testing.assert_allclose([c[2]["position"] for c in sent], _rev(io, stand), atol=1e-9)
+    io.transport.fault[io.servos[0].id] = 33                             # a driver fault
     rec = runner.step()
     assert rec.safety.tripped and "non-finite" in rec.safety.reason
     sent = io.transport.sent[-1]
@@ -198,3 +235,4 @@ def test_robot_check_runs_on_a_fake_bus():
     assert out.returncode == 0, out.stderr
     assert "FR_hip_joint" in out.stdout and "faults: none" in out.stdout
     assert "gain scales" in out.stdout and "Motors stopped." in out.stdout
+    assert "kp 0.157, 0.157, 0.252" in out.stdout                 # the robot side's scales

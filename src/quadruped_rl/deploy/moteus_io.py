@@ -12,9 +12,11 @@ policy's angles with hardware.sign / offset).
 
 What crosses the boundary (docs/robot_requirements.md, section 4):
 
-    position  rev = q / (2 pi) + zero_rev      q: URDF angle (rad); zero_rev: 0 once the joints
-                                               are homed so that output rev = URDF angle / 2 pi
-    velocity  rad/s = 2 pi * rev/s
+    position  q = sign * 2 pi * rev + offset   q: URDF angle (rad); rev: the controller's output
+                                               position; sign (+-1) and offset (rad) per joint
+                                               from the robot's joint calibration (configs/
+                                               hardware, from calibration/joint_calibration.json)
+    velocity  rad/s = sign * 2 pi * rev/s
     torque    N m at the output (motor_position.rotor_to_output_ratio = 0.1 on every controller)
     gains     kp_scale = kp / kp_ceiling, kd_scale = kd / kd_ceiling: each controller runs its
               configured servo.pid_position kp, kd (the ceiling), scaled down per command. A
@@ -64,7 +66,8 @@ class ServoSpec:
     joint: str
     id: int
     bus: int
-    zero_rev: float = 0.0       # added to every commanded position, subtracted from readings
+    sign: int = 1               # q_urdf = sign * 2 pi * rev + offset_rad
+    offset_rad: float = 0.0
 
 
 @dataclass
@@ -78,7 +81,10 @@ class HardwareConfig:
     command_timeout_s: float
     imu_rotation: np.ndarray    # 3x3, trunk frame from IMU frame
     imu_world_gravity: np.ndarray
-    home_pose_urdf_rad: dict[str, float] | None
+    # URDF angle each joint type reads right after power-on in the robot's rest pose (None:
+    # not fixed by the pose), and how far off a reading may be before it is flagged
+    power_on_urdf_rad: dict[str, float | None]
+    power_on_tolerance_deg: float
 
 
 def rotation_rpy_deg(roll: float, pitch: float, yaw: float) -> np.ndarray:
@@ -106,11 +112,17 @@ def load_hardware_config(name_or_path: str | Path) -> HardwareConfig:
     to_rad = 1.0 if units == "per_rad" else 1.0 / TWO_PI     # N m/rev -> N m/rad
     imu = raw.get("imu") or {}
     gravity = np.asarray(imu.get("world_gravity", [0.0, 0.0, -1.0]), dtype=np.float64)
-    servos = [ServoSpec(joint, int(s["id"]), int(s["bus"]), float(s.get("zero_rev", 0.0)))
+    servos = [ServoSpec(joint, int(s["id"]), int(s["bus"]), int(s.get("sign", 1)),
+                        float(s.get("offset_rad", 0.0)))
               for joint, s in raw["servos"].items()]
     ids = [s.id for s in servos]
     if len(set(ids)) != len(ids):
         raise ValueError(f"{name_or_path}: controller ids must be unique, got {ids}")
+    bad_sign = [s.joint for s in servos if s.sign not in (1, -1)]
+    if bad_sign:
+        raise ValueError(f"{name_or_path}: sign must be 1 or -1 on {bad_sign}")
+    power_on = raw.get("power_on") or {}
+    pose = power_on.get("urdf_rad") or {}
     return HardwareConfig(
         name=str(raw.get("name", path.stem)),
         transport=str(raw.get("transport", "pi3hat")),
@@ -121,7 +133,8 @@ def load_hardware_config(name_or_path: str | Path) -> HardwareConfig:
         command_timeout_s=float(raw.get("command_timeout_s", 0.1)),
         imu_rotation=rotation_rpy_deg(*imu.get("mounting_rpy_deg", [0.0, 0.0, 0.0])),
         imu_world_gravity=gravity / np.linalg.norm(gravity),
-        home_pose_urdf_rad=raw.get("home_pose_urdf_rad"),
+        power_on_urdf_rad={k: None if v is None else float(v) for k, v in pose.items()},
+        power_on_tolerance_deg=float(power_on.get("tolerance_deg", 8.0)),
     )
 
 
@@ -149,7 +162,8 @@ class MoteusIO:
                              f"missing {missing}, unknown {extra}")
         self.servos = [by_joint[j] for j in self.joint_names]
         self.controllers = [controllers[j] for j in self.joint_names]
-        self.zero_rev = np.array([s.zero_rev for s in self.servos])
+        self.sign = np.array([float(s.sign) for s in self.servos])
+        self.offset = np.array([s.offset_rad for s in self.servos])
         self._index = {s.id: i for i, s in enumerate(self.servos)}
         limit = np.broadcast_to(np.asarray(torque_limit, dtype=np.float64), (n,)).copy()
         if config.max_torque_nm is not None:
@@ -189,7 +203,7 @@ class MoteusIO:
             by_joint = {s.joint: s for s in config.servos}
             for joint, q in zip(joint_names, q_urdf):
                 s = by_joint[joint]
-                bus.position[s.id] = float(q) / TWO_PI + s.zero_rev
+                bus.position[s.id] = s.sign * (float(q) - s.offset_rad) / TWO_PI
         controllers = {s.joint: FakeController(s.id) for s in config.servos}
         return cls(config, joint_names, torque_limit, controllers, bus)
 
@@ -210,7 +224,7 @@ class MoteusIO:
         n = len(self.controllers)
         q_target = np.broadcast_to(np.asarray(q_target, dtype=np.float64), (n,))
         kp_scale, kd_scale = self.gain_scales(kp, kd)
-        rev = q_target / TWO_PI + self.zero_rev        # NaN stays NaN: moteus holds position
+        rev = self.sign * (q_target - self.offset) / TWO_PI   # NaN stays NaN: moteus holds position
         commands = [c.make_position(position=float(rev[i]), velocity=0.0, feedforward_torque=0.0,
                                     kp_scale=float(kp_scale[i]), kd_scale=float(kd_scale[i]),
                                     maximum_torque=float(self.max_torque[i]),
@@ -239,25 +253,23 @@ class MoteusIO:
         """Every controller to stopped: no torque."""
         self._joints(self._cycle([c.make_stop(query=True) for c in self.controllers]))
 
-    def set_output_nearest(self, q_urdf=None) -> None:
-        """Homing at power-on: the robot is in a known pose (``home_pose_urdf_rad`` in the
-        config by default); each controller takes the output position nearest to it, which
-        resolves the 36 deg ambiguity of a 10:1 gearbox with a rotor-side encoder. Moves
-        nothing. Sets output rev = URDF angle / 2 pi, so zero_rev should then be 0."""
-        if q_urdf is None:
-            pose = self.config.home_pose_urdf_rad
-            if not pose:
-                raise ValueError(f"No home_pose_urdf_rad in hardware config {self.config.name}")
-            q_urdf = [pose[j] for j in self.joint_names]
-        rev = np.asarray(q_urdf, dtype=np.float64) / TWO_PI
-        commands = []
-        for c, r in zip(self.controllers, rev):
-            make = getattr(c, "make_set_output_nearest", None)
-            if make is None:
-                raise RuntimeError("This moteus library has no make_set_output_nearest; update "
-                                   "it (pip install -U moteus) or home with moteus_tool")
-            commands.append(make(position=float(r), query=True))
-        self._joints(self._cycle(commands))
+    def power_on_problems(self, q_urdf) -> list[str]:
+        """Joints whose reading is far from the power-on rest pose (``power_on`` in the
+        config). The encoder is on the motor, so through the 10:1 gearbox the output angle is
+        only known within 36 deg at power-on: the calibration holds only if the robot was
+        powered on in its rest pose. A joint off by about 36 deg was not. Meaningful only
+        right after power-on, before the robot is moved."""
+        pose, tol = self.config.power_on_urdf_rad, math.radians(self.config.power_on_tolerance_deg)
+        problems = []
+        for name, q in zip(self.joint_names, np.asarray(q_urdf, dtype=np.float64)):
+            kind = next((k for k in pose if k in name), None)
+            if kind is None or pose[kind] is None:
+                continue
+            err = q - pose[kind]
+            if not math.isfinite(err) or abs(err) > tol:
+                problems.append(f"{name} reads {math.degrees(q):+.1f} deg, rest pose "
+                                f"{math.degrees(pose[kind]):+.1f}")
+        return problems
 
     def close(self) -> None:
         self._loop.close()
@@ -305,8 +317,8 @@ class MoteusIO:
                               "send stop() to clear it")
                 continue
             t = self.telemetry[i]
-            q[i] = (t["position_rev"] - self.zero_rev[i]) * TWO_PI
-            dq[i] = t["velocity_rev_s"] * TWO_PI
+            q[i] = self.sign[i] * TWO_PI * t["position_rev"] + self.offset[i]
+            dq[i] = self.sign[i] * TWO_PI * t["velocity_rev_s"]
         faults += [f"{self.joint_names[i]}: no reply" for i in range(n) if not seen[i]]
         self.faults = faults
         return q, dq
@@ -345,9 +357,6 @@ class FakeController:
     def make_stop(self, query: bool = False):
         return ("stop", self.id, {})
 
-    def make_set_output_nearest(self, position: float = 0.0, query: bool = False):
-        return ("nearest", self.id, {"position": position})
-
 
 class FakeBus:
     """Controllers whose output jumps to its target, and an IMU with a settable attitude;
@@ -382,8 +391,6 @@ class FakeBus:
                     self.position[i] = kw["position"]
             elif kind == "stop":
                 self.mode[i] = 0
-            elif kind == "nearest":
-                self.position[i] = kw["position"]
             if i in self.silent:
                 continue
             r = self.reg

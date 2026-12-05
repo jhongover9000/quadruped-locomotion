@@ -4,16 +4,18 @@ docs/deployment_checklist.md. Runs on the Pi (pip install moteus moteus-pi3hat).
 
     python scripts/robot_check.py                          # astra_stance2 on astra_pi3hat
     python scripts/robot_check.py --seconds 60 --hz 4
-    python scripts/robot_check.py --home                   # home the joints first
     python scripts/robot_check.py --fake                   # no robot: a fake bus, to try it
 
 The motors are stopped at the start and at the end, and no position is ever commanded.
---home tells each controller where its output is (set output nearest, at the hardware
-config's home_pose_urdf_rad): it moves nothing, but every later position depends on it, so
-the robot must really be in that pose.
+Joint angles come from the controllers through the robot's joint calibration (sign and
+offset per joint in the hardware config); nothing is homed or re-zeroed.
 
 What to check, robot in the harness, motors limp:
 
+0. Power-on pose. Start the script right after powering on, robot still seated. The first
+   reading is compared with the seated rest pose (hip and calf at 0 in URDF angles): the
+   calibration only holds if the robot was powered on in it. A joint about 36 deg off means
+   it was not: power-cycle in the seated pose.
 1. Joints. Put the robot in its standing pose, or the alignment jig. Each joint's "policy"
    angle should read its "stand" value within a few degrees. Then move one joint at a time
    by hand: only its row changes.
@@ -68,7 +70,6 @@ def main() -> None:
     p.add_argument("--hardware", default="astra_pi3hat", help="configs/hardware/<name>.yaml, or a path")
     p.add_argument("--seconds", type=float, default=120.0, help="how long to show readings")
     p.add_argument("--hz", type=float, default=2.0, help="readings per second")
-    p.add_argument("--home", action="store_true", help="home the joints at home_pose_urdf_rad first")
     p.add_argument("--fake", action="store_true", help="no robot: a fake bus at the standing pose")
     args = p.parse_args()
 
@@ -100,17 +101,17 @@ def main() -> None:
 
     try:
         io.stop()
-        if args.home:
-            pose = cfg.home_pose_urdf_rad
-            if not pose:
-                raise SystemExit(f"No home_pose_urdf_rad in {cfg.name}: set it before --home")
-            print("Homing assumes the robot is in this pose now (URDF angles, deg):")
-            for name in io.joint_names:
-                print(f"  {name:<16}{math.degrees(pose[name]):+8.1f}")
-            if input("Is it? Type yes to home: ").strip().lower() != "yes":
-                raise SystemExit("Not homed.")
-            io.set_output_nearest()
-            print("Homed.\n")
+        if args.fake:
+            print("power-on pose: not checked on the fake bus (it starts standing)\n")
+        else:
+            problems = io.power_on_problems(io.read_state().q)
+            if problems:
+                print("power-on pose: WARNING, if the robot is still seated as powered on, the "
+                      "calibration does not hold for:\n  " + "\n  ".join(problems)
+                      + "\n  About 36 deg off: power-cycle in the seated pose. (Ignore this if "
+                      "the robot was moved since power-on.)\n")
+            else:
+                print("power-on pose: hip and calf read the seated rest pose, calibration OK\n")
         start = time.monotonic()
         while time.monotonic() - start < args.seconds:
             print(readout(io, robot, sign, offset, time.monotonic() - start) + "\n", flush=True)
