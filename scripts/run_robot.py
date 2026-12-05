@@ -21,14 +21,16 @@ Phases, all at the policy's control rate (spec timing, 50 Hz):
            off the ground peaks at 16 N m at the rear knees, and the hips end about 13 deg
            short of stance2's +-0.2 (the loaded feet do not slide inwards).
 3. policy  The onboard loop (PolicyRunner + SafetyLayer): --still-s with a zero command, then
-           --walk VX VY WZ for --walk-s, then a zero command for --still-s.
-4. sit     The targets ramp from the measured pose to the seated pose the robot started in,
-           over --sit-s; then the motors stop.
+           --walk VX VY WZ for --walk-s, then a zero command for --still-s. The policy's
+           targets fade in from the held pose over --blend-s: its first output is not the
+           held pose (in sim the first tick stepped a knee target by 13 deg and hit the cap).
+4. sit     The targets ramp from the last target sent to the seated pose the robot started
+           in, over --sit-s; then the motors stop.
 
 A safety trip in phase 3 (tilt, stale or non-finite sensors) latches damping on every joint
 (SafetyLayer) for --damp-s, then the motors stop: no sit-down after a trip. Ctrl-C ends the
-current phase and goes to the sit-down (from the policy, after holding the start pose for a
-second); a second Ctrl-C stops the motors at once. On the robot keep the hardware e-stop in
+current phase and goes to the sit-down (from the policy, after a 1 s ramp back to the start
+pose); a second Ctrl-C stops the motors at once. On the robot keep the hardware e-stop in
 reach: this script is not one.
 
 Torque cap: every command is capped at the hardware config's max_torque_nm (20 N m, for the
@@ -85,6 +87,31 @@ class Ticker:
         elif now < self.next:
             time.sleep(self.next - now)
         self.next += self.dt
+
+
+class BlendIn:
+    """The interface the policy runner drives: the policy's targets fade in from the held
+    stand pose over ``ticks`` control ticks (smoothstep) instead of stepping at the hand-over.
+    Damping after a safety trip (kp 0) does not depend on the target. ``last``: the target
+    sent (URDF)."""
+
+    def __init__(self, io, hold_q, ticks: int):
+        self.io, self.ticks, self.k = io, ticks, 0
+        self.hold = np.asarray(hold_q, dtype=np.float64)
+        self.convention = io.convention
+        self.last = self.hold.copy()
+
+    def read_state(self):
+        return self.io.read_state()
+
+    def now(self) -> float:
+        return self.io.now()
+
+    def send_targets(self, q_target, kp, kd) -> None:
+        self.k += 1
+        a = smoothstep(self.k / self.ticks) if self.ticks > 0 else 1.0
+        self.last = self.hold + a * (np.asarray(q_target, dtype=np.float64) - self.hold)
+        self.io.send_targets(self.last, kp, kd)
 
 
 class Log:
@@ -147,7 +174,8 @@ def make_sim(robot, task: dict, torque_cap: float | None, settle_s: float, dt: f
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--release", type=Path, default=Path("policies/released/ppo_rough_astra_v2"))
+    # v1, not v2: in sim v2 stands on three legs, holding its rear-right leg up
+    p.add_argument("--release", type=Path, default=Path("policies/released/ppo_rough_astra_v1"))
     p.add_argument("--hardware", default="astra_pi3hat", help="configs/hardware/<name>.yaml, or a path")
     p.add_argument("--sim", action="store_true", help="the simulated robot instead of the real one")
     p.add_argument("--view", action="store_true", help="with --sim: watch it in the MuJoCo viewer, real time")
@@ -159,6 +187,8 @@ def main(argv=None) -> int:
     p.add_argument("--hold-s", type=float, default=1.0)
     p.add_argument("--stand-tol", type=float, default=0.35, help="rad, at the end of the stand-up")
     p.add_argument("--still-s", type=float, default=3.0, help="policy with a zero command, before and after walking")
+    p.add_argument("--blend-s", type=float, default=0.5,
+                   help="s: the policy's targets fade in from the held pose (0: switch at once)")
     p.add_argument("--walk", type=float, nargs=3, metavar=("VX", "VY", "WZ"), default=None)
     p.add_argument("--walk-s", type=float, default=0.0)
     p.add_argument("--sit-s", type=float, default=3.0)
@@ -230,7 +260,8 @@ def main(argv=None) -> int:
     # The policy is loaded before anything moves: loading it takes a few hundred ms, and on
     # the robot a gap that long in the commands after the stand-up would let the
     # controllers' watchdog (command_timeout_s) fire.
-    runner = None if args.no_policy else PolicyRunner(onnx_path, spec, io, SafetyLayer(spec))
+    blend = BlendIn(io, stand, int(round(args.blend_s / dt)))
+    runner = None if args.no_policy else PolicyRunner(onnx_path, spec, blend, SafetyLayer(spec))
     t_start = io.now()
     ticker = Ticker(dt, sim=args.sim, realtime=args.view)
     log = Log()
@@ -273,6 +304,8 @@ def main(argv=None) -> int:
                 abort["n"] = max(abort["n"], 1)
                 ticker.realtime = False
 
+    sent = {"q": None}        # the last position target sent (URDF); None while stopped
+
     def ramp(phase: str, q_from, q_to, seconds: float, interruptible: bool = True) -> bool:
         """Position targets from q_from to q_to (URDF), smoothstep; False if Ctrl-C ended it."""
         steps = max(1, int(round(seconds / dt)))
@@ -283,6 +316,7 @@ def main(argv=None) -> int:
             s = io.read_state()
             target = q_from + smoothstep(k / steps) * (q_to - q_from)
             io.send_targets(target, kp, kd)
+            sent["q"] = target
             record(phase, s, target, kp, kd)
         return True
 
@@ -345,9 +379,17 @@ def main(argv=None) -> int:
                     ticker.wait()
                     rec = runner.step()
                     tripped = rec.safety.tripped
-                    record("policy", _urdf_state(rec.state, to_urdf, sign),
-                           to_urdf(rec.safety.q_target), rec.safety.kp, rec.safety.kd,
-                           command=cmd, action=rec.action, tripped=tripped)
+                    sent["q"] = blend.last
+                    if blend.k <= blend.ticks and not tripped:
+                        # While fading in, the policy's next observation gets the action that
+                        # matches the target actually sent, not its own: otherwise it acts on
+                        # targets it believes were reached, and jolts when the fade ends.
+                        q_pol = runner.builder.motor_to_joint(blend.last)
+                        runner.last_action = ((q_pol - runner.default_joint_pos)
+                                              / runner.scale).astype(np.float32)
+                    record("policy", _urdf_state(rec.state, to_urdf, sign), blend.last,
+                           rec.safety.kp, rec.safety.kd, command=cmd, action=rec.action,
+                           tripped=tripped)
                     if tripped:
                         break
                 if tripped or abort["n"]:
@@ -357,12 +399,12 @@ def main(argv=None) -> int:
                 for _ in range(int(round(args.damp_s / dt))):
                     ticker.wait()
                     rec = runner.step()
-                    record("damp", _urdf_state(rec.state, to_urdf, sign), to_urdf(rec.safety.q_target),
+                    record("damp", _urdf_state(rec.state, to_urdf, sign), blend.last,
                            rec.safety.kp, rec.safety.kd, tripped=True)
             elif abort["n"]:
-                section("policy ended by Ctrl-C: holding the start pose for 1 s")
+                section("policy ended by Ctrl-C: back to the start pose over 1 s")
                 abort["n"] = 0
-                hold("hold", stand, 1.0)
+                ramp("hold", sent["q"], stand, 1.0)
             if runner.stats.trips:
                 summary.append(f"trips: {runner.stats.trips}")
 
@@ -370,7 +412,8 @@ def main(argv=None) -> int:
         if not tripped:
             abort["n"] = 0
             section(f"sit: ramp to the seated pose over {args.sit_s:g} s")
-            ramp("sit", io.read_state().q, q_seated, args.sit_s, interruptible=False)
+            q_from = sent["q"] if sent["q"] is not None else io.read_state().q
+            ramp("sit", q_from, q_seated, args.sit_s, interruptible=False)
     except KeyboardInterrupt:
         section("second Ctrl-C: motors off")
     finally:

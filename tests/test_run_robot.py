@@ -14,7 +14,7 @@ pytest.importorskip("onnxruntime")
 from quadruped_rl.deploy import moteus_io  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = ROOT / "policies" / "released" / "ppo_rough_astra_v2"
+RELEASE = ROOT / "policies" / "released" / "ppo_rough_astra_v1"     # run_robot.py's default
 ONNX = RELEASE / "policy.onnx"
 needs_release = pytest.mark.skipif(not ONNX.exists() or ONNX.stat().st_size < 10_000,
                                    reason="released policy not here (git lfs pull)")
@@ -104,6 +104,9 @@ def test_sim_stands_up_runs_the_policy_and_sits_down(run_robot, tmp_path):
     assert (ph == "policy").sum() == 50 and not log["tripped"].any()
     hold_end = np.flatnonzero(ph == "hold")[-1]
     assert np.abs(log["q"][hold_end] - log["q_target"][hold_end]).max() < 0.35
+    # The hand-over fades the policy in: no step in the targets (13 deg in one tick without).
+    steps = np.abs(np.diff(log["q_target"][hold_end:hold_end + 26], axis=0))
+    assert steps.max() < np.radians(3.0)
     assert np.nanmax(log["torque"]) <= 20.0 + 1e-6                     # the bring-up cap held
     assert "touching the ground at the end: False" in (tmp_path / "summary.txt").read_text(encoding="utf-8")
 
