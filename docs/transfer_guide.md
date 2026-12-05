@@ -347,8 +347,8 @@ onboard code in plain CPU MuJoCo: the exported ONNX file, `deploy/obs_builder.py
 `src/quadruped_rl/envs/backends/mujoco_cpu.py` (`mujoco.mj_step`, not Warp).
 
 - **Model**: the training scene compiled on the CPU (mjlab `Scene` + the run's solver
-  options) on flat ground: same MJCF, collisions, armature, joint friction. Nominal values,
-  no randomization, no command delay.
+  options) on flat ground (or a course lane, below): same MJCF, collisions, armature, joint
+  friction. Nominal values, no randomization, no command delay.
 - **Actuators**: with `model: dc_motor` mjlab's actuator is explicit (PD and DC-motor clip in
   torch every physics step, written to a MuJoCo `<motor>`), so the backend runs the same law
   in numpy at physics_dt, as the moteus does on the robot. `ideal_pd` uses the model's
@@ -360,6 +360,16 @@ onboard code in plain CPU MuJoCo: the exported ONNX file, `deploy/obs_builder.py
   Writes `<run>/sim2sim/<time>/summary.txt` and `summary.json`; exit code 1 on a fall, a
   safety trip or a failed check. ONNX is also checked against PyTorch on every observation
   the tour produced.
+- **Rough terrain** (`--course gauntlet`, any `configs/courses/` gauntlet, or
+  `--course ladders --ladder <name>`): instead of the tour, one lane of the evaluation course
+  is compiled into the CPU model in place of the plane (the same geometry `scripts/course.py`
+  scores on the GPU) and the robot, spawned at the lane start, is driven along +x by the GPU
+  evaluation's lane-following controller at the course speed (`--speed` overrides). After a
+  fall, a safety trip or getting stuck it is respawned at the start of the next section, so
+  every section is tried. Per section: entry (start / walked / respawn), distance reached,
+  cleared, falls, trips, stuck, time, speed, tracking RMSE, knee RMS and peak torque against
+  the continuous rating; plus the clean-run distance to the first failure (the GPU
+  evaluation's measure) and an event list. Output in `<time>_<course>/`.
 - **Observation self-check** (runs first; `--check-obs` runs only it, `pytest -m sim` has
   it as a test): at sampled states, the deployment observation (backend sensors ->
   `ObservationBuilder`) must equal the training environment's actor observation (mjlab on
