@@ -33,11 +33,11 @@ servos:
 # The gains configured on every controller (servo.pid_position.kp / kd). Commands can only
 # scale them down, so they are a ceiling on the policy's kp / kd (50, 50, 80 and 2, 2, 3.2).
 # Units confirmed per_rad (corrections.md B1: effective kp 297-339 N m/rad on the robot,
-# nominal 318 N m/rad = 2000 N m/rev); the robot side sends the same scales this driver
-# computes: kp 0.157 / 0.157 / 0.251, kd 0.279 / 0.279 / 0.447.
+# nominal 318 N m/rad = 2000 N m/rev); kd ceiling is 240 N m s/rev (CONF_AUTO) = 38.2 N m s/rad.
+# Correct scales: kp 0.157 / 0.157 / 0.251, kd 0.052 / 0.052 / 0.084 (all below kp_scale).
 gain_ceiling:
   kp: 318.0
-  kd: 7.16
+  kd: 38.2
   units: per_rad
 
 # Torque cap on every command, N m. The policy's limit is 30 N m, and the robot side sends
