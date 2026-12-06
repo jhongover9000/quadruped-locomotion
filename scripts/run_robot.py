@@ -208,7 +208,7 @@ def main(argv=None) -> int:
     from quadruped_rl.deploy.moteus_io import MoteusIO, load_hardware_config
     from quadruped_rl.deploy.obs_builder import projected_gravity_from_quat
     from quadruped_rl.deploy.policy_runner import PolicyRunner
-    from quadruped_rl.deploy.safety import SafetyLayer
+    from quadruped_rl.deploy.safety import SafetyConfig, SafetyLayer
     from quadruped_rl.robots import robot_from_dict
 
     spec, config, onnx_path = load_release(args.release)
@@ -261,7 +261,10 @@ def main(argv=None) -> int:
     # the robot a gap that long in the commands after the stand-up would let the
     # controllers' watchdog (command_timeout_s) fire.
     blend = BlendIn(io, stand, int(round(args.blend_s / dt)))
-    runner = None if args.no_policy else PolicyRunner(onnx_path, spec, blend, SafetyLayer(spec))
+    # moteus clamps kd_scale to kp_scale; kp=0 gives zero damping. Set damping_kp so kp_scale=kd_scale.
+    _dkp = kd * (cfg.kp_ceiling / cfg.kd_ceiling)
+    runner = None if args.no_policy else PolicyRunner(
+        onnx_path, spec, blend, SafetyLayer(spec, SafetyConfig(damping_kp=_dkp)))
     t_start = io.now()
     ticker = Ticker(dt, sim=args.sim, realtime=args.view)
     log = Log()

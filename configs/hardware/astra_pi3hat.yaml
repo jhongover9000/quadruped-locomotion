@@ -57,10 +57,11 @@ imu:
   # The pi3hat gyro is already in the body frame, x forward, y left, z up (corrections.md M3,
   # check A3: signs correct, lag at most 10 ms), so no rotation.
   mounting_rpy_deg: [0.0, 0.0, 0.0]
-  # CHECK: the direction of gravity in the frame the pi3hat's attitude is relative to:
-  # [0, 0, -1] for a z-up world, [0, 0, 1] for a z-down one. Level robot: robot_check.py must
-  # show gravity (0, 0, -1).
-  world_gravity: [0.0, 0.0, -1.0]
+  # The pi3hat attitude uses a z-down world frame (roll ~180 deg level). Gravity direction in
+  # that world frame is [0, 0, +1]. Verified against 1000 logged attitudes: error 0 with +1,
+  # inverted trunk with -1 (corrections.md). Level robot: robot_check.py shows gravity (0,0,-1)
+  # in the trunk frame, as expected (R_trunk_world @ [0,0,+1] = [0,0,-1] for a level trunk).
+  world_gravity: [0.0, 0.0, 1.0]
 
 # The seated power-on rest pose, as the calibration expects it: hip and calf at 0 in URDF
 # angles (the thigh is not fixed by it). robot_check.py flags a joint that reads more than
