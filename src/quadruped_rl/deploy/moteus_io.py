@@ -359,9 +359,10 @@ class FakeController:
 
 
 class FakeBus:
-    """Controllers whose output jumps to its target, and an IMU with a settable attitude;
-    replies shaped like moteus.Result and the pi3hat's attitude. ``sent`` keeps every cycle's
-    commands; ``fault`` and ``silent`` inject failures."""
+    """Controllers whose output jumps to its target, and an IMU with a settable attitude, level
+    by default as the pi3hat reports a level robot: roll 180 deg, its world frame being z-down
+    (imu.world_gravity in configs/hardware). Replies shaped like moteus.Result and the pi3hat's
+    attitude. ``sent`` keeps every cycle's commands; ``fault`` and ``silent`` inject failures."""
 
     def __init__(self, ids, registers: dict[str, int] | None = None):
         from types import SimpleNamespace
@@ -373,7 +374,7 @@ class FakeBus:
         self.mode = {i: 0 for i in ids}
         self.fault = {i: 0 for i in ids}
         self.silent: set[int] = set()
-        self.attitude = (1.0, 0.0, 0.0, 0.0)          # w, x, y, z
+        self.attitude = (0.0, 1.0, 0.0, 0.0)          # w, x, y, z: level (roll 180 deg)
         self.rate_dps = (0.0, 0.0, 0.0)
         self.sent: list[list] = []
 

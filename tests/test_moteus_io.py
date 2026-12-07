@@ -14,7 +14,7 @@ from quadruped_rl.deploy.moteus_io import (GainCeilingError, MoteusIO, load_hard
                                            rotation_rpy_deg)
 from quadruped_rl.deploy.obs_builder import projected_gravity_from_quat
 from quadruped_rl.deploy.policy_runner import HardwareInterface
-from quadruped_rl.deploy.safety import SafetyLayer
+from quadruped_rl.deploy.safety import SafetyConfig, SafetyLayer
 from quadruped_rl.robots import load_robot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +63,8 @@ def _rev(io, q_urdf):
 
 def test_astra_config_covers_every_joint(robot, cfg):
     assert sorted(s.joint for s in cfg.servos) == sorted(robot.joint_names)
-    assert cfg.kp_ceiling == pytest.approx(318.0) and cfg.kd_ceiling == pytest.approx(7.16)
+    assert cfg.kp_ceiling == pytest.approx(318.0) and cfg.kd_ceiling == pytest.approx(38.2)
+    np.testing.assert_allclose(cfg.imu_world_gravity, [0, 0, 1])      # the pi3hat's world: z down
     # the robot's wiring: ids <leg><joint>, moteus legs 1 FR, 2 FL, 3 RL, 4 RR, one per bus
     by = {s.joint: s for s in cfg.servos}
     for leg_no, leg in ((1, "FR"), (2, "FL"), (3, "RL"), (4, "RR")):
@@ -104,7 +105,8 @@ def test_targets_become_revolutions_with_scaled_gains(robot, cfg):
         assert kw["position"] == pytest.approx(rev[i])
         assert kw["velocity"] == 0.0 and kw["feedforward_torque"] == 0.0
         assert kw["kp_scale"] == pytest.approx(robot.actuator.kp[i] / 318.0)
-        assert kw["kd_scale"] == pytest.approx(robot.actuator.kd[i] / 7.16)
+        assert kw["kd_scale"] == pytest.approx(robot.actuator.kd[i] / 38.2)
+        assert kw["kd_scale"] < kw["kp_scale"]          # moteus clamps kd_scale to kp_scale
         assert kw["maximum_torque"] == pytest.approx(20.0)      # the config's bring-up cap
         assert kw["watchdog_timeout"] == pytest.approx(0.1)
 
@@ -115,6 +117,8 @@ def test_readings_come_back_in_radians_in_joint_order(robot, cfg):
     s = io.read_state()
     np.testing.assert_allclose(s.q, q, atol=1e-12)
     np.testing.assert_allclose(s.dq, 0.0)
+    # the fake pi3hat reports level as the real one does (roll 180 deg, z-down world); with
+    # the config's world_gravity that is level in the trunk frame (the old sign read it upside down)
     np.testing.assert_allclose(s.gravity, [0, 0, -1], atol=1e-12)
     assert np.isfinite(s.t) and io.faults == []
     # the policy's joint order rules, not the config's
@@ -195,7 +199,9 @@ def test_power_on_pose_check(robot, cfg):
 
 def test_the_onboard_loop_runs_on_the_driver(robot, cfg, tmp_path):
     """PolicyRunner + SafetyLayer on MoteusIO: a zero policy holds the standing pose; a
-    controller fault turns every command into damping."""
+    controller fault turns every command into damping that moteus delivers (it clamps
+    kd_scale to kp_scale, so kp_scale = kd_scale, as run_robot.py sets damping_kp) at the
+    measured pose, and the joint that reads nothing gets no spring."""
     pytest.importorskip("onnx")
     torch = pytest.importorskip("torch")
     from torch import nn
@@ -214,7 +220,8 @@ def test_the_onboard_loop_runs_on_the_driver(robot, cfg, tmp_path):
     stand = _stand_urdf(robot)
     io = MoteusIO.fake(cfg, robot.joint_names, robot.actuator.torque_limit, q_urdf=stand)
     assert isinstance(io, HardwareInterface) and io.convention == "motor"
-    runner = PolicyRunner(onnx_path, spec, io, SafetyLayer(spec))
+    damping_kp = np.asarray(robot.actuator.kd) * cfg.kp_ceiling / cfg.kd_ceiling
+    runner = PolicyRunner(onnx_path, spec, io, SafetyLayer(spec, SafetyConfig(damping_kp=damping_kp)))
     rec = runner.step()
     assert not rec.safety.tripped
     np.testing.assert_allclose(rec.obs[9:21], 0.0, atol=1e-6)            # q - default = 0
@@ -223,8 +230,11 @@ def test_the_onboard_loop_runs_on_the_driver(robot, cfg, tmp_path):
     io.transport.fault[io.servos[0].id] = 33                             # a driver fault
     rec = runner.step()
     assert rec.safety.tripped and "non-finite" in rec.safety.reason
-    sent = io.transport.sent[-1]
-    assert all(c[2]["kp_scale"] == 0.0 and c[2]["kd_scale"] > 0.0 for c in sent)
+    faulted, *others = io.transport.sent[-1]
+    assert faulted[1] == io.servos[0].id and faulted[2]["kp_scale"] == 0.0
+    for c in others:
+        assert c[2]["kd_scale"] > 0.0 and c[2]["kp_scale"] == pytest.approx(c[2]["kd_scale"])
+    np.testing.assert_allclose([c[2]["position"] for c in others], _rev(io, stand)[1:], atol=1e-9)
 
 
 def test_robot_check_runs_on_a_fake_bus():

@@ -29,8 +29,9 @@ def run_robot():
     return module
 
 
-def _capture_fake(monkeypatch, pose=None):
-    """MoteusIO.fake, recording each bus cycle's time; ``pose``: another power-on pose."""
+def _capture_fake(monkeypatch, pose=None, before_cycle=None):
+    """MoteusIO.fake, recording each bus cycle's time; ``pose``: another power-on pose;
+    ``before_cycle(bus)``: called before each cycle (to change what the bus reports)."""
     made = []
     original = moteus_io.MoteusIO.fake.__func__
 
@@ -41,6 +42,8 @@ def _capture_fake(monkeypatch, pose=None):
         bus.times = []
 
         async def timed(commands, **kwargs):
+            if before_cycle is not None:
+                before_cycle(bus)
             bus.times.append(time.monotonic())
             return await inner(commands, **kwargs)
 
@@ -79,6 +82,65 @@ def test_fake_bus_runs_every_phase_capped_without_watchdog_gaps(run_robot, monke
     assert np.allclose(log["q_target"][-1], log["q"][0])              # sat down where it began
     summary = (tmp_path / "summary.txt").read_text(encoding="utf-8")
     assert "power-on check: seated pose OK" in summary and "motors stopped" in summary
+
+
+def test_blend_in_sends_the_damping_request_as_it_is_after_a_trip(run_robot):
+    """Fading in, the target is part way from the held pose; once the safety layer has
+    tripped, its request goes out unchanged (with damping_kp > 0 a faded target would pull
+    the legs back towards the stand pose)."""
+    class Bus:
+        convention = "motor"
+
+        def __init__(self):
+            self.sent = []
+
+        def send_targets(self, q, kp, kd):
+            self.sent.append(np.array(q))
+
+    class Safety:
+        tripped = False
+
+    bus, safety = Bus(), Safety()
+    blend = run_robot.BlendIn(bus, np.zeros(12), ticks=25, safety=safety)
+    q = np.full(12, 0.3)
+    blend.send_targets(q, 50.0, 2.0)
+    assert 0.0 < bus.sent[-1][0] < 0.01                              # fading in
+    safety.tripped = True
+    blend.send_targets(q, 16.6, 2.0)
+    np.testing.assert_allclose(bus.sent[-1], q)
+    np.testing.assert_allclose(blend.last, q)
+
+
+@needs_release
+def test_fake_bus_trip_during_the_fade_damps_where_the_legs_are(run_robot, monkeypatch, tmp_path):
+    """The robot tips over 5 ticks into the policy, inside the 0.5 s fade-in: from then on
+    every command is damping moteus delivers (kp_scale = kd_scale) at the measured pose, for
+    --damp-s, then the motors stop; no sit-down."""
+    def tip_over(bus):
+        positions = sum(1 for cycle in bus.sent if cycle and cycle[0][0] == "position")
+        if positions == 20 + 5 + 5:                      # stand 0.4 s + hold 0.1 s + 5 ticks
+            bus.attitude = (1.0, 0.0, 0.0, 0.0)           # the pi3hat's attitude upside down
+
+    made = _capture_fake(monkeypatch, before_cycle=tip_over)
+    rc = run_robot.main(["--fake", "--release", str(RELEASE), *SHORT, "--damp-s", "0.2",
+                         "--out", str(tmp_path)])
+    assert rc == 1
+    io = made[0]
+    commands = [cycle for cycle in io.transport.sent if cycle and cycle[0][0] == "position"]
+    kp_scale = np.array([[c[2]["kp_scale"] for c in cycle] for cycle in commands])
+    kd_scale = np.array([[c[2]["kd_scale"] for c in cycle] for cycle in commands])
+    rev = np.array([[c[2]["position"] for c in cycle] for cycle in commands])
+    damping = np.flatnonzero(np.all(np.isclose(kp_scale, kd_scale), axis=1))
+    assert damping[0] == 30 and np.array_equal(damping, np.arange(30, len(commands)))
+    assert np.all(kd_scale[30:] > 0.0) and len(commands) == 31 + 10   # the trip, then --damp-s 0.2
+    # the fake joints sit where the last policy command put them: damping holds exactly that
+    assert np.abs(rev[29] - rev[24]).max() > 1e-4                     # not the held pose
+    np.testing.assert_allclose(rev[30:], np.broadcast_to(rev[29], rev[30:].shape), atol=1e-12)
+    assert [c[0] for c in io.transport.sent[-1]] == ["stop"] * 12
+    log = np.load(tmp_path / "log.npz")
+    seen = {list(log["phases"])[int(p)] for p in log["phase"]}
+    assert "damp" in seen and "sit" not in seen
+    assert "SAFETY TRIP: tilt" in (tmp_path / "summary.txt").read_text(encoding="utf-8")
 
 
 @needs_release

@@ -89,12 +89,12 @@ at the CAD value. Procedures and formulas: [measurement_protocol.md](measurement
 3. Battery voltage and chemistry.
 4. How velocity commands reach the robot (gamepad, keyboard over Wi-Fi, fixed script).
 5. How the emergency stop is wired (cuts motor power, or only tells the software).
-6. The units of the gain ceiling (kp 318, kd 7.16; [section 4](#4-moteus-settings)):
-   N m/rad as stated, or moteus's own N m per revolution.
-7. The true peak torque (about 40 N m?) and the rotor inertia, both unmeasured.
+6. The true peak torque (about 40 N m?) and the rotor inertia, both unmeasured.
 
 Answered by the team on 2026-11-18: motors and gear ratios, and whether there are
 output-side encoders (EaglePower 8308, 10:1, motor-side encoder only; section 1).
+Answered on the robot on 2026-12-06: the units of the gain ceiling. kp is per rad as
+stated; the kd ceiling is 38.2 N m s/rad, not 7.16 ([section 4](#4-moteus-settings)).
 
 ## 2. Hardware
 
@@ -182,18 +182,22 @@ Settings on each controller:
 | `servo.default_timeout_s` | About 0.1 s (*proposal*; default not found) | If the Pi stops sending, the controller enters its timeout state and needs a stop command to resume |
 | `servo.timeout_mode`, `servo.timeout_max_torque_Nm` | 12 (zero velocity, i.e. damping) with a low torque cap (*proposal*; try it in the harness) | What the legs do when the Pi dies. The choices are 0 stopped, 10 decelerate and hold, 12 zero velocity, 15 brake. |
 
-**Astra's gains** (*team, 11-18*). The PD loop runs on the controller with a ceiling of
-kp 318 N m/rad and kd 7.16 N m s/rad, which a command can only scale down
-(`kp_scale`, `kd_scale` between 0 and 1). The simulated gains as scales:
+**Astra's gains** (*team, 11-18; kd ceiling corrected on the robot, 12-06*). The PD loop
+runs on the controller with a ceiling of kp 318 N m/rad and kd 38.2 N m s/rad (moteus's own
+units: 2000 N m/rev and 240 N m s/rev), which a command can only scale down (`kp_scale`,
+`kd_scale` between 0 and 1). The simulated gains as scales:
 
-| Joint | sim kp (N m/rad) | `kp_scale` = kp / 318 | sim kd (N m s/rad) | `kd_scale` = kd / 7.16 |
+| Joint | sim kp (N m/rad) | `kp_scale` = kp / 318 | sim kd (N m s/rad) | `kd_scale` = kd / 38.2 |
 |---|---|---|---|---|
-| Hip abduction, hip pitch | 50 | 0.157 | 2.0 | 0.279 |
-| Knee | 80 | 0.252 | 3.2 | 0.447 |
+| Hip abduction, hip pitch | 50 | 0.157 | 2.0 | 0.052 |
+| Knee | 80 | 0.252 | 3.2 | 0.084 |
 
-Check before use: 318 / 2 pi = 50.6 and 7.16 / 2 pi = 1.14. If the ceiling is in moteus's
-own units (N m per revolution) rather than N m/rad, it is only 50.6 N m/rad: hip and thigh
-kp 50 would need a scale of 0.99, and the knee's 80 would be above the ceiling.
+The units are per rad: on the robot the effective kp measured 297 to 339 N m/rad. moteus
+clamps `kd_scale` to `kp_scale`, so `kd_scale` has to stay below it: the first kd ceiling,
+7.16, gave scales of 0.279 and 0.447, clamped to 0.157 and 0.252, about three times the
+simulated damping. For the same reason a damping request with kp 0 gives no damping at all:
+`scripts/run_robot.py` sets `SafetyConfig.damping_kp` to kd x 318 / 38.2, so that after a
+safety trip `kp_scale` = `kd_scale`.
 
 Each cycle the loop sends every controller a position command with: position (the
 target in revolutions), velocity 0, feedforward torque 0, `kp_scale` and `kd_scale` 1

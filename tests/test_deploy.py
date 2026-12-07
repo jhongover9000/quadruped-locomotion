@@ -237,6 +237,23 @@ def test_safety_zero_torque_mode_and_non_finite():
     assert np.all(out.kp == 0) and np.all(out.kd == 0)
 
 
+def test_safety_damping_kp_holds_the_measured_pose_and_not_a_placeholder():
+    """With damping_kp (moteus clamps kd_scale to kp_scale, so damping needs kp > 0) the fault
+    target matters: it is the measured pose, and a joint that reads no value gets kp 0 rather
+    than a spring towards its placeholder target."""
+    dkp = np.array([16.6, 16.6, 26.6] * 4)
+    s = SafetyLayer(make_spec(), SafetyConfig(damping_kp=dkp))
+    q = np.array(DEFAULT)
+    q[4] = np.nan                                             # FL_thigh: no reading
+    out = s.apply(np.array(DEFAULT), q, _level(), 0, 0)
+    assert out.tripped and "non-finite" in out.reason
+    read = np.isfinite(q)
+    np.testing.assert_allclose(out.q_target[read], q[read])
+    np.testing.assert_allclose(out.kp[read], dkp[read])
+    assert out.kp[4] == 0.0 and np.all(np.isfinite(out.q_target))
+    np.testing.assert_allclose(out.kd, make_spec()["actuator"]["kd"])
+
+
 # ---- policy runner ----------------------------------------------------------------
 
 def _counting_onnx(path: Path) -> Path:

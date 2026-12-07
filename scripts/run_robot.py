@@ -92,12 +92,14 @@ class Ticker:
 class BlendIn:
     """The interface the policy runner drives: the policy's targets fade in from the held
     stand pose over ``ticks`` control ticks (smoothstep) instead of stepping at the hand-over.
-    Damping after a safety trip (kp 0) does not depend on the target. ``last``: the target
-    sent (URDF)."""
+    Once ``safety`` has tripped, its damping request goes out as it is: its kp (damping_kp)
+    is not 0 on moteus, so a faded target would pull the legs back towards the stand pose.
+    ``last``: the target sent (URDF)."""
 
-    def __init__(self, io, hold_q, ticks: int):
+    def __init__(self, io, hold_q, ticks: int, safety=None):
         self.io, self.ticks, self.k = io, ticks, 0
         self.hold = np.asarray(hold_q, dtype=np.float64)
+        self.safety = safety
         self.convention = io.convention
         self.last = self.hold.copy()
 
@@ -108,9 +110,13 @@ class BlendIn:
         return self.io.now()
 
     def send_targets(self, q_target, kp, kd) -> None:
-        self.k += 1
-        a = smoothstep(self.k / self.ticks) if self.ticks > 0 else 1.0
-        self.last = self.hold + a * (np.asarray(q_target, dtype=np.float64) - self.hold)
+        q_target = np.asarray(q_target, dtype=np.float64)
+        if self.safety is not None and self.safety.tripped:
+            self.last = q_target.copy()
+        else:
+            self.k += 1
+            a = smoothstep(self.k / self.ticks) if self.ticks > 0 else 1.0
+            self.last = self.hold + a * (q_target - self.hold)
         self.io.send_targets(self.last, kp, kd)
 
 
@@ -262,11 +268,11 @@ def main(argv=None) -> int:
     # The policy is loaded before anything moves: loading it takes a few hundred ms, and on
     # the robot a gap that long in the commands after the stand-up would let the
     # controllers' watchdog (command_timeout_s) fire.
-    blend = BlendIn(io, stand, int(round(args.blend_s / dt)))
     # moteus clamps kd_scale to kp_scale; kp=0 gives zero damping. Set damping_kp so kp_scale=kd_scale.
     _dkp = kd * (cfg.kp_ceiling / cfg.kd_ceiling)
-    runner = None if args.no_policy else PolicyRunner(
-        onnx_path, spec, blend, SafetyLayer(spec, SafetyConfig(damping_kp=_dkp)))
+    safety = SafetyLayer(spec, SafetyConfig(damping_kp=_dkp))
+    blend = BlendIn(io, stand, int(round(args.blend_s / dt)), safety)
+    runner = None if args.no_policy else PolicyRunner(onnx_path, spec, blend, safety)
     t_start = io.now()
     ticker = Ticker(dt, sim=args.sim, realtime=args.view)
     log = Log()
