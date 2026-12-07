@@ -22,7 +22,19 @@ from dataclasses import dataclass, field
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.envs import mdp as base_mdp
 from mjlab.envs.mdp import dr
-from mjlab.managers.event_manager import EventTermCfg
+from mjlab.envs.mdp.dr._core import _randomize_model_field
+from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
+from mjlab.managers.scene_entity_config import SceneEntityCfg as _SceneEntityCfg
+
+
+@requires_model_fields("geom_solref")
+def _geom_solref(env, env_ids, ranges, asset_cfg=_SceneEntityCfg("robot"), axes=None):
+    """Randomize geom_solref axis 0 (contact time-constant, s): rigid~0.005, gym mat~0.08."""
+    _randomize_model_field(
+        env, env_ids, "geom_solref",
+        entity_type="geom", ranges=ranges, distribution="uniform", operation="abs",
+        asset_cfg=asset_cfg, axes=axes, default_axes=[0], valid_axes=[0, 1],
+    )
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -209,6 +221,17 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "shared_random": True,
             },
         )
+        if d.contact_solref_range is not None:
+            events["foot_contact_solref"] = EventTermCfg(
+                mode="reset",
+                func=_geom_solref,
+                params={
+                    "asset_cfg": SceneEntityCfg("robot", geom_names=spec.foot_geom_regex),
+                    "axes": [0],
+                    "ranges": d.contact_solref_range,
+                    "shared_random": True,
+                },
+            )
         if d.action_delay_substeps[1] > 0:
             # One command lag per episode (xi entry); the actuator cfg holds it (delay_hold_prob=1.0).
             events["action_delay"] = EventTermCfg(mode="reset", func=sm_events.action_delay, params={"lag_range": d.action_delay_substeps})

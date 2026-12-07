@@ -20,6 +20,7 @@ backend:
     go1: go1
     testdog: testdog
     astra_stance2: astra_stance2
+    astra: astra                # spec name in supermimic-quadruped; use --algo-set backend.root=... to point there
 
 env:
   action_noise_std: 0.1       # exploration noise on actions during collection

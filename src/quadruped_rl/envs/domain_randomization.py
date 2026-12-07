@@ -10,10 +10,31 @@ from __future__ import annotations
 
 import math
 
+import torch
 from mjlab.envs import mdp as mjlab_mdp
 from mjlab.envs.mdp import dr
-from mjlab.managers.event_manager import EventTermCfg
+from mjlab.envs.mdp.dr._core import _randomize_model_field
+from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
 from mjlab.managers.scene_entity_config import SceneEntityCfg
+
+
+@requires_model_fields("geom_solref")
+def _geom_solref(env, env_ids, ranges, asset_cfg=SceneEntityCfg("robot"), axes=None):
+    """Randomize geom_solref axis 0 (contact time-constant, s).
+
+    Larger values = softer/more compliant contact. Rigid floor ~0.005-0.01 s, gym mat ~0.04-0.08 s.
+    """
+    _randomize_model_field(
+        env, env_ids, "geom_solref",
+        entity_type="geom",
+        ranges=ranges,
+        distribution="uniform",
+        operation="abs",
+        asset_cfg=asset_cfg,
+        axes=axes,
+        default_axes=[0],
+        valid_axes=[0, 1],
+    )
 
 
 def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[str, EventTermCfg]:
@@ -56,6 +77,14 @@ def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[st
             mode="startup",
             params={"asset_cfg": SceneEntityCfg("robot", geom_names=tuple(robot.foot_geoms)),
                     "operation": "abs", "axes": [0], "ranges": tuple(rand["friction"]),
+                    "shared_random": True},
+        )
+    if "contact_solref" in rand:
+        events["foot_contact_solref"] = EventTermCfg(
+            func=_geom_solref,
+            mode="startup",
+            params={"asset_cfg": SceneEntityCfg("robot", geom_names=tuple(robot.foot_geoms)),
+                    "axes": [0], "ranges": tuple(rand["contact_solref"]),
                     "shared_random": True},
         )
     if "added_base_mass" in rand:

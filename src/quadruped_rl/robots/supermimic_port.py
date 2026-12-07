@@ -293,6 +293,7 @@ SPEC = RobotSpec(
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
     dr=DomainRandomization(
         friction_range=({float(fr[0])}, {float(fr[1])}),  # [yaml] domain_randomization.friction
+        contact_solref_range={f"({float(csr[0])}, {float(csr[1])})" if (csr := dr.get("contact_solref")) else "None"},  # [yaml] contact time-constant
         encoder_bias={bias},  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=(({float(com[0])}, {float(com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])})),

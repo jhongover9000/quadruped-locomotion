@@ -7,7 +7,7 @@ name = "quadruped-rl"
 version = "0.1.0"
 description = "Comparing RL methods for quadruped locomotion: sim training, real2sim, and hardware deployment"
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 authors = [{ name = "Joseph Hong" }]
 dependencies = [
@@ -33,6 +33,17 @@ video = ["imageio[ffmpeg]", "pillow"]      # scripts/record.py, replay.py --vide
 # What the SuperMimic reference implementation imports (it is not on PyPI: see docs/supermimic.md).
 supermimic = ["tyro>=1.0", "pandas", "pyarrow", "huggingface-hub", "onnx", "onnxruntime", "pillow"]
 dev = ["pytest", "ruff", "ipykernel", "nbstripout"]
+
+[tool.uv]
+# torch CUDA wheels come from the PyTorch index; PyPI only has the CPU build.
+# Pin to 2.11.0+cu128 (CUDA 12.8) which matches the system CUDA driver.
+index = [
+  { name = "pytorch-cu128", url = "https://download.pytorch.org/whl/cu128", explicit = true },
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

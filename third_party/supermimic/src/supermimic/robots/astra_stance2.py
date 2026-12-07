@@ -175,13 +175,14 @@ SPEC = RobotSpec(
         err_scale=(0.0167, 0.05, 0.116, 1.0, 0.07, 2.5),
         out_scale=(0.116, 1.0, 2.5, 0.00117, 0.006, 0.015),
         in_scale=(0.434, 1.0, 0.388, 1.0, 1.2, 2.0),
-        xi_friction=(0.9, 0.6),  # centre / half-width of the friction range
+        xi_friction=(1.4, 1.1),  # centre / half-width of the friction range [0.3, 2.5]
         xi_bias=(0.0, 0.015),
         xi_com=(0.0, 0.035),
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
     dr=DomainRandomization(
-        friction_range=(0.3, 1.5),  # [yaml] domain_randomization.friction
+        friction_range=(0.3, 2.5),  # [yaml] domain_randomization.friction; upper covers gym mat
+        contact_solref_range=(0.005, 0.08),  # [yaml] contact time-constant; covers rigid floor to gym mat
         encoder_bias=0.015,  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),

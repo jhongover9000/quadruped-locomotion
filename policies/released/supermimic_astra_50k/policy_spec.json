@@ -1,0 +1,70 @@
+{
+  "algorithm": "supermimic",
+  "robot": "astra",
+  "checkpoint": "ckpt_0050000.pt",
+  "run": "20261202_234246_astra_s0",
+  "training_iterations": 50000,
+  "num_envs": 4096,
+  "obs_hist_dim": 420,
+  "goal_dim": 340,
+  "action_dim": 12,
+  "obs_layout": {
+    "description": "term-major, oldest-to-newest within each term",
+    "terms": [
+      {"name": "joint_pos", "dims": 12, "history": 10, "total": 120, "scale": 1.0},
+      {"name": "joint_vel", "dims": 12, "history": 10, "total": 120, "scale": 5.0},
+      {"name": "ang_vel",   "dims": 3,  "history": 10, "total": 30,  "scale": 2.0},
+      {"name": "proj_gravity", "dims": 3, "history": 10, "total": 30, "scale": 1.0},
+      {"name": "actions",   "dims": 12, "history": 10, "total": 120, "scale": 1.0}
+    ]
+  },
+  "goal_layout": {
+    "description": "10 future reference frames x 34 dims/frame, oldest-to-nearest",
+    "dims_per_frame": 34,
+    "future_frames": 10,
+    "per_frame_terms": [
+      {"name": "joint_pos_ref_minus_q0", "dims": 12, "scale": 1.0},
+      {"name": "joint_vel_ref",          "dims": 12, "scale": 5.0},
+      {"name": "proj_gravity_ref",        "dims": 3,  "scale": 1.0},
+      {"name": "ang_vel_ref_body",        "dims": 3,  "scale": 2.0},
+      {"name": "lin_vel_ref_heading",     "dims": 3,  "scale": 1.0},
+      {"name": "height_ref",              "dims": 1,  "scale": 2.6}
+    ]
+  },
+  "action": {
+    "formula": "q_target = q0_home + action * ACTION_SCALE",
+    "ACTION_SCALE": {"hip": 0.15, "thigh": 0.15, "calf": 0.09375},
+    "units": "rad/unit"
+  },
+  "q0_home_rad": {
+    "hip": 0.0,
+    "thigh": 0.7854,
+    "calf": -1.5708
+  },
+  "stand_z_m": 0.3886,
+  "pd_gains": {
+    "kp": {"hip": 50, "thigh": 50, "calf": 80},
+    "kd": {"hip": 2.0, "thigh": 2.0, "calf": 3.2},
+    "effort_limit_Nm": 30,
+    "dt_s": 0.02
+  },
+  "onnx": {
+    "file": "policy.onnx",
+    "size_mb": 28.6,
+    "opset": 17,
+    "inputs": [
+      {"name": "obs_hist", "shape": ["batch", 420], "dtype": "float32"},
+      {"name": "goal",     "shape": ["batch", 340], "dtype": "float32"}
+    ],
+    "outputs": [
+      {"name": "action",   "shape": ["batch", 12],  "dtype": "float32"}
+    ],
+    "verify_max_abs_err": 1.14e-05,
+    "note": "scaling (obs_term_scale, goal_term_scale) is baked into the graph; pass raw physical values"
+  },
+  "motion_library": {
+    "sources": ["tencent_labrador", "deepmimic_dog3d"],
+    "total_clips": 156,
+    "total_minutes_with_mirrors": 16.2
+  }
+}

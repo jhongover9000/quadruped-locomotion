@@ -58,7 +58,8 @@ actuator:
 
 # Ranges for per-environment randomization: what the measurements leave uncertain.
 domain_randomization:
-  friction: [0.3, 1.5]                # foot sliding friction
+  friction: [0.3, 2.5]                # foot sliding friction; upper covers gym mat (~2.0)
+  contact_solref: [0.005, 0.08]       # contact time-constant (s): rigid floor ~0.005, gym mat ~0.06-0.08
   added_base_mass: [-1.36, 2.72]        # kg, point mass added at the trunk COM
   base_com_offset: [-0.035, 0.035]    # m, each axis
   kp_scale: [0.9, 1.1]
