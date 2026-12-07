@@ -135,7 +135,7 @@ def test_continuous_torque_in_robot_config():
     raw["actuator"]["continuous_torque"] = [5, 6]
     with pytest.raises(ValueError, match="continuous_torque"):
         robot_from_dict(raw)
-    assert load_robot("astra").actuator.continuous_torque == [5.0] * 12
+    assert load_robot("astra").actuator.continuous_torque == [5.0, 5.0, 13.0] * 4   # knee: C4
 
 
 def test_gait_metrics():

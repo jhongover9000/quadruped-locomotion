@@ -73,6 +73,7 @@ def test_astra_stance3_config():
     ("reset_drop_height", [0.05, 0.02], "reset_drop_height"),
     ("foot_solref_timeconst", [0.0, 0.1], "foot_solref_timeconst"),
     ("foot_solref_dampratio", [2.0, 0.8], "foot_solref_dampratio"),
+    ("foot_solref_foot_scale", [1.3, 0.7], "foot_solref_foot_scale"),
 ])
 def test_stance3_config_validation(key, value, match):
     raw = copy.deepcopy(load_group("robots", "astra_stance3"))
@@ -103,11 +104,12 @@ def test_make_events_for_stance3():
     assert ranges[re.escape("FL_calf_joint")] == (1.5, 3.5)
     assert ranges[re.escape("RR_hip_joint")] == (0.0, 1.0)
     sol = events["foot_solref"]
-    assert sol.func is D.foot_solref and sol.mode == "startup"
+    assert sol.func is D.foot_solref and sol.mode == "reset"
     assert "geom_solref" in D.foot_solref.model_fields          # expanded per world by mjlab
     assert sol.params["timeconst_range"] == tuple(robot.domain_randomization["foot_solref_timeconst"])
     assert sol.params["dampratio_range"] == (0.8, 2.0)
-    assert tuple(sol.params["asset_cfg"].geom_names) == tuple(robot.foot_geoms)
+    assert sol.params["foot_scale_range"] == (0.75, 1.33)
+    assert sol.params["foot_geoms"] == tuple(robot.foot_geoms)
     b = math.radians(2.0)
     assert events["imu_attitude_bias"].params["bias_range"] == pytest.approx((-b, b))
     names = list(events)
@@ -458,14 +460,19 @@ def test_stance3_env_solref_reset_drop_imu_bias_and_ramp():
         feet = ent.indexing.geom_ids[local].to(env.device).long()
         radius = torch.as_tensor(env.sim.mj_model.geom_size[feet.cpu().numpy(), 0], device=env.device)
 
-        # C: per-world foot solref, one draw per env for all four feet, within the ranges
+        # C: per-world foot solref (a reset event): a ground per env, a factor per foot
+        env.reset()
         assert "geom_solref" in env.sim.expanded_fields
         sol = env.sim.model.geom_solref[:, feet].cpu()                    # [n, 4, 2]
         tc_lo, tc_hi = robot.domain_randomization["foot_solref_timeconst"]
         assert sol.shape == (n, 4, 2)
         assert torch.all(sol[:, :, 0] >= tc_lo - 1e-7) and torch.all(sol[:, :, 0] <= tc_hi + 1e-7)
         assert torch.all(sol[:, :, 1] >= 0.8 - 1e-6) and torch.all(sol[:, :, 1] <= 2.0 + 1e-6)
-        assert torch.all(sol == sol[:, :1])                               # feet share the draw
+        assert torch.all(sol[:, :, 1] == sol[:, :1, 1])                   # dampratio per env
+        lo_s, hi_s = robot.domain_randomization["foot_solref_foot_scale"]
+        ratio = sol[:, :, 0].max(dim=1).values / sol[:, :, 0].min(dim=1).values
+        assert torch.all(ratio <= hi_s / lo_s + 1e-4)                     # feet near their env's ground
+        assert torch.any(ratio > 1.01)                                    # feet differ (uneven ground)
         assert sol[:, 0, 0].max() - sol[:, 0, 0].min() > 1e-3             # envs differ
 
         # D: after a reset the lowest foot is 2-5 cm above the ground, feet uneven
@@ -498,9 +505,9 @@ def test_stance3_env_solref_reset_drop_imu_bias_and_ramp():
         assert torch.norm(prev[:, :2], dim=1).max() > 0.0
 
         # C, physically: rigid vs soft ground in two worlds changes how far the feet sink
+        env.reset()                                   # (redraws solref: set the two worlds after it)
         env.sim.model.geom_solref[0, feet] = torch.tensor([0.01, 1.0], device=env.device)
         env.sim.model.geom_solref[1, feet] = torch.tensor([tc_hi, 1.0], device=env.device)
-        env.reset()
         term.vel_command_b[:] = 0.0
         term.is_standing_env[:] = True
         for _ in range(100):                                              # 2 s standing
@@ -511,3 +518,18 @@ def test_stance3_env_solref_reset_drop_imu_bias_and_ramp():
         assert torch.isfinite(env.sim.data.qpos).all()
     finally:
         env.close()
+
+
+def test_sample_foot_timeconst():
+    from quadruped_rl.envs.domain_randomization import sample_foot_timeconst
+
+    torch.manual_seed(0)
+    tc = sample_foot_timeconst(4000, 4, (0.01, 0.08), (0.75, 1.33), "cpu")
+    assert tc.shape == (4000, 4)
+    assert torch.all(tc >= 0.01) and torch.all(tc <= 0.08)
+    ratio = tc.max(dim=1).values / tc.min(dim=1).values
+    assert torch.all(ratio <= 1.33 / 0.75 + 1e-5) and ratio.mean() > 1.1
+    assert (tc == 0.01).any() and (tc == 0.08).any()        # clamped at both ends sometimes
+    uniform = sample_foot_timeconst(100, 4, (0.01, 0.08), (1.0, 1.0), "cpu")
+    assert torch.all(uniform == uniform[:, :1])             # default: the feet share the ground
+

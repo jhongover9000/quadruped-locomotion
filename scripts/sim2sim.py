@@ -102,7 +102,7 @@ def load_inputs(args) -> dict:
 
 
 def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
-             foot_timeconst: float | None = None) -> dict:
+             foot_timeconst: float | list[float] | None = None) -> dict:
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
@@ -185,9 +185,14 @@ def _segment_stats(seg: dict, calf: list[int], cont) -> dict:
     }
 
 
+def _fmt_tc(tc) -> str:
+    """A foot timeconst for the summary: one value, or the four (FR FL RR RL)."""
+    return f"{tc:g}" if isinstance(tc, (int, float)) else " / ".join(f"{v:g}" for v in tc)
+
+
 def format_summary(meta: dict, segments: list[dict]) -> str:
     ground = ("flat ground" if meta.get("foot_timeconst") is None else
-              f"flat soft ground (foot solref timeconst {meta['foot_timeconst']:g} s)")
+              f"flat soft ground (foot solref timeconst {_fmt_tc(meta['foot_timeconst'])} s)")
     lines = [f"Policy: {meta['label']}",
              f"ONNX: {meta['onnx']}   checkpoint: {meta.get('checkpoint')}",
              f"Robot: {meta['robot']}"
@@ -244,9 +249,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--robot-config", type=Path, metavar="YAML",
                    help="robot YAML (or a configs/robots name) to simulate instead of the "
                         "run's / release's robot section")
-    p.add_argument("--foot-timeconst", type=float, metavar="S",
-                   help="soft ground: foot contact solref timeconst, s (0.01 = the training's rigid)")
+    p.add_argument("--foot-timeconst", type=float, nargs="+", metavar="S",
+                   help="soft ground: foot contact solref timeconst, s (0.01 = the training's "
+                        "rigid); one value, or four (FR FL RR RL) for uneven ground")
     args = p.parse_args(argv)
+    if args.foot_timeconst is not None:
+        if len(args.foot_timeconst) not in (1, 4):
+            p.error("--foot-timeconst takes one value or four (FR FL RR RL)")
+        args.foot_timeconst = (args.foot_timeconst[0] if len(args.foot_timeconst) == 1
+                               else list(args.foot_timeconst))
     if (args.run_dir is None) == (args.release is None):
         p.error("give a run directory or --release DIR (one of them)")
 
@@ -287,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if check["ok"] else 1
 
     print(f"Tour '{args.tour}' in plain MuJoCo ({sum(t[0] for t in tour):.0f} s"
-          + ("" if args.foot_timeconst is None else f", foot timeconst {args.foot_timeconst:g} s")
+          + ("" if args.foot_timeconst is None else f", foot timeconst {_fmt_tc(args.foot_timeconst)} s")
           + ") ...", flush=True)
     result = run_tour(inputs, tour=tour, foot_timeconst=args.foot_timeconst)
     segments = result["segments"]

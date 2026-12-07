@@ -95,7 +95,8 @@ class MujocoCpuBackend:
 
     ``convention`` "motor" (default) makes read_state / send_targets use motor angles
     (q_motor = offset + sign * q), so the runner's conversion is exercised as on the robot.
-    ``foot_timeconst`` (s) sets the foot geoms' contact solref timeconst (soft ground; the
+    ``foot_timeconst`` (s, one value or one per foot in robot.foot_geoms order) sets the
+    foot geoms' contact solref timeconst (soft ground; the
     training scene's is 0.01, rigid). Feet have contact priority, so their solref is the
     foot-ground contact's. It is written into ``model`` (also a model passed in).
     """
@@ -107,9 +108,11 @@ class MujocoCpuBackend:
         self.model = model if model is not None else build_mj_model(robot, task)
         self.foot_geom_ids = [self.model.geom(_geom_name(self.model, g)).id for g in robot.foot_geoms]
         if foot_timeconst is not None:
-            if not foot_timeconst > 0:
+            tc = np.broadcast_to(np.asarray(foot_timeconst, dtype=np.float64),
+                                 (len(self.foot_geom_ids),))     # one value, or one per foot
+            if not np.all(tc > 0):
                 raise ValueError(f"foot_timeconst must be positive, got {foot_timeconst}")
-            self.model.geom_solref[self.foot_geom_ids, 0] = float(foot_timeconst)
+            self.model.geom_solref[self.foot_geom_ids, 0] = tc
         self.data = mujoco.MjData(self.model)
         self.convention = convention
         sim = task["sim"]

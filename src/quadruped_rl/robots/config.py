@@ -124,7 +124,7 @@ class RobotConfig:
                 lo, hi = rand[key]
                 if not 0 <= lo <= hi:
                     raise ValueError(f"{self.name}: domain_randomization.{key} needs 0 <= lo <= hi")
-        for key in ("foot_solref_timeconst", "foot_solref_dampratio"):
+        for key in ("foot_solref_timeconst", "foot_solref_dampratio", "foot_solref_foot_scale"):
             if key in rand:
                 lo, hi = rand[key]
                 if not 0 < lo <= hi:

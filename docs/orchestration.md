@@ -85,6 +85,15 @@ Check results (the user ran them; logs in `outputs/debug/checks_1206/`):
 - Smoke train (64 envs, 5 iterations): every new term is active, no NaN, about 3000
   steps/s. The run directory was deleted.
 
+- 12-06 late, user request: per-foot ground softness (worn patches of a foam mat). The
+  foot_solref event now runs at reset (redrawn each episode). It draws a ground timeconst
+  per env (log-uniform [0.01, 0.08]) times a per-foot log-uniform `foot_solref_foot_scale`
+  [0.75, 1.33], clamped to the range; dampratio is per env. Direct torch writes to
+  geom_solref, because mjlab's 'scale' op multiplies the default, not the drawn base.
+  sim2sim `--foot-timeconst` takes 1 or 4 values. tests/test_hw_retrain.py: 32/32 passed
+  (log `outputs/debug/checks_1206/7_foot_scale.log`), then pytest hung on exit and wedged
+  WSL. The GPU path with reset-mode solref is not smoke-tested; watch the first iterations.
+
 The original check list follows, for reference:
 
 All code below is on disk (uncommitted) and was reviewed by reading the diff. No python

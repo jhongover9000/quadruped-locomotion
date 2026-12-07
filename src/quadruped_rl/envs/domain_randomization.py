@@ -14,8 +14,11 @@ Keys beyond mjlab's own randomizers (all optional):
                              in +-value; only the actor's projected_gravity sees it
                              (observations.py), as encoder_bias only reaches joint_pos_rel
     foot_solref_timeconst    [lo, hi] s: foot contact solref timeconst per env, log-uniform
+    foot_solref_foot_scale   [lo, hi]: per-foot log-uniform factor on that timeconst
+                             (uneven ground, e.g. worn patches of a foam mat), clamped to
+                             foot_solref_timeconst; default [1, 1] (uniform ground)
     foot_solref_dampratio    [lo, hi]: foot contact solref damping ratio per env, uniform;
-                             one draw per env for all four feet (uniform ground). Feet have
+                             one draw per env for all four feet. All redrawn at every reset. Feet have
                              contact priority 1 (builder.py), so their solref is the
                              foot-ground contact's: 0.01 s is rigid (MuJoCo clamps timeconst
                              to >= 2 physics steps), larger is softer ground
@@ -32,7 +35,6 @@ import re
 import torch
 from mjlab.envs import mdp as mjlab_mdp
 from mjlab.envs.mdp import dr
-from mjlab.envs.mdp.dr._core import _randomize_model_field
 from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.lab_api.math import sample_uniform
@@ -146,10 +148,11 @@ def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[st
     if "foot_solref_timeconst" in rand or "foot_solref_dampratio" in rand:
         events["foot_solref"] = EventTermCfg(
             func=foot_solref,
-            mode="startup",
-            params={"asset_cfg": SceneEntityCfg("robot", geom_names=tuple(robot.foot_geoms)),
+            mode="reset",                   # a new ground (and per-foot patches) every episode
+            params={"foot_geoms": tuple(robot.foot_geoms),
                     "timeconst_range": tuple(rand.get("foot_solref_timeconst", (0.01, 0.01))),
-                    "dampratio_range": tuple(rand.get("foot_solref_dampratio", (1.0, 1.0)))},
+                    "dampratio_range": tuple(rand.get("foot_solref_dampratio", (1.0, 1.0))),
+                    "foot_scale_range": tuple(rand.get("foot_solref_foot_scale", (1.0, 1.0)))},
         )
     if "armature_scale" in rand:
         events["joint_armature"] = EventTermCfg(
@@ -173,21 +176,49 @@ def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[st
 
 # ---- our own event terms ----------------------------------------------------------
 
+def _log_uniform(lo: float, hi: float, shape: tuple[int, ...], device) -> torch.Tensor:
+    return torch.exp(sample_uniform(math.log(lo), math.log(hi), shape, device))
+
+
+def sample_foot_timeconst(n: int, num_feet: int, timeconst_range: tuple[float, float],
+                          foot_scale_range: tuple[float, float], device) -> torch.Tensor:
+    """[n, num_feet] foot solref timeconsts: a ground timeconst per env, log-uniform in
+    timeconst_range, times an independent log-uniform foot_scale_range factor per foot
+    (uneven ground: a worn or softer patch under one foot), clamped to timeconst_range."""
+    lo, hi = float(timeconst_range[0]), float(timeconst_range[1])
+    base = _log_uniform(lo, hi, (n, 1), device)
+    scale = _log_uniform(float(foot_scale_range[0]), float(foot_scale_range[1]),
+                         (n, num_feet), device)
+    return torch.clamp(base * scale, min=lo, max=hi)
+
+
 @requires_model_fields("geom_solref")
 def foot_solref(env, env_ids: torch.Tensor | None, timeconst_range: tuple[float, float],
-                dampratio_range: tuple[float, float], asset_cfg: SceneEntityCfg) -> None:
-    """Foot contact softness per env: solref = (timeconst, dampratio), timeconst log-uniform,
-    dampratio uniform, one draw per env shared by every selected geom.
+                dampratio_range: tuple[float, float], foot_geoms: tuple[str, ...],
+                foot_scale_range: tuple[float, float] = (1.0, 1.0)) -> None:
+    """Foot contact softness, redrawn at every reset: solref = (timeconst, dampratio) on
+    each foot geom. timeconst: sample_foot_timeconst (ground per env x a factor per foot);
+    dampratio: uniform, one per env for all feet.
 
     ``requires_model_fields`` makes mjlab give geom_solref one row per world, and MuJoCo
     Warp reads it per world in collision (``geom_solref[worldid % nworld]``), so each env
-    really has its own ground. Written with mjlab's DR engine, one call per solref axis."""
-    _randomize_model_field(env, env_ids, "geom_solref", entity_type="geom",
-                           ranges={0: tuple(timeconst_range)}, distribution="log_uniform",
-                           operation="abs", asset_cfg=asset_cfg, shared_random=True)
-    _randomize_model_field(env, env_ids, "geom_solref", entity_type="geom",
-                           ranges={1: tuple(dampratio_range)}, distribution="uniform",
-                           operation="abs", asset_cfg=asset_cfg, shared_random=True)
+    really has its own ground. The solref belongs to the foot, not to a place on the
+    ground: a soft patch moves with its foot while walking (a fair model of standing on a
+    worn mat, the failure case; for walking it acts as uneven ground noise)."""
+    if env_ids is None:
+        env_ids = torch.arange(env.num_envs, device=env.device)
+    env_ids = env_ids.to(env.device, dtype=torch.long)
+    if len(env_ids) == 0:
+        return
+    ids, _ = _foot_geoms(env, foot_geoms)
+    n, f = len(env_ids), len(ids)
+    tc = sample_foot_timeconst(n, f, timeconst_range, foot_scale_range, env.device)
+    damp = sample_uniform(float(dampratio_range[0]), float(dampratio_range[1]), (n, 1),
+                          env.device).expand(n, f)
+    field = env.sim.model.geom_solref
+    rows, cols = torch.meshgrid(env_ids, ids, indexing="ij")
+    field[rows, cols, 0] = tc.to(field.dtype)
+    field[rows, cols, 1] = damp.to(field.dtype)
 
 
 IMU_BIAS_ATTR = "imu_attitude_bias"   # env attribute: [num_envs, 2] roll, pitch bias (rad)
