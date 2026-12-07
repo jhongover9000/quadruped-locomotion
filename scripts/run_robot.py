@@ -174,7 +174,9 @@ def make_sim(robot, task: dict, torque_cap: float | None, settle_s: float, dt: f
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    # v1, not v2: in sim v2 stands on three legs, holding its rear-right leg up
+    # v1, not v2. In sim both stand on three legs at zero command: the rear-right foot stays
+    # off the ground with no weight on it (v1 about 7.5 cm up, v2 about 19 cm). v1 lifts it
+    # less and tracks speed better (0.36 vs 0.27 m/s at 0.4 m/s commanded).
     p.add_argument("--release", type=Path, default=Path("policies/released/ppo_rough_astra_v1"))
     p.add_argument("--hardware", default="astra_pi3hat", help="configs/hardware/<name>.yaml, or a path")
     p.add_argument("--sim", action="store_true", help="the simulated robot instead of the real one")
