@@ -419,7 +419,8 @@ onnxruntime, with no torch or MuJoCo dependency:
   convert with `hardware.sign` / `offset`.
 - `safety.py`: `SafetyLayer` clamps q_target to the joint limits (with a margin) and its
   change per step, trips on tilt (projected gravity), a stale sensor (watchdog), non-finite
-  values or `estop()`, and latches: then it sends a damping (kp = 0) or zero-torque request
+  values or `estop()`, and latches: then it sends a damping request (kd at the measured
+  pose, with kp = `damping_kp`, 0 by default; moteus needs it above 0) or a zero-torque one
   until `reset()`.
 - `policy_runner.py`: `PolicyRunner` runs read -> obs -> ONNX -> q_target -> safety -> send
   at a fixed 50 Hz with overrun accounting, over a `HardwareInterface` protocol

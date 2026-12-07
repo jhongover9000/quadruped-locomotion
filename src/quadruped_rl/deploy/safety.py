@@ -17,10 +17,10 @@ Every step:
    reset is rate-limited from the measured q, so a policy cannot snap the legs at start-up.
 
 A trip latches: from then on every output is the fault request (``fault_mode``: "damping"
-sends kp = 0 and kd = ``damping_kd`` with q_target = measured q; "zero_torque" sends kp = kd
-= 0) until ``reset()`` is called by the operator. ``estop()`` trips it from outside (the
-e-stop button, a lost link). The hardware e-stop must still cut motor power on its own:
-this layer is the software half.
+sends kp = ``damping_kp`` (default 0) and kd = ``damping_kd`` with q_target = measured q, and
+kp = 0 on a joint that reads no value; "zero_torque" sends kp = kd = 0) until ``reset()`` is
+called by the operator. ``estop()`` trips it from outside (the e-stop button, a lost link).
+The hardware e-stop must still cut motor power on its own: this layer is the software half.
 """
 
 from __future__ import annotations
@@ -38,6 +38,10 @@ class SafetyConfig:
     watchdog_s: float = 0.1             # 5 control steps at 50 Hz
     fault_mode: str = "damping"         # "damping" or "zero_torque"
     damping_kd: float | list[float] | None = None   # N m s/rad; None: the policy's kd
+    # On moteus, kd_scale is clamped to kp_scale, so kp=0 gives zero torque. Set this to
+    # kd * (kp_ceiling / kd_ceiling) so kp_scale = kd_scale and damping is actually applied.
+    # None: kp = 0 (safe default for non-moteus hardware).
+    damping_kp: float | list[float] | None = None   # N m/rad; None: 0
 
 
 @dataclass
@@ -75,6 +79,9 @@ class SafetyLayer:
         dkd = self.config.damping_kd
         self.damping_kd = (self.kd.copy() if dkd is None
                            else np.broadcast_to(np.asarray(dkd, dtype=np.float64), (n,)).copy())
+        dkp = self.config.damping_kp
+        self.damping_kp = (np.zeros(n) if dkp is None
+                           else np.broadcast_to(np.asarray(dkp, dtype=np.float64), (n,)).copy())
         if self.config.fault_mode not in ("damping", "zero_torque"):
             raise ValueError(f"Unknown fault_mode '{self.config.fault_mode}'")
         self.reset()
@@ -105,9 +112,15 @@ class SafetyLayer:
     def fault_output(self, q) -> SafetyOutput:
         q = np.asarray(q, dtype=np.float64)
         n = len(self.kp)
-        kd = self.damping_kd if self.config.fault_mode == "damping" else np.zeros(n)
-        q_t = np.where(np.isfinite(q), q, 0.0)
-        return SafetyOutput(q_t.copy(), np.zeros(n), kd.copy(), True, self.reason)
+        if self.config.fault_mode == "damping":
+            kp, kd = self.damping_kp, self.damping_kd
+        else:
+            kp, kd = np.zeros(n), np.zeros(n)
+        finite = np.isfinite(q)
+        q_t = np.where(finite, q, 0.0)
+        # A joint that reads no value has a placeholder target: no spring (damping_kp) to it.
+        kp = np.where(finite, kp, 0.0)
+        return SafetyOutput(q_t, kp, kd.copy(), True, self.reason)
 
     # ---- one step -------------------------------------------------------------------
 

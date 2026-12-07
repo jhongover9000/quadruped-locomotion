@@ -25,8 +25,9 @@ must implement for the robot (CAN-FD to the moteus controllers, the IMU, the e-s
     (N m/rad, N m s/rad), non-blocking. The driver runs tau = kp (q_target - q) - kd dq at its
     own rate (the moteus position mode: kp, kd and the torque limit must be set to the
     policy_spec values, converted to the motor side of the reducer if the firmware wants
-    that), clipped at the torque limit. kp = 0 with kd > 0 is the damping request after a
-    safety trip.
+    that), clipped at the torque limit. After a safety trip: kp = damping_kp (see SafetyConfig),
+    kd = damping_kd, q_target = current q. On moteus, set damping_kp = kd*(kp_ceil/kd_ceil)
+    so kp_scale >= kd_scale (moteus clamps kd_scale to kp_scale; kp=0 gives zero torque).
 
 ``now() -> float``  a monotonic clock, seconds.
 

@@ -89,12 +89,12 @@ at the CAD value. Procedures and formulas: [measurement_protocol.md](measurement
 3. Battery voltage and chemistry.
 4. How velocity commands reach the robot (gamepad, keyboard over Wi-Fi, fixed script).
 5. How the emergency stop is wired (cuts motor power, or only tells the software).
-6. The units of the gain ceiling (kp 318, kd 7.16; [section 4](#4-moteus-settings)):
-   N m/rad as stated, or moteus's own N m per revolution.
-7. The true peak torque (about 40 N m?) and the rotor inertia, both unmeasured.
+6. The true peak torque (about 40 N m?) and the rotor inertia, both unmeasured.
 
 Answered by the team on 2026-11-18: motors and gear ratios, and whether there are
 output-side encoders (EaglePower 8308, 10:1, motor-side encoder only; section 1).
+Answered on the robot on 2026-12-06: the units of the gain ceiling. kp is per rad as
+stated; the kd ceiling is 38.2 N m s/rad, not 7.16 ([section 4](#4-moteus-settings)).
 
 ## 2. Hardware
 
@@ -182,18 +182,22 @@ Settings on each controller:
 | `servo.default_timeout_s` | About 0.1 s (*proposal*; default not found) | If the Pi stops sending, the controller enters its timeout state and needs a stop command to resume |
 | `servo.timeout_mode`, `servo.timeout_max_torque_Nm` | 12 (zero velocity, i.e. damping) with a low torque cap (*proposal*; try it in the harness) | What the legs do when the Pi dies. The choices are 0 stopped, 10 decelerate and hold, 12 zero velocity, 15 brake. |
 
-**Astra's gains** (*team, 11-18*). The PD loop runs on the controller with a ceiling of
-kp 318 N m/rad and kd 7.16 N m s/rad, which a command can only scale down
-(`kp_scale`, `kd_scale` between 0 and 1). The simulated gains as scales:
+**Astra's gains** (*team, 11-18; kd ceiling corrected on the robot, 12-06*). The PD loop
+runs on the controller with a ceiling of kp 318 N m/rad and kd 38.2 N m s/rad (moteus's own
+units: 2000 N m/rev and 240 N m s/rev), which a command can only scale down (`kp_scale`,
+`kd_scale` between 0 and 1). The simulated gains as scales:
 
-| Joint | sim kp (N m/rad) | `kp_scale` = kp / 318 | sim kd (N m s/rad) | `kd_scale` = kd / 7.16 |
+| Joint | sim kp (N m/rad) | `kp_scale` = kp / 318 | sim kd (N m s/rad) | `kd_scale` = kd / 38.2 |
 |---|---|---|---|---|
-| Hip abduction, hip pitch | 50 | 0.157 | 2.0 | 0.279 |
-| Knee | 80 | 0.252 | 3.2 | 0.447 |
+| Hip abduction, hip pitch | 50 | 0.157 | 2.0 | 0.052 |
+| Knee | 80 | 0.252 | 3.2 | 0.084 |
 
-Check before use: 318 / 2 pi = 50.6 and 7.16 / 2 pi = 1.14. If the ceiling is in moteus's
-own units (N m per revolution) rather than N m/rad, it is only 50.6 N m/rad: hip and thigh
-kp 50 would need a scale of 0.99, and the knee's 80 would be above the ceiling.
+The units are per rad: on the robot the effective kp measured 297 to 339 N m/rad. moteus
+clamps `kd_scale` to `kp_scale`, so `kd_scale` has to stay below it: the first kd ceiling,
+7.16, gave scales of 0.279 and 0.447, clamped to 0.157 and 0.252, about three times the
+simulated damping. For the same reason a damping request with kp 0 gives no damping at all:
+`scripts/run_robot.py` sets `SafetyConfig.damping_kp` to kd x 318 / 38.2, so that after a
+safety trip `kp_scale` = `kd_scale`.
 
 Each cycle the loop sends every controller a position command with: position (the
 target in revolutions), velocity 0, feedforward torque 0, `kp_scale` and `kd_scale` 1
@@ -233,7 +237,7 @@ In the order it is needed. Paths marked *new* are proposals; the others are exis
 | Sim2sim | `scripts/sim2sim.py`, `src/quadruped_rl/envs/backends/mujoco_cpu.py` | Run a trained policy in plain CPU MuJoCo, with the observation built by code that shares nothing with the training environment | Tracking error and fall rate are within a stated tolerance of the training simulator |
 | Export | `scripts/export_policy.py`, `src/quadruped_rl/deploy/export.py` | Write the actor with its normalisation as ONNX or TorchScript, plus a config holding joint order, standing pose, action scales, gains and rate | The exported file gives the same actions as the checkpoint on recorded observations, on the laptop and on the Pi |
 | Observation builder | `src/quadruped_rl/deploy/obs_builder.py` | Turn IMU and controller readings into the 45 numbers of section 3: sign, offset, revolutions to radians, IMU frame, previous action | Fed with a simulated rollout's raw sensor values, it reproduces that rollout's observations element by element |
-| moteus driver | `src/quadruped_rl/deploy/moteus_io.py` (*new*) | Send 12 position commands and read 12 replies in one cycle, with the conversions of section 4; stop command; fault reporting | A measured round trip for 12 controllers that fits the 20 ms budget with room to spare |
+| moteus driver | `src/quadruped_rl/deploy/moteus_io.py` | Send 12 position commands and read 12 replies in one cycle, with the conversions of section 4; stop command; fault reporting. *Drafted 12-02 for a pi3hat: `MoteusIO`, a `HardwareInterface` in the motor convention; settings in `configs/hardware/astra_pi3hat.yaml`, with the robot side's CAN map and joint calibration (sign and offset per joint, 12-04; only the IMU attitude's gravity frame is still a CHECK line); limp-motor power-on, joint and IMU check in `scripts/robot_check.py`. Tested against a fake bus (`tests/test_moteus_io.py`), not yet on the robot.* | A measured round trip for 12 controllers that fits the 20 ms budget with room to spare |
 | Control loop | `src/quadruped_rl/deploy/policy_runner.py` | 50 Hz: read, build observation, run the policy, send targets. Start by standing: ramp from the measured pose to the standing pose before the policy takes over | Loop period and jitter measured on the Pi |
 | Safety layer | `src/quadruped_rl/deploy/safety.py` | Clamp targets to the joint limits and to a maximum step per cycle, cut out on tilt, on a stale reading, on a controller fault and on the emergency stop; always on | Each cutout shown to trigger in the harness |
 | Hardware logging | *new* | Write every cycle's observation, action, targets and controller replies to `data/hardware_logs/` | A hardware run can be compared with a simulated one, observation by observation |

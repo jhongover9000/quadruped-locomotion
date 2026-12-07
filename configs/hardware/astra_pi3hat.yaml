@@ -1,0 +1,73 @@
+# Astra on a Raspberry Pi 4 with an mjbots pi3hat: 12 moteus r4.11 controllers on CAN-FD
+# and the pi3hat's IMU. Read by src/quadruped_rl/deploy/moteus_io.py.
+#
+# Values from the robot side's sim-to-real package (Matteo, 2026-12-04): the joint
+# calibration (calibration/joint_calibration.json: zeros 2026-11-27, directions 2026-11-12)
+# and corrections.md (checks A1-A3, B1 on real data). Lines still marked CHECK are to confirm
+# on the robot, with the motors limp (scripts/robot_check.py), before anything moves.
+name: astra_pi3hat
+transport: pi3hat
+
+# Joint -> controller CAN id and pi3hat CAN-FD bus, and the calibration
+#     q_urdf = sign * 2 pi * position_rev + offset_rad
+# (position_rev: the controller's output position). Controller ids are <leg><joint>, with
+# moteus legs 1 = FR, 2 = FL, 3 = RL, 4 = RR (not the policy's FR, FL, RR, RL order) and
+# joints 1 = hip (abduction), 2 = thigh, 3 = calf (knee); one leg per bus.
+# Zeros: hip and calf at their mechanical zero in the seated power-on rest pose, thigh with
+# the thigh horizontal. The calibration holds only if the robot is powered on in that pose
+# (the encoder is on the motor: output angle known within 36 deg), see power_on below.
+servos:
+  FR_hip_joint:   {id: 11, bus: 1, sign:  1, offset_rad: -0.14190}
+  FR_thigh_joint: {id: 12, bus: 1, sign:  1, offset_rad:  0.23230}
+  FR_calf_joint:  {id: 13, bus: 1, sign: -1, offset_rad:  0.12875}
+  FL_hip_joint:   {id: 21, bus: 2, sign: -1, offset_rad:  0.12329}
+  FL_thigh_joint: {id: 22, bus: 2, sign: -1, offset_rad: -0.11840}
+  FL_calf_joint:  {id: 23, bus: 2, sign:  1, offset_rad: -0.27573}
+  RL_hip_joint:   {id: 31, bus: 3, sign:  1, offset_rad:  0.09357}
+  RL_thigh_joint: {id: 32, bus: 3, sign: -1, offset_rad:  0.30660}
+  RL_calf_joint:  {id: 33, bus: 3, sign:  1, offset_rad: -0.19989}
+  RR_hip_joint:   {id: 41, bus: 4, sign: -1, offset_rad:  0.09280}
+  RR_thigh_joint: {id: 42, bus: 4, sign:  1, offset_rad:  0.25780}
+  RR_calf_joint:  {id: 43, bus: 4, sign: -1, offset_rad:  0.06098}
+
+# The gains configured on every controller (servo.pid_position.kp / kd). Commands can only
+# scale them down, so they are a ceiling on the policy's kp / kd (50, 50, 80 and 2, 2, 3.2).
+# Units confirmed per_rad (corrections.md B1: effective kp 297-339 N m/rad on the robot,
+# nominal 318 N m/rad = 2000 N m/rev); kd ceiling is 240 N m s/rev (CONF_AUTO) = 38.2 N m s/rad.
+# Correct scales: kp 0.157 / 0.157 / 0.251, kd 0.052 / 0.052 / 0.084 (all below kp_scale).
+gain_ceiling:
+  kp: 318.0
+  kd: 38.2
+  units: per_rad
+
+# Torque cap on every command, N m. The policy's limit is 30 N m, and the robot side sends
+# maximum_torque 30 with every policy command (without a cap the moteus reached 37-56 N m in
+# impacts). This lower cap is for the first hanging and standing tests. In sim
+# (scripts/run_robot.py --sim) standing up from the seated pose peaks at 16 N m at the rear
+# knees and fails with a 14 N m cap; holding the stand needs about 7. Set to null to use the
+# policy's torque_limit before walking.
+# The boards also run servo.max_power_W 500 (hip, thigh) and 900 (knee).
+max_torque_nm: 20.0
+
+# Each position command carries this watchdog: if the Pi stops sending, the controllers
+# enter their timeout state (servo.timeout_mode) after this long.
+command_timeout_s: 0.1
+
+imu:
+  # The pi3hat gyro is already in the body frame, x forward, y left, z up (corrections.md M3,
+  # check A3: signs correct, lag at most 10 ms), so no rotation.
+  mounting_rpy_deg: [0.0, 0.0, 0.0]
+  # The pi3hat attitude uses a z-down world frame (roll ~180 deg level). Gravity direction in
+  # that world frame is [0, 0, +1]. Verified against 1000 logged attitudes: error 0 with +1,
+  # inverted trunk with -1 (corrections.md). Level robot: robot_check.py shows gravity (0,0,-1)
+  # in the trunk frame, as expected (R_trunk_world @ [0,0,+1] = [0,0,-1] for a level trunk).
+  world_gravity: [0.0, 0.0, 1.0]
+
+# The seated power-on rest pose, as the calibration expects it: hip and calf at 0 in URDF
+# angles (the thigh is not fixed by it). robot_check.py flags a joint that reads more than
+# tolerance_deg away right after power-on; about 36 deg off means the robot was not powered
+# on in this pose and must be power-cycled in it. The policy cannot start from here: the
+# seated knee (0) is outside its range (0.39 to 2.97 rad URDF), so the robot stands up first.
+power_on:
+  urdf_rad: {hip: 0.0, thigh: null, calf: 0.0}
+  tolerance_deg: 8.0

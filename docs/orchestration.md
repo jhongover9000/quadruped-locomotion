@@ -519,7 +519,8 @@ The team robot is **Astra**. URDF and meshes arrived 11-18 (`quadruped-model/`, 
 
 Team answers (11-18, via Joseph), and what follows from each:
 
-1. **Gains.** The PD loop runs on the moteus. Ceiling: kp 318 N m/rad, kd 7.16 N m s/rad,
+1. **Gains.** The PD loop runs on the moteus. Ceiling: kp 318 N m/rad, kd 7.16 N m s/rad
+   (corrected on the robot, 12-06: 38.2 N m s/rad, `configs/hardware/astra_pi3hat.yaml`),
    and the gains can only be scaled down at runtime. Whatever works in simulation below
    that goes onto the robot unchanged. The current kp 50/50/80 and kd 2.0/2.0/3.2 stay.
 2. **Motors.** EaglePower 8308 (90 KV) on all 12 joints, with a 10:1 cycloidal reducer; the
