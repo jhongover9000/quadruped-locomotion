@@ -1,0 +1,11 @@
+measure,n_samples,as_is_err_pct,simple_corrections_err_pct,corrections_plus_elastic_err_pct
+Drops: knee peak torque,26,18.3,10.7,10.2
+Drops: thigh peak torque,26,13.0,14.1,9.4
+Drops: knee deflection (encoder),26,24.6,25.1,12.1
+Drops: body compression (encoder),26,50.9,46.2,36.0
+Trot: knee peak torque,127,14.2,13.3,13.9
+Trot: pitch oscillation RMS,127,37.3,29.9,22.4
+Trot: roll oscillation RMS,127,125.5,99.8,28.7
+Trot: knee torque trace (RMS err / RMS signal),127,80.9,73.9,78.5
+"Trot: joint angle RMS error (deg, absolute)",127,0.9,1.0,0.8
+MEAN of the 8 % measures,,45.6,39.1,26.4

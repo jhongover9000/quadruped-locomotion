@@ -64,16 +64,16 @@ def test_height_above_feet_uses_feet_in_contact():
 
 def test_torques_rated_with_and_without_continuous_torque():
     astra = load_robot("astra_stance2")
-    assert R.rated_torque(astra) == [5.0] * 12                   # continuous_torque
+    assert R.rated_torque(astra) == [5.0, 5.0, 13.0] * 4         # continuous_torque (knee: C4)
     go1 = load_robot("go1")
     assert go1.actuator.continuous_torque is None
     assert R.rated_torque(go1) == go1.actuator.torque_limit      # falls back to the limit
 
     tau = torch.zeros(2, 12)
-    tau[0, 0] = 5.0                     # at the rating: 1
-    tau[1, :] = 10.0                    # twice the rating everywhere: 12 * 4
+    tau[0, 0] = 5.0                     # hip at its rating: 1
+    tau[1, :] = 10.0                    # 8 hip/thigh at (10/5)^2, 4 knees at (10/13)^2
     assert torch.allclose(R.torques_rated(fake_env(actuator_force=tau), R.rated_torque(astra)),
-                          torch.tensor([1.0, 48.0]))
+                          torch.tensor([1.0, 8 * 4.0 + 4 * (10.0 / 13.0) ** 2]))
     ref = R.rated_torque(go1)
     out = R.torques_rated(fake_env(actuator_force=tau), ref)
     assert torch.allclose(out[1], sum((10.0 / r) ** 2 for r in ref) * torch.ones(()))

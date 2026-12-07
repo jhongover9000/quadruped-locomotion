@@ -20,6 +20,7 @@ from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import JointPositionActionCfg
 from mjlab.managers.curriculum_manager import CurriculumTermCfg
+from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
@@ -34,10 +35,17 @@ from mjlab.viewer import ViewerConfig
 from quadruped_rl.envs import observations as obs_terms
 from quadruped_rl.envs import rewards as reward_terms
 from quadruped_rl.envs import terminations as term_terms
+from quadruped_rl.envs.actuators import PowerCappedDcMotorActuatorCfg
 from quadruped_rl.envs.base import QuadrupedEnv
 from quadruped_rl.envs.commands import COMMAND_NAME, make_velocity_command
 from quadruped_rl.envs.domain_randomization import action_delay_lag, make_events
-from quadruped_rl.envs.terrain import make_terrain, terrain_levels_vel, uses_generator
+from quadruped_rl.envs.terrain import (
+    PROMOTE_RULES,
+    accumulate_commanded_path,
+    make_terrain,
+    terrain_levels_vel,
+    uses_generator,
+)
 
 HEIGHT_SCAN_RANGE = 5.0  # m, max ray distance; scan values are divided by this
 
@@ -53,7 +61,8 @@ def _actuator_cfg(act, j: int, name: str, lag_min: int, lag_max: int):
     """One joint's actuator. ideal_pd (and anything else): MuJoCo's built-in position
     actuator, clipped at torque_limit. dc_motor: the same PD computed in torch, clipped to
     the torque-speed line saturation_effort * (1 - w / no_load_speed), capped at
-    torque_limit (mjlab DcMotorActuator)."""
+    torque_limit (mjlab DcMotorActuator); with actuator.power_limit_w also, while motoring,
+    |tau| <= efficiency * power_limit_w / |w| (envs/actuators.py)."""
     common = dict(
         target_names_expr=(re.escape(name),),
         stiffness=act.kp[j],
@@ -66,8 +75,12 @@ def _actuator_cfg(act, j: int, name: str, lag_min: int, lag_max: int):
         delay_max_lag=lag_max,
     )
     if act.model == "dc_motor":
-        return DcMotorActuatorCfg(**common, saturation_effort=act.params["saturation_effort"][j],
-                                  velocity_limit=act.params["no_load_speed"][j])
+        dc = dict(**common, saturation_effort=act.params["saturation_effort"][j],
+                  velocity_limit=act.params["no_load_speed"][j])
+        if act.power_limit_w is not None:
+            return PowerCappedDcMotorActuatorCfg(**dc, power_limit_w=act.power_limit_w[j],
+                                                 efficiency=act.efficiency)
+        return DcMotorActuatorCfg(**dc)
     return BuiltinPositionActuatorCfg(**common)
 
 
@@ -166,12 +179,17 @@ def make_sensors(robot, needed: set[str]) -> tuple:
 
 # ---- observations, rewards, terminations ------------------------------------------
 
-def _obs_term(name: str, noise: float | None, biased_joints: bool) -> ObservationTermCfg:
+# Actor terms that read a randomized sensor bias, and the domain_randomization key that
+# turns it on: joint encoders (mjlab's encoder_bias) and the IMU attitude.
+BIASED_TERMS = {"joint_pos_rel": "encoder_bias", "projected_gravity": "imu_attitude_bias_deg"}
+
+
+def _obs_term(name: str, noise: float | None, biased: bool) -> ObservationTermCfg:
     func = getattr(obs_terms, name, None)
     if func is None or name.startswith("_") or not callable(func):
         raise KeyError(f"Unknown observation term '{name}' (see envs/observations.py)")
     params, scale = {}, None
-    if name == "joint_pos_rel" and biased_joints:
+    if name in BIASED_TERMS and biased:
         params["biased"] = True
     if name == "height_scan":
         scale = 1.0 / HEIGHT_SCAN_RANGE
@@ -185,11 +203,11 @@ def _obs_term(name: str, noise: float | None, biased_joints: bool) -> Observatio
 
 def make_observations(obs_cfg: dict, robot) -> dict[str, ObservationGroupCfg]:
     noise = obs_cfg.get("noise") or {}
-    biased = "encoder_bias" in robot.domain_randomization
+    biased = {n for n, key in BIASED_TERMS.items() if key in robot.domain_randomization}
     groups = {}
     for group, corrupt in (("actor", True), ("critic", False)):
         names = obs_cfg[group]
-        terms = {n: _obs_term(n, noise.get(n) if corrupt else None, biased and corrupt)
+        terms = {n: _obs_term(n, noise.get(n) if corrupt else None, corrupt and n in biased)
                  for n in names}
         groups[group] = ObservationGroupCfg(terms=terms, concatenate_terms=True,
                                             enable_corruption=corrupt)
@@ -208,14 +226,20 @@ def _band(value) -> dict:
 
 def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     rp = task.get("reward_params") or {}
+    # Commands below this (|v*_xy| m/s, |w*_z| rad/s) count as "stand" in stand_still and
+    # stand_feet_load, and as not moving in feet_air_time and foot_clearance.
+    min_command = _num(rp.get("min_command", 0.1))
     params_for = {
         "track_lin_vel_xy": lambda: {"sigma": rp["tracking_sigma"]},
         "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"]},
-        "feet_air_time": lambda: {"target": rp["air_time_target"]},
+        "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": min_command},
         "base_height": lambda: {"target": rp["base_height_target"]},
         "foot_clearance": lambda: {"target": _num(rp.get("foot_clearance_target")),
                                    "std": _num(rp.get("foot_clearance_std")),
-                                   "tanh_mult": _num(rp.get("foot_clearance_tanh_mult"))},
+                                   "tanh_mult": _num(rp.get("foot_clearance_tanh_mult")),
+                                   "min_command": min_command},
+        "stand_still": lambda: {"min_command": min_command},
+        "stand_feet_load": lambda: {"min_command": min_command},
         "feet_stumble": lambda: {"ratio": _num(rp.get("stumble_force_ratio"))},
         "base_height_band": lambda: _band(rp.get("base_height_band")),
         "knee_bend": lambda: {"joint_ids": reward_terms.calf_joint_ids(robot.joint_names),
@@ -297,11 +321,20 @@ def make_env_cfg(robot, task: dict, num_envs: int, play: bool = False,
     if play:
         observations["actor"].enable_corruption = False
     curriculum = {}
+    curriculum_cfg = task.get("curriculum") or {}
+    promote_rule = str(curriculum_cfg.get("promote_rule") or "distance")
+    if promote_rule not in PROMOTE_RULES:
+        raise ValueError(f"curriculum.promote_rule '{promote_rule}': expected one of {PROMOTE_RULES}")
+    events = make_events(robot, play=play, fixed_reset=bool(task.get("fixed_reset", False)))
     if generator and not play:
-        promote = bool((task.get("curriculum") or {}).get("promote_requires_timeout", False))
+        promote = bool(curriculum_cfg.get("promote_requires_timeout", False))
         curriculum["terrain_levels"] = CurriculumTermCfg(
             func=terrain_levels_vel,
-            params={"command_name": COMMAND_NAME, "promote_requires_timeout": promote})
+            params={"command_name": COMMAND_NAME, "promote_requires_timeout": promote,
+                    "promote_rule": promote_rule})
+        if promote_rule == "commanded_path":    # sums |v*_xy| dt every step for the rule
+            events["commanded_path"] = EventTermCfg(
+                func=accumulate_commanded_path, mode="step", params={"command_name": COMMAND_NAME})
     rewards = make_rewards(task, robot)
     if not play:                                # play/evaluation uses the full weights
         curriculum.update(make_reward_ramps(task, rewards))
@@ -317,7 +350,7 @@ def make_env_cfg(robot, task: dict, num_envs: int, play: bool = False,
         observations=observations,
         actions={"joint_pos": make_action(robot, task["action"])},
         commands={COMMAND_NAME: make_velocity_command(task["commands"])},
-        events=make_events(robot, play=play, fixed_reset=bool(task.get("fixed_reset", False))),
+        events=events,
         rewards=rewards,
         terminations=make_terminations(task.get("terminations") or {}, generator),
         curriculum=curriculum,

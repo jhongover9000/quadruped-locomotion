@@ -218,6 +218,75 @@ def verify(onnx_path: Path, checkpoint: Path, *, obs: np.ndarray | None = None, 
     return result
 
 
+# ---- test vectors -------------------------------------------------------------------
+
+TEST_VECTORS_FORMAT = "quadruped_rl.test_vectors/1"
+TEST_VECTORS_FILE = "test_vectors.json"
+TEST_VECTORS_TOL = 1e-4     # max |difference| suggested for a float32 port of the network
+TEST_VECTORS_DOC = (
+    "Observations near the standing pose, built term by term from policy_spec.json's layout "
+    "with a seeded numpy generator (vector 0: standing still and level, all zeros except "
+    "projected_gravity [0, 0, -1]); the others: base_ang_vel N(0, 0.3) rad/s; "
+    "projected_gravity of a trunk rolled and pitched by U(-0.2, 0.2) rad each; "
+    "velocity_command uniform in the trained command ranges; joint_pos_rel U(-0.3, 0.3) rad; "
+    "joint_vel N(0, 1.5) rad/s; last_action N(0, 0.5). action = onnxruntime output of "
+    "policy.onnx for the whole batch.")
+
+
+def sample_test_observations(spec: dict, n: int = 64, seed: int = 0) -> np.ndarray:
+    """[n, n_obs] float32 observations for the test vectors (see TEST_VECTORS_DOC)."""
+    rng = np.random.default_rng(seed)
+    cmd = spec.get("commands") or {}
+    obs = np.zeros((n, int(spec["observation"]["dim"])), dtype=np.float64)
+    for t in spec["observation"]["terms"]:
+        a, b, dim = int(t["start"]), int(t["end"]), int(t["dim"])
+        name = t["name"]
+        if name == "projected_gravity":
+            roll, pitch = rng.uniform(-0.2, 0.2, n), rng.uniform(-0.2, 0.2, n)
+            roll[0] = pitch[0] = 0.0
+            # R^T [0, 0, -1] for R = Rx(roll) Ry(pitch)
+            obs[:, a:b] = np.stack([np.sin(pitch) * np.cos(roll), -np.sin(roll),
+                                    -np.cos(pitch) * np.cos(roll)], axis=1)
+            continue
+        if name == "base_ang_vel":
+            values = rng.normal(0.0, 0.3, (n, dim))
+        elif name == "velocity_command":
+            ranges = [cmd.get(k) or [-0.5, 0.5] for k in ("lin_vel_x", "lin_vel_y", "ang_vel_z")]
+            values = np.stack([rng.uniform(lo, hi, n) for lo, hi in ranges], axis=1)
+        elif name == "joint_pos_rel":
+            values = rng.uniform(-0.3, 0.3, (n, dim))
+        elif name == "joint_vel":
+            values = rng.normal(0.0, 1.5, (n, dim))
+        elif name == "last_action":
+            values = rng.normal(0.0, 0.5, (n, dim))
+        else:
+            values = np.zeros((n, dim))
+        values[0] = 0.0
+        obs[:, a:b] = values
+    return obs.astype(np.float32)
+
+
+def make_test_vectors(onnx_path: Path, spec: dict, n: int = 64, seed: int = 0,
+                      tol: float = TEST_VECTORS_TOL) -> dict:
+    """Observations and the ONNX outputs for them, for a port of the network to check
+    itself against at start-up (written as test_vectors.json next to policy.onnx)."""
+    obs = sample_test_observations(spec, n, seed)
+    action = onnx_session(onnx_path).run([ONNX_OUTPUT], {ONNX_INPUT: obs})[0]
+    return {
+        "format": TEST_VECTORS_FORMAT,
+        "onnx_file": spec["onnx"]["file"],
+        "input": {"name": ONNX_INPUT, "dtype": "float32", "shape": list(obs.shape)},
+        "output": {"name": ONNX_OUTPUT, "dtype": "float32", "shape": list(action.shape)},
+        "tolerance": {"max_abs": tol,
+                      "note": "run each obs row through the network (alone or as a batch) and "
+                              "compare with the action row: every |difference| should be below "
+                              "max_abs (onnxruntime vs a float32 numpy MLP is ~1e-6)"},
+        "generation": {"seed": seed, "method": TEST_VECTORS_DOC},
+        "obs": obs.tolist(),
+        "action": np.asarray(action, dtype=np.float32).tolist(),
+    }
+
+
 # ---- the contract -------------------------------------------------------------------
 
 def git_commit() -> str:
@@ -366,12 +435,17 @@ def policy_spec(run_dir: Path, checkpoint: str | Path | None = None,
             "frictionloss": None if act.frictionloss is None else list(act.frictionloss),
             "params": {k: (list(v) if isinstance(v, (list, tuple)) else v)
                        for k, v in act.params.items()},
+            **({"power_limit_w": list(act.power_limit_w), "efficiency": act.efficiency}
+               if act.power_limit_w is not None else {}),
             "pd_law": "tau = kp * (q_target - q) - kd * dq, clipped to +-torque_limit"
                       + (" and to the torque-speed line saturation_effort * (1 -+ dq / "
                          "no_load_speed)" if act.model == "dc_motor" else "")
+                      + (", then, while motoring (tau * dq > 0), to |tau| <= efficiency * "
+                         "power_limit_w / |dq|" if act.power_limit_w is not None else "")
                       + "; evaluated at the motor driver's rate (training: every physics step)",
             "units": {"kp": "N m/rad", "kd": "N m s/rad", "torque": "N m", "velocity": "rad/s",
-                      "armature": "kg m^2"},
+                      "armature": "kg m^2",
+                      **({"power": "W"} if act.power_limit_w is not None else {})},
         },
         "timing": {
             "physics_dt": physics_dt,

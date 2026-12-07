@@ -6,6 +6,12 @@ harder row; robots that cover less than half their commanded distance move down.
 With ``curriculum.promote_requires_timeout`` a robot also has to finish its episode
 without a fall to move up (``terrain_levels_vel``).
 
+``curriculum.promote_rule: commanded_path`` (for slow commands, which rarely carry a robot
+half a tile): each robot's commanded path length L = sum |v*_xy| dt over the episode is
+accumulated every step; it moves up if its episode timed out, L >= 1 m and it got at least
+0.5 L from its spawn point, and down if it fell (terminated, not a time-out) or L >= 1 m
+and it got less than 0.25 L (``commanded_path_moves``). The default rule is ``distance``.
+
 Play mode (play.py, record.py) builds a 5 x 5 grid of randomly chosen sub-terrains with
 difficulties drawn from ``terrain.play_difficulty_range``; ``spawn_tiles`` says which
 tile each robot started on.
@@ -105,39 +111,83 @@ def uses_generator(terrain_cfg: dict) -> bool:
 
 # ---- curriculum -----------------------------------------------------------------------
 
+PROMOTE_RULES = ("distance", "commanded_path")
+COMMANDED_PATH_MIN_M = 1.0      # m: shorter commanded paths neither promote nor demote
+
+
+def commanded_path(env) -> torch.Tensor:
+    """[num_envs] commanded planar path length of the current episode so far, m (kept on
+    the env; zeroed for each robot by the curriculum when its episode ends)."""
+    path = env.__dict__.get("_commanded_path_m")
+    if path is None:
+        path = torch.zeros(env.num_envs, device=env.device)
+        env.__dict__["_commanded_path_m"] = path
+    return path
+
+
+def accumulate_commanded_path(env, env_ids, command_name: str = "twist") -> None:
+    """Step event (every env, every step): L += |v*_xy| * step_dt, with v* the command
+    the policy observed this step."""
+    cmd = env.command_manager.get_command(command_name)
+    commanded_path(env).add_(torch.norm(cmd[:, :2], dim=1) * env.step_dt)
+
+
+def commanded_path_moves(distance: torch.Tensor, path: torch.Tensor, timed_out: torch.Tensor,
+                         terminated: torch.Tensor, min_path: float = COMMANDED_PATH_MIN_M
+                         ) -> tuple[torch.Tensor, torch.Tensor]:
+    """(move_up, move_down) of the commanded_path rule, all [N]: up if timed out, L >= min_path
+    and distance >= 0.5 L; down if terminated or (L >= min_path and distance < 0.25 L)."""
+    long_enough = path >= min_path
+    move_up = timed_out & long_enough & (distance >= 0.5 * path)
+    move_down = (terminated | (long_enough & (distance < 0.25 * path))) & ~move_up
+    return move_up, move_down
+
+
 def terrain_levels_vel(env, env_ids: torch.Tensor, command_name: str,
-                       promote_requires_timeout: bool = False) -> dict[str, torch.Tensor]:
+                       promote_requires_timeout: bool = False,
+                       promote_rule: str = "distance") -> dict[str, torch.Tensor]:
     """mjlab's terrain_levels_vel (tasks/velocity/mdp/curriculums.py), which promotes on
     distance alone: a robot that slides or tumbles more than half a tile before its
     episode ends in a fall still moves up. With ``promote_requires_timeout`` it moves up
     only if its episode also ended by a time-out (time_out or out_of_terrain_bounds) and
     not by a termination (base_contact, bad_orientation). Demotion is unchanged.
+    ``promote_rule="commanded_path"``: see the module docstring (time-out always required).
 
     Runs inside env._reset_idx, so the termination manager still holds the flags of the
     step that ended these episodes.
     """
-    if not promote_requires_timeout:
+    if promote_rule not in PROMOTE_RULES:
+        raise ValueError(f"promote_rule '{promote_rule}': expected one of {PROMOTE_RULES}")
+    if promote_rule == "distance" and not promote_requires_timeout:
         return velocity_mdp.terrain_levels_vel(env, env_ids, command_name)
 
     asset = env.scene["robot"]
     terrain = env.scene.terrain
     terrain_generator = terrain.cfg.terrain_generator
-    command = env.command_manager.get_command(command_name)
 
     distance = torch.norm(asset.data.root_link_pos_w[env_ids, :2] - env.scene.env_origins[env_ids, :2],
                           dim=1)
-    timed_out = (env.termination_manager.time_outs[env_ids]
-                 & ~env.termination_manager.terminated[env_ids])
-    move_up = (distance > terrain_generator.size[0] / 2) & timed_out
-    move_down = distance < torch.norm(command[env_ids, :2], dim=1) * env.max_episode_length_s * 0.5
-    move_down = move_down & ~(distance > terrain_generator.size[0] / 2)
+    terminated = env.termination_manager.terminated[env_ids]
+    timed_out = env.termination_manager.time_outs[env_ids] & ~terminated
+    extra = {}
+    if promote_rule == "commanded_path":
+        path_all = commanded_path(env)
+        path = path_all[env_ids].clone()
+        path_all[env_ids] = 0.0                 # these episodes end here
+        move_up, move_down = commanded_path_moves(distance, path, timed_out, terminated)
+        extra["commanded_path_m"] = torch.mean(path) if len(path) else torch.tensor(0.0)
+    else:
+        command = env.command_manager.get_command(command_name)
+        move_up = (distance > terrain_generator.size[0] / 2) & timed_out
+        move_down = distance < torch.norm(command[env_ids, :2], dim=1) * env.max_episode_length_s * 0.5
+        move_down = move_down & ~(distance > terrain_generator.size[0] / 2)
     if env.common_step_counter == 0:           # first reset: robots are still at their spawn pose
         move_up = torch.zeros_like(move_up)
         move_down = torch.zeros_like(move_down)
     terrain.update_env_origins(env_ids, move_up, move_down)
 
     levels = terrain.terrain_levels.float()
-    result = {"mean": torch.mean(levels), "max": torch.max(levels)}
+    result = {"mean": torch.mean(levels), "max": torch.max(levels), **extra}
     names = list(terrain_generator.sub_terrains.keys())
     if terrain.terrain_origins.shape[1] == len(names):
         for i, name in enumerate(names):

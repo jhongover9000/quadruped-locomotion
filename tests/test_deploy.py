@@ -108,6 +108,42 @@ def test_policy_spec_slices_cover_n_obs():
     assert spec["source"]["iteration"] == 1500
 
 
+def test_test_vectors_reproduce_the_onnx_outputs(tmp_path):
+    """test_vectors.json content: realistic observations (vector 0 standing level), the
+    ONNX outputs for them, shapes, dtype and a tolerance; plain JSON that round-trips."""
+    import onnxruntime as ort
+
+    from quadruped_rl.algorithms.ppo.networks import EmpiricalNormalization, mlp
+
+    torch.manual_seed(0)
+    actor = export.DeployActor(EmpiricalNormalization(45), mlp(45, [32, 16], 12, "elu")).eval()
+    path = export.export_onnx(actor, tmp_path / "policy.onnx")
+    spec = make_spec()
+    spec["onnx"] = {"file": "policy.onnx"}
+    spec["commands"] = {"lin_vel_x": [-0.2, 0.3], "lin_vel_y": [-0.15, 0.15], "ang_vel_z": [-0.5, 0.5]}
+    tv = json.loads(json.dumps(export.make_test_vectors(path, spec)))
+    assert tv["format"] == export.TEST_VECTORS_FORMAT and tv["onnx_file"] == "policy.onnx"
+    assert tv["input"] == {"name": "obs", "dtype": "float32", "shape": [64, 45]}
+    assert tv["output"] == {"name": "action", "dtype": "float32", "shape": [64, 12]}
+    assert tv["tolerance"]["max_abs"] == export.TEST_VECTORS_TOL and tv["generation"]["seed"] == 0
+    obs = np.asarray(tv["obs"], np.float32)
+    act = np.asarray(tv["action"], np.float32)
+    assert obs.shape == (64, 45) and act.shape == (64, 12) and np.isfinite(act).all()
+    np.testing.assert_array_equal(obs[0], np.r_[0, 0, 0, 0, 0, -1, np.zeros(39)])   # standing
+    np.testing.assert_allclose(np.linalg.norm(obs[:, 3:6], axis=1), 1.0, atol=1e-6)
+    assert (obs[:, 3:5] != 0).any(axis=1)[1:].all() and (obs[:, 5] < -0.95).all()   # small tilts
+    assert (obs[:, 6] >= -0.2).all() and (obs[:, 6] <= 0.3).all()                   # command ranges
+    assert np.abs(obs[:, 9:21]).max() <= 0.3
+    # the file's numbers reproduce the network, row by row (as the robot server checks them)
+    sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    rows = np.concatenate([sess.run(["action"], {"obs": obs[i:i + 1]})[0] for i in range(64)])
+    assert np.abs(rows - act).max() < tv["tolerance"]["max_abs"]
+    with torch.no_grad():
+        assert np.abs(actor(torch.from_numpy(obs)).numpy() - act).max() < 1e-5
+    # deterministic
+    assert export.make_test_vectors(path, spec)["obs"] == tv["obs"]
+
+
 def test_action_scales_follow_the_builder():
     from quadruped_rl.robots import load_robot
 
@@ -415,11 +451,15 @@ def test_export_policy_writes_bundle_and_refuses_overwrite(tmp_path, capsys):
     assert script.main(argv) == 0
     rel = tmp_path / "out" / "rel"
     for f in ("policy.onnx", "model.pt", "config.yaml", "robot.yaml", "policy_spec.json",
-              "README.md", "eval/course_x/summary.txt", "eval/course_x/meta.json"):
+              "test_vectors.json", "README.md", "eval/course_x/summary.txt", "eval/course_x/meta.json"):
         assert (rel / f).exists(), f
     spec = json.loads((rel / "policy_spec.json").read_text())
     assert spec["observation"]["dim"] == 45 and spec["source"]["release"] == "rel"
+    assert spec["onnx"]["test_vectors"] == {"file": "test_vectors.json", "n": 64,
+                                            "tolerance_max_abs": export.TEST_VECTORS_TOL}
+    assert len(json.loads((rel / "test_vectors.json").read_text())["action"]) == 64
     card = (rel / "README.md").read_text()
+    assert "`test_vectors.json`" in card
     front = card.split("---")[1]
     assert "library_name: onnx" in front
     for tag in ("robotics", "reinforcement-learning", "legged-locomotion", "mujoco"):

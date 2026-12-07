@@ -1,6 +1,6 @@
 """astra_stance2 (12-DoF quadruped) spec.
 
-GENERATED 2026-12-02 by quadruped-locomotion scripts/import_robot.py from
+GENERATED 2026-12-04 by quadruped-locomotion scripts/import_robot.py from
 configs/robots/astra_stance2.yaml. Do not edit: change that YAML and run
 ``python scripts/import_robot.py --sync astra_stance2`` there, so PPO and SuperMimic keep training
 the same robot. The model under ``assets/astra_stance2/`` is a copy of that project's MJCF.
@@ -175,14 +175,14 @@ SPEC = RobotSpec(
         err_scale=(0.0167, 0.05, 0.116, 1.0, 0.07, 2.5),
         out_scale=(0.116, 1.0, 2.5, 0.00117, 0.006, 0.015),
         in_scale=(0.434, 1.0, 0.388, 1.0, 1.2, 2.0),
-        xi_friction=(0.9, 0.6),  # centre / half-width of the friction range
-        xi_bias=(0.0, 0.015),
+        xi_friction=(0.65, 0.35),  # centre / half-width of the friction range
+        xi_bias=(0.0, 0.02),
         xi_com=(0.0, 0.035),
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
     dr=DomainRandomization(
-        friction_range=(0.3, 1.5),  # [yaml] domain_randomization.friction
-        encoder_bias=0.015,  # [yaml]
+        friction_range=(0.3, 1.0),  # [yaml] domain_randomization.friction
+        encoder_bias=0.02,  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),
         action_delay_substeps=(0, 0),  # off, as on the Go1 and the Rover

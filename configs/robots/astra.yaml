@@ -45,31 +45,41 @@ actuator:
   armature: [0.015, 0.015, 0.015]  # kg*m^2, reflected rotor inertia N^2 * I_rotor
   frictionloss: [0.2, 0.2, 2]                  # N*m per joint (null keeps the model's value)
   viscous_damping: null               # N*m*s/rad per joint
-  continuous_torque: [5, 5, 5]             # N*m per joint held continuously (thermal); null: unknown
+  continuous_torque: [5, 5, 13]            # [C4] N*m per joint held continuously (thermal); knee with fans (estimate); null: unknown
+  # [C2] motoring power cap (moteus servo.max_power_W), W [hip, thigh, calf]: while torque and
+  # joint velocity have the same sign, |tau| <= efficiency * power_limit_w / |w|. null: no cap.
+  power_limit_w: [500, 500, 900]
+  efficiency: 0.85                    # [C3] electrical -> mechanical, for the power cap (estimate)
   # dc_motor torque-speed line, at the joint: available torque saturation_effort * (1 - w /
-  # no_load_speed), capped at torque_limit. PROVISIONAL, to be replaced by measurements:
-  # EaglePower 8308 90 KV, 10:1 reducer, moteus r4.11; ASSUMES a 24 V battery
-  # (24 V x 90 KV = 2160 rpm motor -> 22.6 rad/s joint) and ~0.1 ohm winding resistance
-  # (voltage-limited stall far above the 30 N m current limit). Net effect: full torque up
-  # to ~20 rad/s, then a steep drop to zero at 22.6 rad/s.
+  # no_load_speed), capped at torque_limit (then the power cap above). EaglePower 8308
+  # 90 KV, 10:1 reducer, moteus r4.11. [C1] 8S battery, 30-32.6 V at rest, 28.4 V lowest
+  # logged (team, 12-04); 28 V x 90 KV / 10 = 26.4 rad/s at the joint. saturation_effort 250
+  # kept (winding resistance still unmeasured; it only moves the corner where 30 N m stops
+  # being available).
   params:
     saturation_effort: 250    # N*m, stall torque at the joint from the voltage limit
-    no_load_speed: 22.6       # rad/s at the joint
+    no_load_speed: 26.4       # [C1] rad/s at the joint (was 22.6, from an assumed 24 V)
 
 # Ranges for per-environment randomization: what the measurements leave uncertain.
 domain_randomization:
-  friction: [0.3, 1.5]                # foot sliding friction
+  friction: [0.3, 1.0]                # [C7] foot sliding friction: TPU feet indoors, fitted mean 0.63
   added_base_mass: [-1.36, 2.72]        # kg, point mass added at the trunk COM
   base_com_offset: [-0.035, 0.035]    # m, each axis
-  kp_scale: [0.9, 1.1]
+  kp_scale: [0.75, 1.1]               # [C5] stands in for the measured joint compliance: knees deflect
+                                      # ~25% more than ideal PD; revert to [0.9, 1.1] if a
+                                      # series-elastic actuator is added
   kd_scale: [0.9, 1.1]
-  motor_strength: [0.9, 1.1]          # torque-limit scale
+  motor_strength: [0.9, 1.0]          # torque-limit scale; <= 1: the robot sends maximum_torque 30
+                                      # with every command, and with dc_motor the MuJoCo motor
+                                      # forcerange is +-torque_limit anyway, so > 1 never took effect
   frictionloss_scale: [1.0, 1.25]     # x actuator.frictionloss per joint: knee 2.0-2.5 N m (measured)
   armature_scale: [0.5, 1.5]          # x actuator.armature per joint; wide, armature is unmeasured
-  encoder_bias: 0.015                 # rad, constant offset per joint (half-width)
+  encoder_bias: 0.02                  # [C6] rad, constant offset per joint (half-width)
   action_delay_steps: [0, 1]          # control steps of command latency
   push_interval_s: [5.0, 10.0]
   push_velocity: 0.59                  # m/s, planar velocity kick
+  reset_joint_pos: 0.3                # rad, half-width of the joint offsets at each reset (team M2:
+                                      # hand-over from the robot's own stand-up); clamped to 90% of the range
 
 # How this model's joint angles relate to the URDF's (and so to the motors, if the firmware
 # uses the URDF's zero and direction):   q_urdf = offset + sign * q_sim   per joint, in

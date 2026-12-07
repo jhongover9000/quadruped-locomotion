@@ -1,0 +1,513 @@
+"""The 12-06 hardware-feedback retrain (astra_stance3, astra_O_hw): absolute joint-friction
+ranges, IMU attitude bias, foot solref (ground softness), set-down resets, command ramp,
+the min_command threshold, stand_feet_load, the commanded-path curriculum rule, the slow
+sim2sim tour and the ground-softness calibration helpers.
+
+Unit tests use tensors and stand-in env objects; the ``sim`` test builds a small CPU
+environment (``pytest -m sim``).
+"""
+
+import copy
+import importlib.util
+import math
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("mjlab")
+
+from quadruped_rl.envs import observations as O  # noqa: E402
+from quadruped_rl.envs import rewards as R  # noqa: E402
+from quadruped_rl.envs import terrain as T  # noqa: E402
+from quadruped_rl.robots.config import frictionloss_ranges, load_robot, robot_from_dict  # noqa: E402
+from quadruped_rl.utils.config import apply_dotted, load_group, load_preset  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_script(path: str):
+    spec = importlib.util.spec_from_file_location(Path(path).stem, ROOT / path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def o_hw_task() -> dict:
+    preset = load_preset("astra_O_hw")
+    return apply_dotted(load_group("tasks", preset["task_name"]), preset["task"])
+
+
+# ---- robot config -------------------------------------------------------------------
+
+def test_astra_stance3_config():
+    robot = load_robot("astra_stance3")
+    assert robot.default_joint_pos == [0.0, 0.7679, -1.2566] * 4
+    assert robot.base_height_nominal == pytest.approx(0.4357)
+    # analytic standing height: thigh and calf 0.25 m, foot sphere 0.035 m, +0.1 mm
+    q_t, q_c = 0.7679, -1.2566
+    assert 0.25 * math.cos(q_t) + 0.25 * math.cos(q_t + q_c) + 0.035 + 0.0001 == pytest.approx(
+        robot.base_height_nominal, abs=5e-5)
+    assert robot.actuator.frictionloss == [0.5, 0.2, 2.0] * 4
+    stance2 = load_robot("astra_stance2")
+    for key in ("kp", "kd", "torque_limit", "power_limit_w", "continuous_torque", "params"):
+        assert getattr(robot.actuator, key) == getattr(stance2.actuator, key), key
+    rand = robot.domain_randomization
+    assert "frictionloss_scale" not in rand
+    assert frictionloss_ranges(rand["frictionloss_range"], 12)[:3] == [(0.0, 1.0), (0.0, 1.0),
+                                                                       (1.5, 3.5)]
+    assert rand["imu_attitude_bias_deg"] == 2.0 and rand["reset_drop_height"] == [0.02, 0.05]
+    assert rand["foot_solref_timeconst"][0] == 0.01 and rand["foot_solref_dampratio"] == [0.8, 2.0]
+    for key in ("friction", "reset_joint_pos", "push_velocity", "action_delay_steps", "kp_scale"):
+        assert rand[key] == stance2.domain_randomization[key], key
+
+
+@pytest.mark.parametrize("key, value, match", [
+    ("frictionloss_scale", [1.0, 1.25], "mutually exclusive"),
+    ("frictionloss_range", [[0.0, 1.0], [0.0, 1.0]], "3 \\[lo, hi\\] pairs"),
+    ("frictionloss_range", [[0.0, 1.0], [0.5, 0.2], [1.5, 3.5]], "0 <= lo <= hi"),
+    ("frictionloss_range", [[-0.1, 1.0], [0.0, 1.0], [1.5, 3.5]], "0 <= lo <= hi"),
+    ("imu_attitude_bias_deg", -1.0, "imu_attitude_bias_deg"),
+    ("reset_drop_height", [0.05, 0.02], "reset_drop_height"),
+    ("foot_solref_timeconst", [0.0, 0.1], "foot_solref_timeconst"),
+    ("foot_solref_dampratio", [2.0, 0.8], "foot_solref_dampratio"),
+])
+def test_stance3_config_validation(key, value, match):
+    raw = copy.deepcopy(load_group("robots", "astra_stance3"))
+    raw["domain_randomization"][key] = value
+    with pytest.raises(ValueError, match=match):
+        robot_from_dict(raw)
+
+
+def test_frictionloss_ranges_per_joint():
+    twelve = [[0.1 * i, 0.1 * i + 0.5] for i in range(12)]
+    assert frictionloss_ranges(twelve, 12) == [pytest.approx((0.1 * i, 0.1 * i + 0.5)) for i in range(12)]
+    assert len(frictionloss_ranges([[0, 1], [0, 1], [2, 3]], 12)) == 12
+
+
+# ---- domain randomization events ----------------------------------------------------
+
+def test_make_events_for_stance3():
+    from mjlab.envs.mdp import dr
+
+    from quadruped_rl.envs import domain_randomization as D
+
+    robot = load_robot("astra_stance3")
+    events = D.make_events(robot)
+    fr = events["joint_frictionloss"]
+    assert fr.func is dr.joint_friction and fr.params["operation"] == "abs"
+    ranges = fr.params["ranges"]
+    assert list(ranges) == [re.escape(n) for n in robot.joint_names]
+    assert ranges[re.escape("FL_calf_joint")] == (1.5, 3.5)
+    assert ranges[re.escape("RR_hip_joint")] == (0.0, 1.0)
+    sol = events["foot_solref"]
+    assert sol.func is D.foot_solref and sol.mode == "startup"
+    assert "geom_solref" in D.foot_solref.model_fields          # expanded per world by mjlab
+    assert sol.params["timeconst_range"] == tuple(robot.domain_randomization["foot_solref_timeconst"])
+    assert sol.params["dampratio_range"] == (0.8, 2.0)
+    assert tuple(sol.params["asset_cfg"].geom_names) == tuple(robot.foot_geoms)
+    b = math.radians(2.0)
+    assert events["imu_attitude_bias"].params["bias_range"] == pytest.approx((-b, b))
+    names = list(events)
+    assert names.index("reset_drop") == names.index("reset_joints") + 1
+    assert events["reset_drop"].params == {"height_range": (0.02, 0.05),
+                                           "foot_geoms": tuple(robot.foot_geoms)}
+    assert "reset_drop" not in D.make_events(robot, fixed_reset=True)   # courses stay exact
+
+    old = D.make_events(load_robot("astra_stance2"))                    # no new keys: as before
+    assert old["joint_frictionloss"].params["operation"] == "scale"
+    assert not {"foot_solref", "imu_attitude_bias", "reset_drop"} & set(old)
+
+
+def test_imu_attitude_bias_event():
+    from quadruped_rl.envs.domain_randomization import imu_attitude_bias
+
+    env = SimpleNamespace(num_envs=2000, device="cpu")
+    b = math.radians(2.0)
+    imu_attitude_bias(env, None, (-b, b))
+    bias = env.imu_attitude_bias
+    assert bias.shape == (2000, 2) and bias.abs().max() <= b
+    assert bias.min() < -0.9 * b and bias.max() > 0.9 * b
+    before = bias.clone()
+    imu_attitude_bias(env, torch.tensor([0, 1]), (0.5, 0.5))           # only those envs
+    assert torch.all(bias[:2] == 0.5) and torch.equal(bias[2:], before[2:])
+
+
+def test_tilt_gravity():
+    g = torch.tensor([[0.0, 0.0, -1.0]] * 3)
+    roll = torch.tensor([0.0, 0.03, 0.0])
+    pitch = torch.tensor([0.0, 0.0, 0.03])
+    out = O.tilt_gravity(g, roll, pitch)
+    s, c = math.sin(0.03), math.cos(0.03)
+    torch.testing.assert_close(out, torch.tensor([[0.0, 0.0, -1.0], [0.0, -s, -c], [s, 0.0, -c]]))
+    gen = torch.Generator().manual_seed(0)
+    g = torch.nn.functional.normalize(torch.randn(50, 3, generator=gen), dim=1)
+    r, p = (torch.rand(50, generator=gen) - 0.5) * 0.1, (torch.rand(50, generator=gen) - 0.5) * 0.1
+    out = O.tilt_gravity(g, r, p)
+    torch.testing.assert_close(out.norm(dim=1), torch.ones(50))          # a rotation
+    # the inverse rotation (Ry(-p) after Rx(-r)) undoes it
+    back = O.tilt_gravity(O.tilt_gravity(out, torch.zeros(50), -p), -r, torch.zeros(50))
+    torch.testing.assert_close(back, g, atol=1e-6, rtol=0)
+
+
+def test_projected_gravity_bias_only_when_asked():
+    g = torch.tensor([[0.0, 0.0, -1.0], [0.0, 0.0, -1.0]])
+    env = SimpleNamespace(scene={"robot": SimpleNamespace(data=SimpleNamespace(projected_gravity_b=g))})
+    assert O.projected_gravity(env, biased=True) is g                   # no bias drawn yet
+    env.imu_attitude_bias = torch.tensor([[0.02, 0.0], [0.0, -0.02]])
+    assert O.projected_gravity(env) is g                                 # critic / unbiased
+    out = O.projected_gravity(env, biased=True)
+    torch.testing.assert_close(out, O.tilt_gravity(g, env.imu_attitude_bias[:, 0],
+                                                   env.imu_attitude_bias[:, 1]))
+    assert not torch.allclose(out, g)
+
+
+def test_builder_biases_the_actor_gravity_only():
+    from quadruped_rl.envs.builder import make_observations
+
+    obs_cfg = load_group("tasks", "flat_velocity")["observations"]
+    groups = make_observations(obs_cfg, load_robot("astra_stance3"))
+    actor, critic = groups["actor"].terms, groups["critic"].terms
+    assert actor["projected_gravity"].params == {"biased": True}
+    assert actor["joint_pos_rel"].params == {"biased": True}
+    assert critic["projected_gravity"].params == {} and critic["joint_pos_rel"].params == {}
+    groups = make_observations(obs_cfg, load_robot("astra_stance2"))     # no imu key
+    assert groups["actor"].terms["projected_gravity"].params == {}
+    assert groups["actor"].terms["joint_pos_rel"].params == {"biased": True}
+
+
+def test_lowest_foot_shift():
+    from quadruped_rl.envs.domain_randomization import lowest_foot_shift
+
+    foot = torch.tensor([[0.10, 0.12, 0.08, 0.30], [-0.05, 0.0, 0.01, 0.02]])
+    shift = lowest_foot_shift(foot, torch.tensor([0.0, 0.2]), torch.tensor([0.03, 0.02]))
+    torch.testing.assert_close(shift, torch.tensor([0.03 - 0.08, 0.2 + 0.02 + 0.05]))
+    lowest = (foot + shift[:, None]).min(dim=1).values
+    torch.testing.assert_close(lowest, torch.tensor([0.03, 0.22]))
+
+
+# ---- commands -----------------------------------------------------------------------
+
+def test_ramp_step_limits_the_rate():
+    from quadruped_rl.envs.commands import ramp_step
+
+    cur = torch.zeros(3, 3)
+    target = torch.tensor([[0.3, 0.0, 0.5], [0.3, 0.4, -0.5], [0.001, 0.0, 0.001]])
+    out = ramp_step(cur, target, 0.4 * 0.02, 1.0 * 0.02)
+    torch.testing.assert_close(out, torch.tensor([[0.008, 0.0, 0.02],
+                                                  [0.008 * 0.6, 0.008 * 0.8, -0.02],   # planar vector
+                                                  [0.001, 0.0, 0.001]]))               # close: reached
+    torch.testing.assert_close(ramp_step(cur, target, None, None), target)        # no ramp: a jump
+    out = ramp_step(cur, target, None, 0.02)
+    torch.testing.assert_close(out[:, :2], target[:, :2])
+    # per-env limits (a tensor dt: freshly reset envs get 0 and stay at zero)
+    out = ramp_step(cur, target, torch.tensor([0.0, 0.008, 0.008]), torch.tensor([0.0, 0.02, 0.02]))
+    assert torch.all(out[0] == 0.0) and out[1, 2].item() == pytest.approx(-0.02)
+    # reaches 0.3 m/s after 0.3 / 0.008 = 37.5 steps, never overshoots
+    c = torch.zeros(1, 3)
+    for k in range(40):
+        c = ramp_step(c, target[:1], 0.008, 0.02)
+        assert c[0, 0].item() <= 0.3 + 1e-6
+        if k == 36:
+            assert c[0, 0].item() < 0.299
+    assert c[0, 0].item() == pytest.approx(0.3)
+
+
+def test_make_velocity_command_ramp_config():
+    from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+
+    from quadruped_rl.envs.commands import RampedVelocityCommandCfg, make_velocity_command
+
+    base = {"lin_vel_x": [-0.2, 0.3], "lin_vel_y": [-0.15, 0.15], "ang_vel_z": [-0.5, 0.5]}
+    assert type(make_velocity_command(base)) is UniformVelocityCommandCfg
+    assert type(make_velocity_command({**base, "ramp_lin_acc": None})) is UniformVelocityCommandCfg
+    c = make_velocity_command({**base, "ramp_lin_acc": 0.4, "ramp_ang_acc": 1.0})
+    assert isinstance(c, RampedVelocityCommandCfg)
+    assert c.ramp_lin_acc == 0.4 and c.ramp_ang_acc == 1.0 and c.ranges.lin_vel_x == (-0.2, 0.3)
+    c = make_velocity_command({**base, "ramp_ang_acc": 1.0})
+    assert c.ramp_lin_acc is None and c.ramp_ang_acc == 1.0
+    with pytest.raises(ValueError, match="ramp_lin_acc"):
+        make_velocity_command({**base, "ramp_lin_acc": -0.4})
+    flat = load_group("tasks", "flat_velocity")["commands"]
+    assert flat["ramp_lin_acc"] is None and flat["ramp_ang_acc"] is None
+
+
+def test_evaluation_turns_the_ramp_off():
+    from quadruped_rl.envs.backends.mujoco_cpu import flat_task
+    from quadruped_rl.evaluation.rollout import eval_task
+
+    task = o_hw_task()
+    out = eval_task(task)
+    assert out["commands"]["ramp_lin_acc"] is None and out["commands"]["ramp_ang_acc"] is None
+    assert out["commands"]["heading_fraction"] == 0.0
+    assert task["commands"]["ramp_lin_acc"] == 0.4                    # input left alone
+    ramp_only = {"commands": {"lin_vel_x": [0, 1], "ramp_ang_acc": 1.0}}
+    assert eval_task(ramp_only)["commands"]["ramp_ang_acc"] is None
+    assert flat_task(task)["commands"]["ramp_lin_acc"] is None
+
+
+# ---- rewards ------------------------------------------------------------------------
+
+def test_min_command_reaches_every_standing_test():
+    from quadruped_rl.envs.builder import make_rewards
+
+    robot = load_robot("astra_stance3")
+    task = load_group("tasks", "flat_velocity")
+    for name in ("stand_still", "stand_feet_load", "foot_clearance"):
+        task["rewards"][name] = 0.5
+    terms = ("feet_air_time", "stand_still", "stand_feet_load", "foot_clearance")
+    rewards = make_rewards(task, robot)
+    assert all(rewards[n].params["min_command"] == 0.1 for n in terms)    # default: unchanged
+    task["reward_params"]["min_command"] = 0.03
+    rewards = make_rewards(task, robot)
+    assert all(rewards[n].params["min_command"] == 0.03 for n in terms)
+    assert rewards["feet_air_time"].params["target"] == 0.5
+    del task["reward_params"]["min_command"]
+    assert make_rewards(task, robot)["stand_still"].params["min_command"] == 0.1
+    task["reward_params"]["min_command"] = None
+    with pytest.raises(ValueError, match="null"):
+        make_rewards(task, robot)
+
+
+def test_feet_load_kernel():
+    w = 170.0                                       # m g; half a foot's share = 21.25 N
+    fz = torch.tensor([[42.5, 42.5, 42.5, 42.5],    # even load: full credit
+                       [85.0, 0.0, 0.0, 85.0],      # on a diagonal: half
+                       [21.25, 10.625, 0.0, -21.25],  # sign ignored; 1 + 0.5 + 0 + 1
+                       [56.7, 56.7, 56.7, 0.0]])    # one leg lifted
+    torch.testing.assert_close(R.feet_load(fz, w), torch.tensor([1.0, 0.5, 0.625, 0.75]))
+
+
+def test_stand_feet_load_only_when_told_to_stand():
+    force = torch.zeros(3, 4, 3)
+    force[..., 2] = torch.tensor([42.5, 42.5, 0.0, 0.0])
+    cmd = torch.tensor([[0.0, 0.0, 0.0], [0.02, 0.0, 0.02], [0.2, 0.0, 0.0]])
+    env = SimpleNamespace(scene={"feet_contact": SimpleNamespace(data=SimpleNamespace(force=force))},
+                          command_manager=SimpleNamespace(get_command=lambda name: cmd),
+                          _reward_term_cache={"robot_weight": 170.0})
+    torch.testing.assert_close(R.stand_feet_load(env, min_command=0.03), torch.tensor([0.5, 0.5, 0.0]))
+    torch.testing.assert_close(R.stand_feet_load(env, min_command=0.01), torch.tensor([0.5, 0.0, 0.0]))
+    assert R.NEEDS_SENSOR["stand_feet_load"] == "feet_contact"
+    assert load_group("tasks", "flat_velocity")["rewards"]["stand_feet_load"] == 0.0
+
+
+# ---- curriculum ---------------------------------------------------------------------
+
+def test_commanded_path_moves():
+    distance = torch.tensor([2.0, 0.6, 0.2, 3.0, 0.1, 0.5])
+    path = torch.tensor([3.0, 2.0, 2.0, 3.0, 0.5, 0.9])
+    timed_out = torch.tensor([True, True, True, False, True, True])
+    terminated = torch.tensor([False, False, False, True, False, False])
+    up, down = T.commanded_path_moves(distance, path, timed_out, terminated)
+    # 0: 2 >= 1.5 up; 1: 0.6 in [0.5, 1.0): stays; 2: 0.2 < 0.5 down; 3: fell; 4, 5: L < 1 m
+    assert up.tolist() == [True, False, False, False, False, False]
+    assert down.tolist() == [False, False, True, True, False, False]
+
+
+def _path_env(walked_m, time_outs, terminated, path_m, step=100):
+    n = len(walked_m)
+    calls = []
+
+    class Scene(dict):
+        pass
+
+    terrain = SimpleNamespace(
+        cfg=SimpleNamespace(terrain_generator=SimpleNamespace(size=(8.0, 8.0), sub_terrains={"flat": None})),
+        update_env_origins=lambda ids, up, down: calls.append((ids.clone(), up.clone(), down.clone())),
+        terrain_levels=torch.full((n,), 3), terrain_types=torch.zeros(n, dtype=torch.long),
+        terrain_origins=torch.zeros(10, 1, 3))
+    pos = torch.zeros(n, 3)
+    pos[:, 0] = torch.tensor(walked_m)
+    scene = Scene(robot=SimpleNamespace(data=SimpleNamespace(root_link_pos_w=pos)))
+    scene.terrain, scene.env_origins = terrain, torch.zeros(n, 3)
+    env = SimpleNamespace(scene=scene, common_step_counter=step, num_envs=n, device="cpu", step_dt=0.02,
+                          termination_manager=SimpleNamespace(time_outs=torch.tensor(time_outs),
+                                                              terminated=torch.tensor(terminated)),
+                          command_manager=SimpleNamespace(get_command=lambda name: torch.tensor(
+                              [[0.3, 0.4, 0.0]] * n)))
+    env._commanded_path_m = torch.tensor(path_m)
+    return env, calls
+
+
+def test_commanded_path_curriculum_term():
+    env, calls = _path_env([2.0, 0.2, 2.0, 0.0], [True, True, False, True],
+                           [False, False, True, False], [3.0, 2.0, 3.0, 9.0])
+    out = T.terrain_levels_vel(env, torch.tensor([0, 1, 2]), "twist", promote_rule="commanded_path")
+    _, up, down = calls[-1]
+    assert up.tolist() == [True, False, False] and down.tolist() == [False, True, True]
+    assert env._commanded_path_m.tolist() == [0.0, 0.0, 0.0, 9.0]       # ended episodes restart
+    assert float(out["commanded_path_m"]) == pytest.approx(8.0 / 3)
+    T.accumulate_commanded_path(env, None)                              # |(0.3, 0.4)| * 0.02
+    torch.testing.assert_close(env._commanded_path_m, torch.tensor([0.01, 0.01, 0.01, 9.01]))
+
+    env, calls = _path_env([5.0], [True], [False], [5.0], step=0)        # first reset: frozen
+    T.terrain_levels_vel(env, torch.tensor([0]), "twist", promote_rule="commanded_path")
+    assert calls[-1][1].tolist() == [False] and calls[-1][2].tolist() == [False]
+    with pytest.raises(ValueError, match="promote_rule"):
+        T.terrain_levels_vel(env, torch.tensor([0]), "twist", promote_rule="nope")
+
+
+def test_builder_wires_the_commanded_path_rule():
+    from quadruped_rl.envs.builder import make_env_cfg
+
+    robot = load_robot("go1")
+    task = load_group("tasks", "rough_velocity")
+    cfg = make_env_cfg(robot, task, num_envs=2)
+    assert cfg.curriculum["terrain_levels"].params["promote_rule"] == "distance"
+    assert "commanded_path" not in cfg.events
+    task["curriculum"]["promote_rule"] = "commanded_path"
+    cfg = make_env_cfg(robot, task, num_envs=2)
+    assert cfg.curriculum["terrain_levels"].params["promote_rule"] == "commanded_path"
+    ev = cfg.events["commanded_path"]
+    assert ev.func is T.accumulate_commanded_path and ev.mode == "step"
+    assert "commanded_path" not in make_env_cfg(robot, task, num_envs=2, play=True).events
+    task["curriculum"]["promote_rule"] = "far"
+    with pytest.raises(ValueError, match="promote_rule"):
+        make_env_cfg(robot, task, num_envs=2)
+
+
+# ---- the preset ---------------------------------------------------------------------
+
+def test_astra_o_hw_preset():
+    from quadruped_rl.envs.builder import make_env_cfg, make_rewards
+    from quadruped_rl.envs.commands import RampedVelocityCommandCfg
+
+    preset = load_preset("astra_O_hw")
+    assert preset["robot"] == "astra_stance3" and preset["algo"] == "ppo"
+    assert preset["algo_set"]["max_iterations"] == 3000
+    task = o_hw_task()
+    c = task["commands"]
+    assert (c["lin_vel_x"], c["lin_vel_y"], c["ang_vel_z"]) == ([-0.2, 0.3], [-0.15, 0.15], [-0.5, 0.5])
+    assert (c["standing_fraction"], c["resample_interval_s"], c["heading_fraction"]) == (0.2, 5.0, 0.7)
+    assert (c["ramp_lin_acc"], c["ramp_ang_acc"]) == (0.4, 1.0)
+    rp = task["reward_params"]
+    assert rp["tracking_sigma"] == 0.05 and rp["min_command"] == 0.03
+    robot = load_robot("astra_stance3")
+    lo, hi = rp["base_height_band"]
+    assert lo == pytest.approx(robot.base_height_nominal - 0.02, abs=1e-4)
+    assert hi == pytest.approx(robot.base_height_nominal + 0.015, abs=1e-4)
+    assert task["curriculum"]["promote_rule"] == "commanded_path"
+    # interface unchanged (R10): the 45-term actor observation, absolute 0.25 rad actions
+    assert task["observations"]["actor"] == ["base_ang_vel", "projected_gravity", "velocity_command",
+                                             "joint_pos_rel", "joint_vel", "last_action"]
+    assert task["action"]["scale_mode"] == "absolute" and task["action"]["scale"] == 0.25
+    rewards = make_rewards(task, robot)
+    assert rewards["stand_feet_load"].weight == 0.5 and rewards["stand_still"].weight == -0.5
+    cfg = make_env_cfg(robot, task, num_envs=2)
+    assert isinstance(cfg.commands["twist"], RampedVelocityCommandCfg)
+    assert {"commanded_path", "foot_solref", "imu_attitude_bias", "reset_drop",
+            "joint_frictionloss"} <= set(cfg.events)
+
+
+# ---- sim2sim tour, CPU backend, calibration helpers --------------------------------
+
+def test_sim2sim_slow_tour():
+    sim2sim = _load_script("scripts/sim2sim.py")
+    assert sim2sim.TOURS["default"] is sim2sim.TOUR
+    slow = sim2sim.TOURS["slow"]
+    assert slow[0][1:4] == (0.0, 0.0, 0.0) and slow[-1][1:4] == (0.0, 0.0, 0.0)
+    assert [s[1] for s in slow if s[1] > 0] == [0.05, 0.15, 0.25]
+    assert {s[2] for s in slow} == {0.0, 0.1, -0.1} and {s[3] for s in slow} == {0.0, 0.3, -0.3}
+
+
+def test_cpu_backend_foot_timeconst():
+    from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend, _geom_name
+
+    robot, task = load_robot("astra_stance3"), load_group("tasks", "flat_velocity")
+    backend = MujocoCpuBackend(robot, task, foot_timeconst=0.05)
+    m = backend.model
+    assert len(backend.foot_geom_ids) == 4
+    assert all(float(m.geom_solref[g, 0]) == pytest.approx(0.05) for g in backend.foot_geom_ids)
+    trunk = m.geom(_geom_name(m, "trunk_collision")).id                       # not a foot: rigid
+    assert float(m.geom_solref[trunk, 0]) == pytest.approx(0.01)
+    assert backend.base_height() == pytest.approx(robot.base_height_nominal)
+    with pytest.raises(ValueError, match="foot_timeconst"):
+        MujocoCpuBackend(robot, task, model=m, foot_timeconst=0.0)
+
+
+def test_ground_softness_interpolation():
+    gs = _load_script("scripts/dev/ground_softness.py")
+    rows = [{"timeconst": t, "dampratio": 1.0, "pen_mm": [p] * 4}
+            for t, p in ((0.01, 0.1), (0.05, 5.0), (0.1, 20.0), (0.2, 80.0))]
+    rows.append({"timeconst": 0.3, "dampratio": 2.0, "pen_mm": [20.0] * 4})   # ignored
+    assert gs.timeconst_for(rows, 20.0) == pytest.approx(0.1)
+    t = gs.timeconst_for(rows, 10.0)
+    assert 0.05 < t < 0.1 and t == pytest.approx(math.exp(math.log(0.05) + (5 / 15) * math.log(2)))
+    assert gs.timeconst_for(rows, 100.0) is None
+
+
+# ---- in simulation ------------------------------------------------------------------
+
+@pytest.mark.sim
+def test_stance3_env_solref_reset_drop_imu_bias_and_ramp():
+    """One small CPU env of astra_stance3 with the O_hw commands: per-env foot solref (and its
+    effect on how far the feet sink), the set-down reset, the actor's IMU bias wiring and the
+    command ramp."""
+    from quadruped_rl.envs.builder import make_env
+
+    robot = load_robot("astra_stance3")
+    task = load_group("tasks", "flat_velocity")
+    task["commands"].update(o_hw_task()["commands"], heading_fraction=0.0, standing_fraction=0.0)
+    n = 8
+    env = make_env(robot, task, num_envs=n, device="cpu", seed=0, play=True)   # play: no obs noise
+    try:
+        ent = env.scene["robot"]
+        local, _ = ent.find_geoms([re.escape(g) for g in robot.foot_geoms], preserve_order=True)
+        feet = ent.indexing.geom_ids[local].to(env.device).long()
+        radius = torch.as_tensor(env.sim.mj_model.geom_size[feet.cpu().numpy(), 0], device=env.device)
+
+        # C: per-world foot solref, one draw per env for all four feet, within the ranges
+        assert "geom_solref" in env.sim.expanded_fields
+        sol = env.sim.model.geom_solref[:, feet].cpu()                    # [n, 4, 2]
+        tc_lo, tc_hi = robot.domain_randomization["foot_solref_timeconst"]
+        assert sol.shape == (n, 4, 2)
+        assert torch.all(sol[:, :, 0] >= tc_lo - 1e-7) and torch.all(sol[:, :, 0] <= tc_hi + 1e-7)
+        assert torch.all(sol[:, :, 1] >= 0.8 - 1e-6) and torch.all(sol[:, :, 1] <= 2.0 + 1e-6)
+        assert torch.all(sol == sol[:, :1])                               # feet share the draw
+        assert sol[:, 0, 0].max() - sol[:, 0, 0].min() > 1e-3             # envs differ
+
+        # D: after a reset the lowest foot is 2-5 cm above the ground, feet uneven
+        env.reset()
+        z = env.sim.data.geom_xpos[:, feet, 2] - radius
+        low = z.min(dim=1).values
+        assert torch.all(low >= 0.02 - 1e-4) and torch.all(low <= 0.05 + 1e-4), low
+        assert torch.all(z.max(dim=1).values - low > 1e-3)
+
+        # B: the actor's projected gravity is the critic's tilted by the env's IMU bias
+        bias = env.imu_attitude_bias
+        assert bias.shape == (n, 2) and bias.abs().max() <= math.radians(2.0) + 1e-7
+        obs = env.observation_manager.compute()
+        g_actor, g_critic = obs["actor"][:, 3:6], obs["critic"][:, 6:9]
+        torch.testing.assert_close(g_actor, O.tilt_gravity(g_critic, bias[:, 0], bias[:, 1]),
+                                   atol=1e-5, rtol=0)
+
+        # E: the observed command starts at zero and moves at most 0.4 m/s^2, 1 rad/s^2
+        term = env.command_manager.get_term("twist")
+        assert torch.all(term.command == 0.0)
+        dt = env.step_dt
+        zeros = torch.zeros(n, env.action_manager.total_action_dim)
+        prev = term.command.clone()
+        for _ in range(10):
+            env.step(zeros)
+            cmd = term.command
+            assert torch.all(torch.norm(cmd[:, :2] - prev[:, :2], dim=1) <= 0.4 * dt + 1e-6)
+            assert torch.all((cmd[:, 2] - prev[:, 2]).abs() <= 1.0 * dt + 1e-6)
+            prev = cmd.clone()
+        assert torch.norm(prev[:, :2], dim=1).max() > 0.0
+
+        # C, physically: rigid vs soft ground in two worlds changes how far the feet sink
+        env.sim.model.geom_solref[0, feet] = torch.tensor([0.01, 1.0], device=env.device)
+        env.sim.model.geom_solref[1, feet] = torch.tensor([tc_hi, 1.0], device=env.device)
+        env.reset()
+        term.vel_command_b[:] = 0.0
+        term.is_standing_env[:] = True
+        for _ in range(100):                                              # 2 s standing
+            env.step(zeros)
+        z = env.sim.data.geom_xpos[:, feet, 2] - radius
+        sink = (-z.min(dim=1).values).cpu()
+        assert sink[1] > sink[0] + 0.002, sink
+        assert torch.isfinite(env.sim.data.qpos).all()
+    finally:
+        env.close()

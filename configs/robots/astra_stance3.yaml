@@ -1,0 +1,127 @@
+# astra_stance3: HAND-MADE on 12-06 from astra_stance2 for the team's hardware feedback
+# (assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md; R1..R11 = its "Requests for
+# the retrain"). stance2's feet are 277 mm apart laterally and cannot be reached from the
+# robot's own standing pose (452 mm): the team hands over to the policy from that pose.
+# Same model and actuator (incl. the 12-04 power cap and C1-C7) as astra_stance2. Changes:
+#   - default_joint_pos: the team's standing pose, hip 0, thigh 0.7679 (44 deg), calf
+#     -1.2566 (-72 deg) on all legs (R1): feet 452 mm apart laterally, ~56 mm behind the hips
+#   - base_height_nominal 0.4357 for that pose (R1)
+#   - actuator.frictionloss [0.5, 0.2, 2.0]: hip nominal from the measured 0.2-1.1 N m (R5)
+#   - domain_randomization.frictionloss_range (absolute N m) replaces frictionloss_scale:
+#     hip and thigh 0-1, knee 1.5-3.5 (R5)
+#   - domain_randomization.imu_attitude_bias_deg 2.0 (R7)
+#   - domain_randomization.reset_drop_height [0.02, 0.05]: episodes start with a set-down
+#     from 2-5 cm, the joint offsets (reset_joint_pos 0.3) giving uneven feet and load (R4)
+#   - domain_randomization.foot_solref_timeconst / foot_solref_dampratio: ground from rigid to
+#     ~20 mm of sinking per foot (R2; the user's foam-mat fall)
+# Unchanged on purpose: friction [0.3, 1.0] (contains the team's 0.6-1.0 and fitted 0.63,
+# R2), torque limit 30 (R6), pushes (R7), joint ranges (R8), action delay 0-1 steps (R9).
+# No SuperMimic files are synced for this robot.
+name: astra_stance3
+model_path: assets/robots/astra/mjcf/astra.xml
+
+base_body: trunk
+foot_geoms: [FR_foot_collision, FL_foot_collision, RR_foot_collision, RL_foot_collision]
+foot_sites: [FR, FL, RR, RL]
+collision_geoms: '.*_collision\d*'
+base_contact_geoms: [trunk_collision, trunk_collision2, trunk_collision3, trunk_collision4, trunk_collision5]       # ground contact ends the episode
+undesired_contact_geoms: ['.*_thigh_collision\d*', '.*_calf_collision\d*']  # penalized
+
+# Policy action / observation order. Must match the model's joint order; never reorder
+# after training.
+joint_names:
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+
+# Standing pose, rad, in this project's convention (hip 0 = leg vertical, thigh 0 = straight
+# down, calf 0 = in line with the thigh). hardware: below maps it to the URDF's angles.
+default_joint_pos: [0.0, 0.7679, -1.2566, 0.0, 0.7679, -1.2566, 0.0, 0.7679, -1.2566, 0.0, 0.7679, -1.2566]  # [R1] team's standing pose
+# m, trunk height in that pose, feet 0.1 mm above the floor (also the spawn height without
+# reset_drop_height). ANALYTIC from the MJCF leg geometry (hip and thigh axes at trunk z = 0,
+# thigh 0.25, calf 0.25, foot sphere r 0.035): 0.25 cos(0.7679) + 0.25 cos(-0.4887) + 0.035
+# + 0.0001 = 0.4357 (the same formula gives stance2's 0.4808); verify with
+# scripts/dev/stance_sweep.py (Sweep.standing_height + 0.0001).
+base_height_nominal: 0.4357
+mass_nominal: 17.0000                   # kg, the model's total mass (R11: the team will weigh it)
+
+actuator:
+  model: dc_motor        # PD clipped to a torque-speed line; see params
+  kp: [50, 50, 80]        # N*m/rad   [hip, thigh, calf] or 12 values
+  kd: [2, 2, 3.2]        # N*m*s/rad
+  torque_limit: [30, 30, 30]   # N*m
+  velocity_limit: [20, 20, 20] # rad/s
+  armature: [0.015, 0.015, 0.015]  # kg*m^2, reflected rotor inertia N^2 * I_rotor
+  frictionloss: [0.5, 0.2, 2.0]                # [R5] N*m per joint, nominal (hip: measured 0.2-1.1; knee 2.0-3.0)
+  viscous_damping: null               # N*m*s/rad per joint
+  continuous_torque: [5, 5, 13]            # [C4] N*m per joint held continuously (thermal); knee with fans (estimate); null: unknown
+  # [C2] motoring power cap (moteus servo.max_power_W), W [hip, thigh, calf]: while torque and
+  # joint velocity have the same sign, |tau| <= efficiency * power_limit_w / |w|. null: no cap.
+  power_limit_w: [500, 500, 900]
+  efficiency: 0.85                    # [C3] electrical -> mechanical, for the power cap (estimate)
+  # dc_motor torque-speed line, at the joint: available torque saturation_effort * (1 - w /
+  # no_load_speed), capped at torque_limit (then the power cap above). EaglePower 8308
+  # 90 KV, 10:1 reducer, moteus r4.11. [C1] 8S battery, 30-32.6 V at rest, 28.4 V lowest
+  # logged (team, 12-04); 28 V x 90 KV / 10 = 26.4 rad/s at the joint. saturation_effort 250
+  # kept (winding resistance still unmeasured; it only moves the corner where 30 N m stops
+  # being available).
+  params:
+    saturation_effort: 250    # N*m, stall torque at the joint from the voltage limit
+    no_load_speed: 26.4       # [C1] rad/s at the joint (was 22.6, from an assumed 24 V)
+
+# Ranges for per-environment randomization: what the measurements leave uncertain.
+domain_randomization:
+  friction: [0.3, 1.0]                # [C7] foot sliding friction: TPU feet indoors, fitted mean 0.63
+                                      # (contains the team's 0.6-1.0, R2)
+  added_base_mass: [-1.36, 2.72]        # kg, point mass added at the trunk COM
+  base_com_offset: [-0.035, 0.035]    # m, each axis
+  kp_scale: [0.75, 1.1]               # [C5] stands in for the measured joint compliance: knees deflect
+                                      # ~25% more than ideal PD; revert to [0.9, 1.1] if a
+                                      # series-elastic actuator is added
+  kd_scale: [0.9, 1.1]
+  motor_strength: [0.9, 1.0]          # torque-limit scale; <= 1: the robot sends maximum_torque 30
+                                      # with every command, and with dc_motor the MuJoCo motor
+                                      # forcerange is +-torque_limit anyway, so > 1 never took effect
+  # [R5] absolute joint dry friction, N m, uniform per env and joint: [hip], [thigh], [calf]
+  # (team 12-06: knee 2.0 nominal, randomize 1.5-3.5; hip and thigh 0-1). Replaces
+  # frictionloss_scale (the two are mutually exclusive).
+  frictionloss_range: [[0.0, 1.0], [0.0, 1.0], [1.5, 3.5]]
+  armature_scale: [0.5, 1.5]          # x actuator.armature per joint; wide, armature is unmeasured
+  encoder_bias: 0.02                  # [C6] rad, constant offset per joint (half-width)
+  imu_attitude_bias_deg: 2.0          # [R7] deg, constant IMU roll and pitch offset per env (half-width)
+  action_delay_steps: [0, 1]          # control steps of command latency
+  push_interval_s: [5.0, 10.0]
+  push_velocity: 0.59                  # m/s, planar velocity kick
+  reset_joint_pos: 0.3                # rad, half-width of the joint offsets at each reset (team M2:
+                                      # hand-over from the robot's own stand-up); clamped to 90% of the range
+  reset_drop_height: [0.02, 0.05]     # [R4] m, lowest foot above the ground at each reset (set-down)
+  # [R2] ground softness: foot contact solref per env, all four feet one draw (uniform
+  # ground). timeconst s, log-uniform: 0.01 is rigid (MuJoCo's floor at 2 physics steps);
+  # the top is the ground that sinks ~20 mm per foot standing (the team's model test used up
+  # to 17 mm). dampratio uniform.
+  foot_solref_timeconst: [0.01, 0.08] # top: ~20 mm mean sinking per foot (front 21, rear 13 at 0.075); outputs/debug/astra/ground_softness.md, 12-06
+  foot_solref_dampratio: [0.8, 2.0]
+
+# How this model's joint angles relate to the URDF's (and so to the motors, if the firmware
+# uses the URDF's zero and direction):   q_urdf = offset + sign * q_sim   per joint, in
+# joint_names order. The deployment code converts with this; verify it on the robot.
+hardware:
+  urdf_joint_names: [FR_j1, FR_j2, FR_j3, FL_j1, FL_j2, FL_j3, RR_j1, RR_j2, RR_j3, RL_j1, RL_j2, RL_j3]
+  sign: [1, -1, 1, -1, -1, 1, 1, -1, 1, -1, -1, 1]
+  offset: [0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927]
+
+# SuperMimic world-model scales, once measured (third_party/supermimic scripts/calibrate_scales.py
+# --robot astra); until then they are scaled from the Go1 by standing height.
+# supermimic:
+#   err_scale: [...]
+#   out_scale: [...]
+#   in_scale: [...]

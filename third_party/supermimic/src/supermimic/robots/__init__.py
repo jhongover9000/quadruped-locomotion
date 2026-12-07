@@ -17,6 +17,7 @@ ROBOTS: dict[str, str] = {
     "go1": "supermimic.robots.go1:go1_spec",
     "testdog": "supermimic.robots.testdog:testdog_spec",
     "astra_stance2": "supermimic.robots.astra_stance2:astra_stance2_spec",
+    "astra": "supermimic.robots.astra:astra_spec",
 }
 ROBOT_NAMES = tuple(ROBOTS)
 _CACHE: dict[str, RobotSpec] = {}

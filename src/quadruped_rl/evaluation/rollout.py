@@ -72,17 +72,30 @@ def fixed_command_task(task: dict, command: list[float]) -> dict:
     return task
 
 
+RAMP_KEYS = ("ramp_lin_acc", "ramp_ang_acc")   # envs/commands.py RAMP_KEYS (no mjlab import here)
+
+
 def eval_task(task: dict) -> dict:
-    """The task config as every evaluation builds it: heading commands off.
+    """The task config as every evaluation builds it: heading commands and the command
+    ramp off.
 
     mjlab rewrites wz every step for heading envs (``_update_command``), which would fight
-    the scripted schedules and the course controllers; standing and resampling are switched
-    off per step in ``record_rollout`` instead. Tracking tasks (no commands) pass through.
+    the scripted schedules and the course controllers; the ramp (envs/commands.py) would
+    delay the commands they write into ``vel_command_b``. Standing and resampling are
+    switched off per step in ``record_rollout`` instead. Tracking tasks (no commands) pass
+    through.
     """
-    if float((task.get("commands") or {}).get("heading_fraction", 0.0)) == 0.0:
+    cmds = task.get("commands") or {}
+    heading = float(cmds.get("heading_fraction", 0.0)) != 0.0
+    ramp = any(cmds.get(k) is not None for k in RAMP_KEYS)
+    if not heading and not ramp:
         return task
     task = copy.deepcopy(task)
-    task["commands"]["heading_fraction"] = 0.0
+    if heading:
+        task["commands"]["heading_fraction"] = 0.0
+    for key in RAMP_KEYS:
+        if key in task["commands"]:
+            task["commands"][key] = None
     return task
 
 

@@ -26,6 +26,10 @@ curriculum:
   # false: promote on distance alone (mjlab), so a robot that slides more than half a tile
   # and then falls still moves up. true: it must also reach the time-out without a fall.
   promote_requires_timeout: false
+  # distance: the rules above (move up past half a tile). commanded_path: for slow commands,
+  # move up on a time-out with >= 1 m commanded and >= half of it covered; down on a fall or
+  # with less than a quarter of it covered (envs/terrain.py).
+  promote_rule: distance
 
 observations:
   critic: [base_lin_vel, base_ang_vel, projected_gravity, velocity_command, joint_pos_rel,

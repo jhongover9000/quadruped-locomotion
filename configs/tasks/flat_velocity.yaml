@@ -21,6 +21,10 @@ commands:
   # robot turns, then walks straight. 0: wz is sampled for every env. Evaluation sets it to 0.
   heading_fraction: 0.0
   heading_stiffness: 1.0      # rad/s per rad of heading error
+  # Command ramp: the command the policy sees (and the rewards use) moves towards the sampled
+  # one at most this fast, from zero at each episode start; null: steps. Evaluation turns it off.
+  ramp_lin_acc: null          # m/s^2, on the planar (vx, vy) vector
+  ramp_ang_acc: null          # rad/s^2, on wz (heading-derived wz too)
 
 observations:
   # Actor: only what the real robot can measure. Terms live in envs/observations.py.
@@ -62,6 +66,7 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
   torque_rate: 0.0            # - : sum of ((tau_t - tau_t-1) / continuous_torque)^2 (as torques_rated)
   feet_impact: 0.0            # - : sum of (max(0, |F_z| - impact_force_k * m g / 4) / (m g))^2
   stand_still: 0.0            # - : sum of |q - q_default| (rad) while the command is ~zero
+  stand_feet_load: 0.0        # + : mean over feet of min(1, |F_z| / (half of m g / 4)) while the command is ~zero
 
 # Linear weight ramps, in env steps (env.common_step_counter). One PPO iteration is
 # steps_per_env env steps (24 in algorithms/ppo.yaml), so iteration i = 24 * i steps.
@@ -79,6 +84,8 @@ reward_params:
   base_height_band: null      # [low, high] m, trunk height above the feet in contact
   knee_min_bend: 0.9          # rad, |q_calf| below this is penalized (Astra)
   impact_force_k: 1.5         # feet_impact: vertical foot force above k x a quarter of the weight
+  min_command: 0.1            # m/s, rad/s: below this the command means "stand" (stand_still,
+                              # stand_feet_load) and "not moving" (feet_air_time, foot_clearance)
 
 # Clip each step's total reward at 0. Without it, early policies whose penalties
 # outweigh tracking reward learn to fall over to end the episode.

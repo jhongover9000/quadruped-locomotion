@@ -21,6 +21,7 @@ backend:
     go1: go1
     testdog: testdog
     astra_stance2: astra_stance2
+    astra: astra
 
 env:
   action_noise_std: 0.0       # PPO explores through its Gaussian policy, not the environment

@@ -29,6 +29,11 @@ class ActuatorSpec:
     # Torque each joint can hold continuously (thermal rating), per joint, N*m. Only
     # reported against (scripts/record.py); None: unknown.
     continuous_torque: list[float] | None = None
+    # dc_motor only: electrical power limit per joint, W (moteus servo.max_power_W), and the
+    # electrical -> mechanical efficiency. While motoring (torque and joint velocity of the
+    # same sign) |tau| <= efficiency * power_limit_w / |w|. None: no power cap.
+    power_limit_w: list[float] | None = None
+    efficiency: float = 1.0
     # Model-specific: delay, friction, net path. dc_motor: saturation_effort (N*m, stall
     # torque at the joint) and no_load_speed (rad/s at the joint), each expanded per joint.
     params: dict = field(default_factory=dict)
@@ -85,6 +90,10 @@ class RobotConfig:
             per_joint["actuator.viscous_damping"] = self.actuator.viscous_damping
         if self.actuator.continuous_torque is not None:
             per_joint["actuator.continuous_torque"] = self.actuator.continuous_torque
+        if self.actuator.power_limit_w is not None:
+            if self.actuator.model != "dc_motor":
+                raise ValueError(f"{self.name}: actuator.power_limit_w needs actuator model dc_motor")
+            per_joint["actuator.power_limit_w"] = self.actuator.power_limit_w
         if self.actuator.model == "dc_motor":
             for key in DC_MOTOR_PARAMS:
                 if key not in self.actuator.params:
@@ -105,11 +114,44 @@ class RobotConfig:
             for key in DC_MOTOR_PARAMS:
                 if min(self.actuator.params[key]) <= 0:
                     raise ValueError(f"{self.name}: every actuator.params.{key} must be positive")
-        for key in ("frictionloss_scale", "armature_scale"):
-            if key in self.domain_randomization:
-                lo, hi = self.domain_randomization[key]
+        if self.actuator.power_limit_w is not None and min(self.actuator.power_limit_w) <= 0:
+            raise ValueError(f"{self.name}: every actuator.power_limit_w must be positive")
+        if not 0 < self.actuator.efficiency <= 1:
+            raise ValueError(f"{self.name}: actuator.efficiency must be in (0, 1]")
+        rand = self.domain_randomization
+        for key in ("frictionloss_scale", "armature_scale", "reset_drop_height"):
+            if key in rand:
+                lo, hi = rand[key]
                 if not 0 <= lo <= hi:
                     raise ValueError(f"{self.name}: domain_randomization.{key} needs 0 <= lo <= hi")
+        for key in ("foot_solref_timeconst", "foot_solref_dampratio"):
+            if key in rand:
+                lo, hi = rand[key]
+                if not 0 < lo <= hi:
+                    raise ValueError(f"{self.name}: domain_randomization.{key} needs 0 < lo <= hi")
+        if "frictionloss_range" in rand:
+            if "frictionloss_scale" in rand:
+                raise ValueError(f"{self.name}: domain_randomization.frictionloss_range (absolute) and "
+                                 "frictionloss_scale (relative) are mutually exclusive; keep one")
+            frictionloss_ranges(rand["frictionloss_range"], n, self.name)   # checks the shape
+        if float(rand.get("imu_attitude_bias_deg", 0.0)) < 0:
+            raise ValueError(f"{self.name}: domain_randomization.imu_attitude_bias_deg must be >= 0")
+
+
+def frictionloss_ranges(value, n: int, name: str = "robot") -> list[tuple[float, float]]:
+    """domain_randomization.frictionloss_range, one [lo, hi] (N m) per joint: given per leg
+    as [[hip], [thigh], [calf]] (3 pairs, n = 12) or one pair per joint. 0 <= lo <= hi."""
+    pairs = [tuple(float(v) for v in pair) for pair in value]
+    if len(pairs) == 3 and n == 12:
+        pairs = pairs * 4
+    if len(pairs) != n or any(len(p) != 2 for p in pairs):
+        raise ValueError(f"{name}: domain_randomization.frictionloss_range needs 3 [lo, hi] pairs "
+                         f"(hip, thigh, calf) or {n}, got {value}")
+    for lo, hi in pairs:
+        if not 0 <= lo <= hi:
+            raise ValueError(f"{name}: domain_randomization.frictionloss_range needs 0 <= lo <= hi, "
+                             f"got [{lo}, {hi}]")
+    return pairs
 
 
 def _per_joint(value, n: int) -> list[float]:
@@ -162,6 +204,8 @@ def robot_from_dict(raw: dict) -> RobotConfig:
             frictionloss=optional("frictionloss"),
             viscous_damping=optional("viscous_damping"),
             continuous_torque=optional("continuous_torque"),
+            power_limit_w=optional("power_limit_w"),
+            efficiency=1.0 if act.get("efficiency") is None else float(act["efficiency"]),
             params=params,
         ),
         domain_randomization=raw.get("domain_randomization") or {},

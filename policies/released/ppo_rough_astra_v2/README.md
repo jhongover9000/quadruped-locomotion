@@ -208,6 +208,7 @@ backward             backward       16    16   100%       9.9   0.40     22.9   
 
 - The joint armature (0.015 kg m^2) is an estimate, not a measurement; training randomized it (see `robot.yaml`, `domain_randomization`).
 - The knee (calf) RMS torque is above the 5 N m continuous rating in walking. In plain MuJoCo (eval/sim2sim) the knee RMS torque is 6.2 to 9.3 N m per tour segment. Watch motor temperatures; keep runs short.
+- Slow forward commands are undershot in plain MuJoCo: 0.5 m/s gives 0.34 m/s and 1.0 m/s gives 0.92 m/s (v1: 0.49 and 1.01). Other commands track like v1. v2 is the better terrain policy (ladders, fewer base contacts); for first flat-ground hardware tests at low speed, v1 tracks better.
 - Heading commands were a training-only aid (70% of training environments turned to a sampled heading). On the robot, command wz directly.
 - Hardware test outcome: **TODO** (hanging, standing, gantry, free walking; see docs/deployment_checklist.md).
 

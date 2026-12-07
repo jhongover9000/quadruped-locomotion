@@ -1,0 +1,103 @@
+{
+ "date": "2026-11-27 (zeros); 2026-11-12 (directions)",
+ "formula": "q_urdf_rad = sign * (2*pi*moteus_position_rev) + offset_rad",
+ "zero_definition": "j1 and j3 at mechanical zero in the power-on rest pose; j2 with the thigh horizontal",
+ "joints": [
+  {
+   "urdf_joint": "FR_j1",
+   "moteus_id": 11,
+   "can_bus": 1,
+   "zero_reading_deg": 8.13,
+   "sign": 1,
+   "offset_rad": -0.1419
+  },
+  {
+   "urdf_joint": "FR_j2",
+   "moteus_id": 12,
+   "can_bus": 1,
+   "zero_reading_deg": -13.31,
+   "sign": 1,
+   "offset_rad": 0.2323
+  },
+  {
+   "urdf_joint": "FR_j3",
+   "moteus_id": 13,
+   "can_bus": 1,
+   "zero_reading_deg": 7.377,
+   "sign": -1,
+   "offset_rad": 0.12875
+  },
+  {
+   "urdf_joint": "FL_j1",
+   "moteus_id": 21,
+   "can_bus": 2,
+   "zero_reading_deg": 7.064,
+   "sign": -1,
+   "offset_rad": 0.12329
+  },
+  {
+   "urdf_joint": "FL_j2",
+   "moteus_id": 22,
+   "can_bus": 2,
+   "zero_reading_deg": -6.784,
+   "sign": -1,
+   "offset_rad": -0.1184
+  },
+  {
+   "urdf_joint": "FL_j3",
+   "moteus_id": 23,
+   "can_bus": 2,
+   "zero_reading_deg": 15.798,
+   "sign": 1,
+   "offset_rad": -0.27573
+  },
+  {
+   "urdf_joint": "RL_j1",
+   "moteus_id": 31,
+   "can_bus": 3,
+   "zero_reading_deg": -5.361,
+   "sign": 1,
+   "offset_rad": 0.09357
+  },
+  {
+   "urdf_joint": "RL_j2",
+   "moteus_id": 32,
+   "can_bus": 3,
+   "zero_reading_deg": 17.567,
+   "sign": -1,
+   "offset_rad": 0.3066
+  },
+  {
+   "urdf_joint": "RL_j3",
+   "moteus_id": 33,
+   "can_bus": 3,
+   "zero_reading_deg": 11.453,
+   "sign": 1,
+   "offset_rad": -0.19989
+  },
+  {
+   "urdf_joint": "RR_j1",
+   "moteus_id": 41,
+   "can_bus": 4,
+   "zero_reading_deg": 5.317,
+   "sign": -1,
+   "offset_rad": 0.0928
+  },
+  {
+   "urdf_joint": "RR_j2",
+   "moteus_id": 42,
+   "can_bus": 4,
+   "zero_reading_deg": -14.771,
+   "sign": 1,
+   "offset_rad": 0.2578
+  },
+  {
+   "urdf_joint": "RR_j3",
+   "moteus_id": 43,
+   "can_bus": 4,
+   "zero_reading_deg": 3.494,
+   "sign": -1,
+   "offset_rad": 0.06098
+  }
+ ]
+}

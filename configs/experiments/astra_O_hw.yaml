@@ -1,0 +1,44 @@
+# astra_O_hw: K_heading retrained for the team's hardware feedback of 12-06
+# (assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md; R# = its "Requests for the
+# retrain"). v1 stood on a hard floor but fell on a foam mat, starts from a stance the robot
+# cannot reach from standing, and only walks from ~0.4 m/s commanded.
+#   - robot astra_stance3 (R1 wide stance hip 0 / thigh 44 deg / knee -72 deg; R2 ground from
+#     rigid to ~20 mm sinking; R4 set-down from 2-5 cm with uneven feet; R5 absolute joint
+#     friction, knee 1.5-3.5 N m; R7 IMU attitude bias +-2 deg). See its header.
+#   - commands: slow first (R3): vx -0.2..0.3, vy +-0.15, wz +-0.5 rad/s (team: good tracking
+#     at 0.05-0.25 m/s forward, small lateral, 0.1-0.5 rad/s turning; a 0.3 m/s cap is fine);
+#     20% standing envs for a clean stop; new targets every 5 s; ramped at 0.4 m/s^2 like the
+#     team's server (R3) and 1.0 rad/s^2 on wz. heading_fraction stays 0.7 (from K).
+#   - tracking_sigma 0.05 (was 0.25): at <= 0.3 m/s an error of 0.1 m/s still earned 96% of
+#     the tracking reward with 0.25; now 82%.
+#   - min_command 0.03 (was 0.1): with a 0.3 m/s cap, 0.1 m/s would count a third of the
+#     range as "stand" for stand_still / stand_feet_load / feet_air_time.
+#   - stand_still -0.5 (as astra_N_stand) and stand_feet_load 0.5 (user: the robot sometimes
+#     lifts a leg when standing; team finding 4 and R4: it stands on a diagonal and never
+#     re-centres its feet with zero command).
+#   - base_height_band around the new stance: nominal 0.4357 (height above the feet; analytic,
+#     see astra_stance3) - 0.02 .. + 0.015.
+#   - curriculum.promote_rule commanded_path: at <= 0.3 m/s a robot rarely covers the half
+#     tile (4 m) the distance rule needs, so promotion follows the commanded path instead.
+#   - 3000 iterations.
+# Interface unchanged (R10): the 45-term actor observation and the absolute 0.25 rad action
+# scale come from the K lineage as they are.
+#   python scripts/train.py --algo ppo --preset astra_O_hw
+inherit: experiments/astra_K_heading.yaml
+robot: astra_stance3
+algo_set:
+  max_iterations: 3000
+task:
+  commands.lin_vel_x: [-0.2, 0.3]         # m/s (R3)
+  commands.lin_vel_y: [-0.15, 0.15]       # m/s (R3)
+  commands.ang_vel_z: [-0.5, 0.5]         # rad/s (R3)
+  commands.standing_fraction: 0.2
+  commands.resample_interval_s: 5.0
+  commands.ramp_lin_acc: 0.4              # m/s^2, the team's server ramp (R3)
+  commands.ramp_ang_acc: 1.0              # rad/s^2
+  reward_params.tracking_sigma: 0.05
+  reward_params.min_command: 0.03         # m/s, rad/s
+  rewards.stand_still: -0.5               # sum |q - q_default| (rad) while the command is ~zero
+  rewards.stand_feet_load: 0.5            # mean per-foot load credit while the command is ~zero
+  reward_params.base_height_band: [0.4157, 0.4507]   # m, trunk above the feet in contact
+  curriculum.promote_rule: commanded_path

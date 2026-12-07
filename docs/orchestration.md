@@ -68,6 +68,117 @@ State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The 
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
 
+### Hardware feedback retrain (astra_O_hw), from 2026-12-06: checked; user training
+
+Check results (the user ran them; logs in `outputs/debug/checks_1206/`):
+- New tests 54/54 passed. The full suite never completed: 174 passed up to
+  test_gait_rewards (1 stale test fixed: knee rating 13); later files (test_terrain,
+  test_recording, test_ppo...) are unverified.
+- Calibration (`outputs/debug/astra/ground_softness.md`): mean sinking 0.5 / 7.5 / 17 /
+  30 mm at timeconst 0.01 / 0.05 / 0.075 / 0.1. The front feet sink about 1.6x the rear.
+  Lateral creep stays a few mm. Top set to 0.08. FK confirms nominal 0.4357, feet 452 mm
+  apart and 56 mm behind the hips; holding torque calf 5.9, thigh 2.5, hip 0.3 N m.
+- sim2sim v1 (stance2), slow tour: no falls on rigid or soft (tc 0.1) ground, but zero
+  forward motion at 0.05-0.25 m/s, and turns of 0.3 rad/s reach only 0.17-0.22 (rigid)
+  or about 0.02 (soft). This matches the team; a uniformly soft floor alone doesn't fell
+  v1, as the team also found.
+- Smoke train (64 envs, 5 iterations): every new term is active, no NaN, about 3000
+  steps/s. The run directory was deleted.
+
+The original check list follows, for reference:
+
+All code below is on disk (uncommitted) and was reviewed by reading the diff. No python
+has run it (the WSL wedge). After a fresh WSL restart, run these ONE at a time, from the
+repo root, in the mujoco env, each output to a log:
+1. `timeout 1800 pytest -v -m "sim or not sim" tests/` (covers the 12-04 power cap too)
+2. `timeout 900 python scripts/dev/ground_softness.py`: set the top of
+   foot_solref_timeconst (now a provisional 0.1) for about 20 mm of sinking. Check the FK
+   stance height against the analytic 0.4357; if it differs, fix astra_stance3 and the
+   astra_O_hw band [0.4157, 0.4507].
+3. `timeout 900 python scripts/sim2sim.py --release policies/released/ppo_rough_astra_v1
+   --robot-config configs/robots/astra_stance2.yaml --tour slow --no-check-obs --out
+   outputs/debug/astra/sim2sim_v1_slow_rigid`, then the same with `--foot-timeconst <tc_max>`
+   and `--out .../sim2sim_v1_slow_soft`. Always pass `--out`.
+4. `timeout 1200 python scripts/train.py --preset astra_O_hw --num-envs 64 --max-iterations 5
+   --run-dir outputs/ppo/rough_velocity/smoke_1206_astra_O_hw`: check stand_feet_load is
+   logged and there are no NaNs, then delete only that directory.
+Risks to watch: geom_solref randomization via _randomize_model_field; mjwarp.kinematics
+inside the reset event (CUDA graph capture?); the ramp subclass in the viewer or joystick.
+The design notes follow.
+
+The team ran v1 on the robot (`assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md`).
+It stands on a hard floor. On foam it falls left within 2 s. It stands on a diagonal after
+a hand set-down. The stance2 feet are 277 mm apart and can't be reached from the team's
+standing pose (452 mm).
+
+Plan, approved by the user on 12-06 ("make the needed changes"; this overrides the 12-04
+"keep astra_stance2" decision):
+- New `configs/robots/astra_stance3.yaml`, from stance2. Team pose hip 0, thigh 0.7679,
+  calf -1.2566 (R1). Nominal height from `stance_sweep.Sweep.standing_height` plus 0.1 mm
+  (expect about 0.436). frictionloss [0.5, 0.2, 2.0]. DR `frictionloss_range`
+  [[0,1],[0,1],[1.5,3.5]] (R5, absolute, replaces frictionloss_scale);
+  `imu_attitude_bias_deg` 2 (R7); `reset_drop_height` [0.02, 0.05] (R4); reset_joint_pos
+  0.3; friction [0.3, 1.0] kept; `foot_solref_timeconst` [0.01, tc_max] (log-uniform) and
+  `foot_solref_dampratio` [0.8, 2.0].
+- Ground softness (user request): per-env foot geom solref. mujoco_warp 1.6 supports it
+  per world: `Model.geom_solref` is `array("*", "ngeom", vec2)`, and contact_material_params
+  indexes `worldid % shape[0]`. The feet have priority 1, so foot solref governs. Use a
+  `@requires_model_fields("geom_solref")` event on `dr._core._randomize_model_field`, shared
+  across the feet. Calibrate tc_max for about 20 mm sinking per foot with
+  `scripts/dev/ground_softness.py`, output to `outputs/debug/astra/ground_softness.md`.
+  solreffriction is 0, so soft ground may let the feet creep sideways: check it.
+- Reset drop: a reset event after reset_joints runs `mjwarp.kinematics` (in
+  `wp.ScopedDevice`). It reads the foot geom_xpos z minus 0.035 and shifts root z so the
+  lowest foot is lo..hi above env_origins z.
+- Commands (R3): a UniformVelocityCommand subclass with `ramp_lin_acc` 0.4 and
+  `ramp_ang_acc` 1.0, ramped command zero at reset. eval_task and mujoco_cpu.flat_task turn
+  the ramp off (they write vel_command_b directly).
+- `reward_params.min_command` (was hard-coded 0.1) for stand_still, feet_air_time and
+  foot_clearance. New reward `stand_feet_load` (user request): while standing, mean over
+  the feet of clamp(Fz / (0.5 W / 4), 0, 1).
+- `curriculum.promote_rule: commanded_path`: a step event accumulates L = sum |cmd_xy| dt.
+  Promote if timed out, L >= 1 m and distance >= 0.5 L. Demote if fell, or L >= 1 m and
+  distance < 0.25 L.
+- Export writes `test_vectors.json` (64 obs and outputs, R10). sim2sim gets
+  `--robot-config`, `--tour slow` and `--foot-timeconst`. The v1 release needs `--release`,
+  and `--out` must point under outputs/debug.
+- Preset `configs/experiments/astra_O_hw.yaml`: inherits K_heading, top-level
+  `robot: astra_stance3`, 3000 iterations. vx [-0.2, 0.3], vy ±0.15, wz ±0.5, standing 0.2,
+  resample 5 s, ramps 0.4 / 1.0. tracking_sigma 0.05, min_command 0.03. stand_still -0.5,
+  stand_feet_load 0.5. base_height_band [nominal - 0.02, nominal + 0.015].
+  commanded_path curriculum.
+- Not done: SEA (after the retrain), disc foot, mass (team to weigh).
+
+Machine: pytest collection imports warp and mujoco_warp, which is the known hang trigger.
+It wedged the box on 12-04 and twice on 12-06. Write ALL the code first (no python), then
+run the checks in as few python processes as possible, one at a time, with timeouts.
+
+### Team sim2real corrections, 2026-12-04 to 12-06 (uncommitted, UNVERIFIED)
+
+The team's Phase 0 package is in `assets/astra_sim2real_package/` (untracked; it holds a
+pickle that was never opened). Applied to `configs/robots/astra.yaml` and
+`astra_stance2.yaml`:
+- C1 no_load_speed 26.4 (8S battery, 28 V); C4 continuous_torque [5, 5, 13];
+  C5 kp_scale [0.75, 1.1]; C6 encoder_bias 0.02; C7 friction [0.3, 1.0].
+- motor_strength [0.9, 1.0]; reset_joint_pos 0.3 (team M2, user OK).
+- C2/C3 power cap: `power_limit_w` [500, 500, 900] and `efficiency` 0.85, in the new
+  `src/quadruped_rl/envs/actuators.py` (hooks mjlab's fused `control_law`), in the
+  numpy sim2sim backend and in export.
+- SuperMimic was synced for both robots.
+
+Not done: the elastic actuator (M5), deferred to after the retrain by the user. The
+stance stays `astra_stance2`, by the user's decision.
+
+Verification state: only `tests/test_power_cap.py` (5 passed) ran. The full pytest,
+sim2sim and the train smoke test were blocked twice by the WSL wedge (12-04 and 12-06).
+Next after the restart, ONE python at a time, each with a timeout:
+1. `pytest -v tests/test_power_cap.py tests/test_actuator_model.py`
+2. `pytest -v tests/` (non-sim), with output to a file
+3. `pytest -v -m sim tests/test_power_cap.py`
+4. The user starts the K retrain; its first iterations are the smoke test.
+Then sim2sim on the new policy. Full parameter write-up:
+`outputs/share/astra_model_parameters.md`.
+
 ### PPO tuning on Astra (phase A), from 2026-11-22
 
 Where it stands:
@@ -123,7 +234,7 @@ Where it stands:
   - B1: done. AMP passed (11-18 run, read 12-02), DeepMimic passed (12-03, A6 queue).
   - B2: SuperMimic learned a 3-value stance (`docs/specs/b2_astra_supermimic.md`), so clips
     retarget onto astra_stance2's 0.20 rad hip abduction. The repo side is in `b84fb5c`. The
-    SM patch is in `outputs/debug/b2/`, not yet applied, because SM has no git. Then the user
+    SM patch (`outputs/debug/b2/`) is applied: it is in the vendored `third_party/supermimic/` (`d150ded`). build_dataset ran 12-03 (152 clips, unscreened). Then the user
     builds and screens the library.
   - B3 (AMP on the K preset) and B4 (DeepMimic) wait for the clips. Phase B code goes on
     branch `amp-deepmimic`, from `ppo-tuning`.
@@ -671,7 +782,7 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   `wsl --shutdown` (or `wsl --terminate Ubuntu`) clears it. `queue_phaseA4.py` detects it
   and exits 3.
 - `scripts/benchmark.py` projects 20 minutes for 1500 PPO iterations; the real figure
-  locally is about 75.
+  locally is about 46 minutes (K s0: tfevents start to model_1500.pt, 12-03 check; the old "75" was wrong).
 - `outputs/` is ignored by git. Nothing trained so far exists anywhere but this laptop.
 - Review: no Codex or Gemini CLI is installed, so `adversarial-reviewer` falls back to a
   Claude-only review.

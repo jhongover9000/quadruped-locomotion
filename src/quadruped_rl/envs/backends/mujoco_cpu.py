@@ -17,6 +17,8 @@ same in numpy at physics_dt, the way the moteus runs its PD loop on the robot:
     hi = min(torque_limit, saturation_effort * (1 - dq / no_load_speed))
     lo = max(-torque_limit, saturation_effort * (-1 - dq / no_load_speed))
     (dq clipped to +-no_load_speed * (1 + torque_limit / saturation_effort) first)
+    with actuator.power_limit_w, then, while motoring (tau * dq > 0):
+    |tau| <= efficiency * power_limit_w / max(|dq|, eps)   (envs/actuators.py)
 
 With ``ideal_pd`` (mjlab BuiltinPositionActuator, a native MuJoCo position actuator) the
 model's actuators do the PD themselves: ctrl = q_target, and kp/kd from send_targets must
@@ -38,11 +40,14 @@ from quadruped_rl.deploy.policy_runner import State
 
 
 def flat_task(task: dict) -> dict:
-    """The run's task on a flat plane, heading commands off, no height scan sensor."""
+    """The run's task on a flat plane, heading commands and the command ramp off (the
+    observation self-check writes commands directly), no height scan sensor."""
     task = copy.deepcopy(task)
     task["terrain"] = {"type": "flat"}
     if "commands" in task:
         task["commands"]["heading_fraction"] = 0.0
+        for key in ("ramp_lin_acc", "ramp_ang_acc"):       # envs/commands.py RAMP_KEYS
+            task["commands"][key] = None
     obs = task["observations"]
     obs["critic"] = [t for t in obs["critic"] if t != "height_scan"]   # needs generated terrain
     return task
@@ -67,13 +72,22 @@ def build_mj_model(robot, task: dict) -> mujoco.MjModel:
     return model
 
 
-def dc_motor_clip(tau, dq, torque_limit, saturation_effort, no_load_speed):
-    """numpy port of mjlab.actuator.dc_actuator.dc_motor_clip."""
+POWER_EPS = 1e-6   # rad/s, floor on |dq| in the power cap (envs/actuators.py POWER_EPS)
+
+
+def dc_motor_clip(tau, dq, torque_limit, saturation_effort, no_load_speed,
+                  power_limit_w=None, efficiency=1.0):
+    """numpy port of mjlab.actuator.dc_actuator.dc_motor_clip, plus, when power_limit_w is
+    given, the motoring power cap of envs/actuators.py power_cap_clip."""
     v_lim = no_load_speed * (1.0 + torque_limit / saturation_effort)
     v = np.clip(dq, -v_lim, v_lim)
     hi = np.minimum(saturation_effort * (1.0 - v / no_load_speed), torque_limit)
     lo = np.maximum(saturation_effort * (-1.0 - v / no_load_speed), -torque_limit)
-    return np.clip(tau, lo, hi)
+    tau = np.clip(tau, lo, hi)
+    if power_limit_w is None:
+        return tau
+    cap = efficiency * np.asarray(power_limit_w) / np.maximum(np.abs(dq), POWER_EPS)
+    return np.where(tau * dq > 0, np.clip(tau, -cap, cap), tau)
 
 
 class MujocoCpuBackend:
@@ -81,13 +95,21 @@ class MujocoCpuBackend:
 
     ``convention`` "motor" (default) makes read_state / send_targets use motor angles
     (q_motor = offset + sign * q), so the runner's conversion is exercised as on the robot.
+    ``foot_timeconst`` (s) sets the foot geoms' contact solref timeconst (soft ground; the
+    training scene's is 0.01, rigid). Feet have contact priority, so their solref is the
+    foot-ground contact's. It is written into ``model`` (also a model passed in).
     """
 
     def __init__(self, robot, task: dict, model: mujoco.MjModel | None = None,
-                 convention: str = "motor"):
+                 convention: str = "motor", foot_timeconst: float | None = None):
         self.robot = robot
         self.task = task
         self.model = model if model is not None else build_mj_model(robot, task)
+        self.foot_geom_ids = [self.model.geom(_geom_name(self.model, g)).id for g in robot.foot_geoms]
+        if foot_timeconst is not None:
+            if not foot_timeconst > 0:
+                raise ValueError(f"foot_timeconst must be positive, got {foot_timeconst}")
+            self.model.geom_solref[self.foot_geom_ids, 0] = float(foot_timeconst)
         self.data = mujoco.MjData(self.model)
         self.convention = convention
         sim = task["sim"]
@@ -116,6 +138,9 @@ class MujocoCpuBackend:
         if self.explicit:
             self.sat = np.asarray(act.params["saturation_effort"], dtype=np.float64)
             self.v0 = np.asarray(act.params["no_load_speed"], dtype=np.float64)
+            self.power_limit = (None if act.power_limit_w is None
+                                else np.asarray(act.power_limit_w, dtype=np.float64))
+            self.efficiency = float(act.efficiency)
         sign = (robot.hardware or {}).get("sign")
         offset = (robot.hardware or {}).get("offset")
         self.sign = np.ones(n) if sign is None else np.asarray(sign, dtype=np.float64)
@@ -175,7 +200,8 @@ class MujocoCpuBackend:
         q, dq = d.qpos[self.qadr], d.qvel[self.vadr]
         if self.explicit:
             tau = self.kp * (self.q_target - q) - self.kd * dq
-            tau = dc_motor_clip(tau, dq, self.torque_limit, self.sat, self.v0)
+            tau = dc_motor_clip(tau, dq, self.torque_limit, self.sat, self.v0,
+                                self.power_limit, self.efficiency)
             d.ctrl[self.ctrl_idx] = tau
         else:
             damping = self.kp == 0.0

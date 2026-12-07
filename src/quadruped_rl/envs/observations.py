@@ -32,8 +32,22 @@ def base_ang_vel(env, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
     return env.scene[asset_cfg.name].data.root_link_ang_vel_b
 
 
-def projected_gravity(env, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
-    return env.scene[asset_cfg.name].data.projected_gravity_b
+def tilt_gravity(g: torch.Tensor, roll: torch.Tensor, pitch: torch.Tensor) -> torch.Tensor:
+    """[N, 3] gravity direction seen by an IMU mounted rotated by R = Rx(roll) Ry(pitch)
+    relative to the trunk: R^T g. A level trunk then reads like one tilted by roll, pitch."""
+    cr, sr, cp, sp = torch.cos(roll), torch.sin(roll), torch.cos(pitch), torch.sin(pitch)
+    ux, uy, uz = g[:, 0], cr * g[:, 1] + sr * g[:, 2], -sr * g[:, 1] + cr * g[:, 2]   # Rx^T g
+    return torch.stack([cp * ux - sp * uz, uy, sp * ux + cp * uz], dim=1)            # Ry^T u
+
+
+def projected_gravity(env, biased: bool = False, asset_cfg: SceneEntityCfg = ROBOT) -> torch.Tensor:
+    """g_b. ``biased`` applies the randomized IMU roll/pitch offset (actor only; the
+    domain_randomization key imu_attitude_bias_deg, envs/domain_randomization.py)."""
+    g = env.scene[asset_cfg.name].data.projected_gravity_b
+    bias = getattr(env, "imu_attitude_bias", None) if biased else None
+    if bias is None:
+        return g
+    return tilt_gravity(g, bias[:, 0], bias[:, 1])
 
 
 def velocity_command(env, command_name: str = "twist") -> torch.Tensor:

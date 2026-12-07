@@ -10,6 +10,8 @@ Writes policies/released/<name>/ (--out DIR: DIR/<name>/), tracked with Git LFS:
     config.yaml        the run's resolved training config (algo, task, robot)
     robot.yaml         the robot section of that config (what the policy was trained with)
     policy_spec.json   the machine-readable contract (deploy/export.py policy_spec)
+    test_vectors.json  64 observations and the ONNX outputs for them, for a port of the
+                       network to check itself against (deploy/export.py make_test_vectors)
     eval/              copies of the --eval summaries (summary.txt + meta.json), and with
                        --sim2sim the plain-MuJoCo result (eval/sim2sim/)
     README.md          a Hugging Face model card
@@ -105,6 +107,11 @@ def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None,
         f"{actuator['kp'][i]:g} | {actuator['kd'][i]:g} | {actuator['torque_limit'][i]:g} | "
         f"{cell(cont, i, 'g')} | {cell(sign, i, '+g')} | {cell(offset, i, '.4f')} |"
         for i, j in enumerate(joints["names"]))
+    tv = spec["onnx"].get("test_vectors")
+    tv_rows = [f"| `{tv['file']}` | {tv['n']} test vectors: `obs` [{tv['n']}, {n_obs}] and the "
+               f"ONNX `action` for each, float32; a port of the network should reproduce every "
+               f"action within {tv['tolerance_max_abs']:g} (max abs). How the observations were "
+               "made: `generation` in the file |"] if tv else []
     knee_note = ""
     if sim2sim:
         rms = [s["knee_rms"] for s in sim2sim["segments"]]
@@ -143,6 +150,7 @@ def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None,
         f"[batch, {n_obs}] float32, output `{spec['onnx']['output']['name']}` [batch, {n_act}] float32 |",
         "| `policy_spec.json` | the machine-readable contract below: observation layout, joint order, "
         "action mapping, gains, rate, conventions |",
+        *tv_rows,
         "| `model.pt` | the PyTorch checkpoint |",
         "| `config.yaml` | the full training config (algorithm, task, robot) |",
         "| `robot.yaml` | the robot section of that config |",
@@ -293,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ONNX matches PyTorch: max |diff| {result['max_abs_diff_random']:.2e} on "
               f"{result['n_random']} observations")
         spec["onnx"]["verification"] = result
+        vectors = export.make_test_vectors(stage / "policy.onnx", spec)
+        (stage / export.TEST_VECTORS_FILE).write_text(json.dumps(vectors))
+        spec["onnx"]["test_vectors"] = {"file": export.TEST_VECTORS_FILE,
+                                        "n": vectors["input"]["shape"][0],
+                                        "tolerance_max_abs": vectors["tolerance"]["max_abs"]}
         shutil.copy2(ckpt, stage / "model.pt")
         shutil.copy2(run_dir / "config.yaml", stage / "config.yaml")
         header = (f"# Robot section of {run_dir / 'config.yaml'}: the robot exactly as this "

@@ -1,0 +1,116 @@
+{
+ "as_is": {
+  "drop_knee_peak": {
+   "mean_err_pct": 18.262785596000164,
+   "n": 26
+  },
+  "drop_thigh_peak": {
+   "mean_err_pct": 12.995757514892656,
+   "n": 26
+  },
+  "drop_compression": {
+   "mean_err_pct": 50.941116311463844,
+   "n": 26
+  },
+  "drop_knee_deflection": {
+   "mean_err_pct": 24.649572682934988,
+   "n": 26
+  },
+  "trot_roll": {
+   "mean_err_pct": 125.54080515483437,
+   "n": 127
+  },
+  "trot_pitch": {
+   "mean_err_pct": 37.342944055340425,
+   "n": 127
+  },
+  "trot_knee_peak": {
+   "mean_err_pct": 14.210027389105237,
+   "n": 127
+  },
+  "trot_knee_trace": {
+   "mean_err_pct": 80.9161256891834,
+   "n": 127
+  },
+  "trot_joint_deg": {
+   "mean_err_pct": 0.9365797847610489,
+   "n": 127
+  }
+ },
+ "simple_corrections": {
+  "drop_knee_peak": {
+   "mean_err_pct": 10.650371110584652,
+   "n": 26
+  },
+  "drop_thigh_peak": {
+   "mean_err_pct": 14.140477334780671,
+   "n": 26
+  },
+  "drop_compression": {
+   "mean_err_pct": 46.19039880007701,
+   "n": 26
+  },
+  "drop_knee_deflection": {
+   "mean_err_pct": 25.10568126319522,
+   "n": 26
+  },
+  "trot_roll": {
+   "mean_err_pct": 99.77277655832827,
+   "n": 127
+  },
+  "trot_pitch": {
+   "mean_err_pct": 29.92382356815071,
+   "n": 127
+  },
+  "trot_knee_peak": {
+   "mean_err_pct": 13.33097913073264,
+   "n": 127
+  },
+  "trot_knee_trace": {
+   "mean_err_pct": 73.869209978765,
+   "n": 127
+  },
+  "trot_joint_deg": {
+   "mean_err_pct": 0.9820629245985455,
+   "n": 127
+  }
+ },
+ "corrections_plus_elastic": {
+  "drop_knee_peak": {
+   "mean_err_pct": 10.154360749665233,
+   "n": 26
+  },
+  "drop_thigh_peak": {
+   "mean_err_pct": 9.381118238240973,
+   "n": 26
+  },
+  "drop_compression": {
+   "mean_err_pct": 35.97307731597602,
+   "n": 26
+  },
+  "drop_knee_deflection": {
+   "mean_err_pct": 12.09012057598646,
+   "n": 26
+  },
+  "trot_roll": {
+   "mean_err_pct": 28.742471230037793,
+   "n": 127
+  },
+  "trot_pitch": {
+   "mean_err_pct": 22.43062341003896,
+   "n": 127
+  },
+  "trot_knee_peak": {
+   "mean_err_pct": 13.886067160230025,
+   "n": 127
+  },
+  "trot_knee_trace": {
+   "mean_err_pct": 78.51972795601498,
+   "n": 127
+  },
+  "trot_joint_deg": {
+   "mean_err_pct": 0.8296273472688208,
+   "n": 127
+  }
+ }
+}

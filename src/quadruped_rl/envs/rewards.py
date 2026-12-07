@@ -40,6 +40,12 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
                         m = the robot's total mass
     stand_still         sum_j |q_j - q_default,j|, only while ||v*_xy|| and |w*_z| are
                         both below min_command                 hold the default pose
+    stand_feet_load     mean_feet clamp(|F_z| / (0.5 m g / 4), 0, 1), only while standing
+                        (as stand_still)                       stand on all four feet: a
+                        foot gets full credit at half its share of the weight
+
+min_command (reward_params.min_command, default 0.1) is the standing / moving threshold of
+stand_still, stand_feet_load, feet_air_time and foot_clearance.
 
 Foot positions and velocities come from the foot collision geoms (the sphere centres),
 ordered as the feet_contact sensor orders them; a foot's lowest point is its centre
@@ -223,13 +229,19 @@ def knee_bend(env, joint_ids: list[int], min_bend: float) -> torch.Tensor:
     return torch.sum((min_bend - torch.abs(q)).clamp(min=0.0), dim=1)
 
 
+def _standing(env, command_name: str, min_command: float) -> torch.Tensor:
+    """[N] float: 1 while told to stand (||v*_xy|| and |w*_z| both below min_command)."""
+    cmd = env.command_manager.get_command(command_name)
+    standing = (torch.norm(cmd[:, :2], dim=1) < min_command) & (torch.abs(cmd[:, 2]) < min_command)
+    return standing.float()
+
+
 def stand_still(env, command_name: str = "twist", min_command: float = 0.1) -> torch.Tensor:
     """L1 distance from the default joint pose, while told to stand (a command with only
     |wz*| > min_command counts as moving)."""
     data = _robot(env)
-    cmd = env.command_manager.get_command(command_name)
-    standing = (torch.norm(cmd[:, :2], dim=1) < min_command) & (torch.abs(cmd[:, 2]) < min_command)
-    return torch.sum(torch.abs(data.joint_pos - data.default_joint_pos), dim=1) * standing.float()
+    return (torch.sum(torch.abs(data.joint_pos - data.default_joint_pos), dim=1)
+            * _standing(env, command_name, min_command))
 
 
 def joint_acc(env) -> torch.Tensor:
@@ -345,6 +357,22 @@ def feet_impact(env, k: float = 1.5, sensor_name: str = "feet_contact") -> torch
     return impact(env.scene[sensor_name].data.force[..., 2], _robot_weight(env), k)
 
 
+def feet_load(force_z: torch.Tensor, weight: float) -> torch.Tensor:
+    """mean_feet clamp(|F_z| / (0.5 * weight / F), 0, 1) over the F feet. [N, F] -> [N]."""
+    share = 0.5 * weight / force_z.shape[1]
+    return torch.clamp(torch.abs(force_z) / share, 0.0, 1.0).mean(dim=1)
+
+
+def stand_feet_load(env, command_name: str = "twist", sensor_name: str = "feet_contact",
+                    min_command: float = 0.1) -> torch.Tensor:
+    """While told to stand: how evenly the feet carry the robot (feet_load). A foot that
+    carries at least half its share of the weight (m g / 4) counts fully, one that only
+    touches barely counts, so lifting a leg or standing on a diagonal loses up to 1/4 per
+    unloaded foot. 0 while moving."""
+    force_z = env.scene[sensor_name].data.force[..., 2]
+    return feet_load(force_z, _robot_weight(env)) * _standing(env, command_name, min_command)
+
+
 # Terms that need a sensor in the scene; the builder adds the sensor when one is used.
 NEEDS_SENSOR = {
     "feet_air_time": "feet_contact",
@@ -354,6 +382,7 @@ NEEDS_SENSOR = {
     "feet_stumble": "feet_contact",
     "base_height_band": "feet_contact",
     "feet_impact": "feet_contact",
+    "stand_feet_load": "feet_contact",
 }
 
 

@@ -13,7 +13,7 @@ def test_dc_motor_config():
     astra = load_robot("astra")
     assert astra.actuator.model == "dc_motor"
     assert astra.actuator.params["saturation_effort"] == [250.0] * 12
-    assert astra.actuator.params["no_load_speed"] == [22.6] * 12
+    assert astra.actuator.params["no_load_speed"] == [26.4] * 12
     stance2 = load_robot("astra_stance2")
     assert stance2.actuator.model == "dc_motor" and stance2.actuator.params == astra.actuator.params
     for name in ("astra", "astra_stance2"):
@@ -42,14 +42,14 @@ def test_dc_motor_torque_speed_limit():
     dc = pytest.importorskip("mjlab.actuator.dc_actuator")
     act = load_robot("astra").actuator
     sat, w0, tl = act.params["saturation_effort"][2], act.params["no_load_speed"][2], act.torque_limit[2]
-    w = torch.tensor([0.0, 15.0, 21.0, 22.6, -15.0, -21.0])
+    w = torch.tensor([0.0, 15.0, 25.0, 26.4, -15.0, -25.0])
     n = len(w)
 
     def clip(tau):
         return dc.dc_motor_clip(torch.full((n,), tau), torch.full((n,), sat), torch.full((n,), w0),
                                 torch.full((n,), tl), w).numpy()
 
-    mid = sat * (1 - 21.0 / 22.6)                         # 17.7 N m at 21 rad/s
+    mid = sat * (1 - 25.0 / 26.4)                         # 13.3 N m at 25 rad/s
     np.testing.assert_allclose(clip(100.0), [30, 30, mid, 0, 30, 30], atol=1e-4)
     np.testing.assert_allclose(clip(-100.0), [-30, -30, -30, -30, -30, -mid], atol=1e-4)
     np.testing.assert_allclose(clip(10.0), [10, 10, 10, 0, 10, 10], atol=1e-4)   # inside: untouched
@@ -70,7 +70,7 @@ def test_astra_env_actuators_and_joint_randomization():
         assert all(isinstance(a, DcMotorActuator) for a in ent.actuators) and len(ent.actuators) == 12
         sat = np.concatenate([a.saturation_effort.cpu().numpy() for a in ent.actuators], axis=1)
         w0 = np.concatenate([a.velocity_limit_motor.cpu().numpy() for a in ent.actuators], axis=1)
-        assert sat.shape == (n, 12) and np.allclose(sat, 250.0) and np.allclose(w0, 22.6)
+        assert sat.shape == (n, 12) and np.allclose(sat, 250.0) and np.allclose(w0, 26.4)
 
         dof = ent.indexing.joint_v_adr.cpu().numpy()
         fric = env.sim.model.dof_frictionloss.cpu().numpy()[:, dof]      # [n, 12]

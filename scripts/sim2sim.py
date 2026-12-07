@@ -4,6 +4,8 @@ If it fails here, it has overfit to simulator quirks and will not survive hardwa
     python scripts/sim2sim.py outputs/ppo/rough_velocity/<run>/ [--checkpoint model_1500.pt]
     python scripts/sim2sim.py --release policies/released/<name>/
     python scripts/sim2sim.py <run> --check-obs        # observation self-check only
+    python scripts/sim2sim.py --release policies/released/<name>/ --tour slow \\
+        --robot-config configs/robots/astra_stance2.yaml --foot-timeconst 0.1 --out <dir>
 
 What runs is what will run on the robot: the exported ONNX policy (a run is exported to a
 temporary file first), deploy/obs_builder.py, deploy/safety.py and deploy/policy_runner.py at
@@ -12,7 +14,11 @@ randomization, the PD + DC-motor torque law in numpy every physics step, motor-a
 convention through hardware.sign/offset).
 
 A scripted tour (stand, forward 0.5 and 1.0 m/s, backward 0.5, sideways +-0.4, turn +-1.0,
-stand). Per segment: falls (a trunk geom touching the ground), safety trips, tracking RMSE
+stand; ``--tour slow``: stand 3 s, forward 0.05, 0.15, 0.25 m/s, stop, sideways +-0.1, turn
++-0.3 rad/s, stop, 4 s each). ``--robot-config`` simulates another robot YAML instead of the
+run's (or release's) robot section, e.g. the current configs/robots/<name>.yaml.
+``--foot-timeconst`` softens the ground: the foot contact solref timeconst in seconds (the
+training scene's 0.01 is rigid). Per segment: falls (a trunk geom touching the ground), safety trips, tracking RMSE
 (planar velocity and yaw rate, trunk frame, excluding each segment's first second and the
 second after a reset), knee (calf) RMS and peak torque. After a fall or a trip the robot is
 put back at the spawn pose and the safety latch cleared. ONNX is also checked against
@@ -52,7 +58,21 @@ TOUR = [
     (4.0, 0.0, 0.0, -1.0, "turn right 1.0 rad/s"),
     (3.0, 0.0, 0.0, 0.0, "stand"),
 ]
-SETTLE_S = 1.0          # excluded from the RMSE and torque stats at each segment start / reset
+# The slow speeds the team needs first (RESULTS_AND_REQUESTS 12-06, R3), and a clean stop.
+SLOW_TOUR = [
+    (3.0, 0.0, 0.0, 0.0, "stand"),
+    (4.0, 0.05, 0.0, 0.0, "forward 0.05 m/s"),
+    (4.0, 0.15, 0.0, 0.0, "forward 0.15 m/s"),
+    (4.0, 0.25, 0.0, 0.0, "forward 0.25 m/s"),
+    (4.0, 0.0, 0.0, 0.0, "stop"),
+    (4.0, 0.0, 0.1, 0.0, "sideways left 0.1 m/s"),
+    (4.0, 0.0, -0.1, 0.0, "sideways right 0.1 m/s"),
+    (4.0, 0.0, 0.0, 0.3, "turn left 0.3 rad/s"),
+    (4.0, 0.0, 0.0, -0.3, "turn right 0.3 rad/s"),
+    (4.0, 0.0, 0.0, 0.0, "stop"),
+]
+TOURS = {"default": TOUR, "slow": SLOW_TOUR}
+SETTLE_S = 1.0         # excluded from the RMSE and torque stats at each segment start / reset
 FALL_HEIGHT = 0.15      # m: trunk below this also counts as a fall
 
 
@@ -81,7 +101,8 @@ def load_inputs(args) -> dict:
             "label": str(run_dir), "out_root": run_dir / "sim2sim"}
 
 
-def run_tour(inputs: dict, tour=TOUR, progress: bool = True) -> dict:
+def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
+             foot_timeconst: float | None = None) -> dict:
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
@@ -89,7 +110,8 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True) -> dict:
 
     spec, config = inputs["spec"], inputs["config"]
     robot = robot_from_dict(config["robot"])
-    backend = MujocoCpuBackend(robot, config["task"], convention="motor")
+    backend = MujocoCpuBackend(robot, config["task"], convention="motor",
+                               foot_timeconst=foot_timeconst)
     safety = SafetyLayer(spec)
     runner = PolicyRunner(inputs["onnx"], spec, backend, safety)
     dt = runner.dt
@@ -164,12 +186,18 @@ def _segment_stats(seg: dict, calf: list[int], cont) -> dict:
 
 
 def format_summary(meta: dict, segments: list[dict]) -> str:
+    ground = ("flat ground" if meta.get("foot_timeconst") is None else
+              f"flat soft ground (foot solref timeconst {meta['foot_timeconst']:g} s)")
     lines = [f"Policy: {meta['label']}",
              f"ONNX: {meta['onnx']}   checkpoint: {meta.get('checkpoint')}",
-             f"Robot: {meta['robot']}   plain MuJoCo {meta['mujoco']} (CPU mj_step), flat ground, "
+             f"Robot: {meta['robot']}"
+             + (f" (from {meta['robot_config']})" if meta.get("robot_config") else "")
+             + f"   plain MuJoCo {meta['mujoco']} (CPU mj_step), {ground}, "
              f"nominal model, no randomization, no delay",
+             f"Tour: {meta.get('tour', 'default')}",
              f"Control {meta['control_hz']:.0f} Hz, physics {meta['physics_dt']} s, actuator "
-             f"{meta['actuator']} (PD + torque-speed clip in numpy every physics step)",
+             f"{meta['actuator']} (PD + torque-speed clip"
+             f"{' + power cap' if meta.get('power_limit_w') else ''} in numpy every physics step)",
              f"Observation self-check: {meta['check_obs']}",
              f"ONNX vs PyTorch on the tour's observations: {meta.get('onnx_vs_torch')}",
              f"Total falls: {meta['falls']}   safety trips: {meta['trips']}   control overruns: "
@@ -211,6 +239,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--check-obs", action="store_true", help="run only the observation self-check")
     p.add_argument("--no-check-obs", action="store_true", help="skip the observation self-check")
     p.add_argument("--obs-states", type=int, default=8, help="states for the self-check")
+    p.add_argument("--tour", choices=sorted(TOURS), default="default",
+                   help="default: up to 1 m/s; slow: 0.05-0.25 m/s, +-0.1 m/s, +-0.3 rad/s")
+    p.add_argument("--robot-config", type=Path, metavar="YAML",
+                   help="robot YAML (or a configs/robots name) to simulate instead of the "
+                        "run's / release's robot section")
+    p.add_argument("--foot-timeconst", type=float, metavar="S",
+                   help="soft ground: foot contact solref timeconst, s (0.01 = the training's rigid)")
     args = p.parse_args(argv)
     if (args.run_dir is None) == (args.release is None):
         p.error("give a run directory or --release DIR (one of them)")
@@ -223,7 +258,13 @@ def main(argv: list[str] | None = None) -> int:
 
     inputs = load_inputs(args)
     spec, config = inputs["spec"], inputs["config"]
+    if args.robot_config is not None:
+        from quadruped_rl.utils.config import load_config, load_group
+
+        rc = args.robot_config
+        config["robot"] = load_config(rc.resolve()) if rc.exists() else load_group("robots", str(rc))
     robot = robot_from_dict(config["robot"])
+    tour = TOURS[args.tour]
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     out = args.out or inputs["out_root"] / (stamp + ("_check_obs" if args.check_obs else ""))
     out.mkdir(parents=True, exist_ok=True)
@@ -245,8 +286,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote {out / 'check_obs.json'}")
         return 0 if check["ok"] else 1
 
-    print(f"Tour in plain MuJoCo ({sum(t[0] for t in TOUR):.0f} s) ...", flush=True)
-    result = run_tour(inputs)
+    print(f"Tour '{args.tour}' in plain MuJoCo ({sum(t[0] for t in tour):.0f} s"
+          + ("" if args.foot_timeconst is None else f", foot timeconst {args.foot_timeconst:g} s")
+          + ") ...", flush=True)
+    result = run_tour(inputs, tour=tour, foot_timeconst=args.foot_timeconst)
     segments = result["segments"]
     onnx_vs_torch = None
     if inputs["checkpoint"] is not None:
@@ -262,8 +305,11 @@ def main(argv: list[str] | None = None) -> int:
     meta = {"label": inputs["label"], "onnx": str(inputs["onnx"]),
             "checkpoint": None if inputs["checkpoint"] is None else str(inputs["checkpoint"]),
             "robot": robot.name, "mujoco": mujoco.__version__,
+            "robot_config": None if args.robot_config is None else str(args.robot_config),
+            "tour": args.tour, "foot_timeconst": args.foot_timeconst,
             "control_hz": spec["timing"]["control_hz"], "physics_dt": spec["timing"]["physics_dt"],
-            "actuator": robot.actuator.model, "check_obs": check_text,
+            "actuator": robot.actuator.model, "power_limit_w": robot.actuator.power_limit_w,
+            "check_obs": check_text,
             "onnx_vs_torch": onnx_vs_torch, "falls": falls, "trips": trips,
             "overruns": result["overruns"], "knee_rating": rating,
             "mean_compute_ms": result["mean_compute_ms"], "stamp": stamp,
