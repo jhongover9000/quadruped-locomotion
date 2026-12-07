@@ -22,6 +22,12 @@ Keys beyond mjlab's own randomizers (all optional):
                              contact priority 1 (builder.py), so their solref is the
                              foot-ground contact's: 0.01 s is rigid (MuJoCo clamps timeconst
                              to >= 2 physics steps), larger is softer ground
+    foot_solref_resample     episode | step (default episode): with step, a foot's timeconst
+                             is also redrawn at every step while it is in the air (the
+                             feet_contact sensor), as the episode's ground timeconst times
+                             a new foot_solref_foot_scale factor: every touchdown lands on
+                             a slightly different softness around the episode's mean, and
+                             no foot stays the soft one. Needs foot_solref_timeconst
     reset_drop_height        [lo, hi] m: after the base and joint resets the robot is placed
                              so its lowest foot is lo..hi above the ground at the env origin
                              (a set-down from a few cm with uneven feet)
@@ -154,6 +160,17 @@ def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[st
                     "dampratio_range": tuple(rand.get("foot_solref_dampratio", (1.0, 1.0))),
                     "foot_scale_range": tuple(rand.get("foot_solref_foot_scale", (1.0, 1.0)))},
         )
+        if rand.get("foot_solref_resample", "episode") == "step":
+            # every step: airborne feet get a new softness around the episode's ground
+            # (the builder adds the sensor named here)
+            events["foot_solref_step"] = EventTermCfg(
+                func=foot_solref_step,
+                mode="step",
+                params={"foot_geoms": tuple(robot.foot_geoms),
+                        "timeconst_range": tuple(rand["foot_solref_timeconst"]),
+                        "foot_scale_range": tuple(rand.get("foot_solref_foot_scale", (1.0, 1.0))),
+                        "sensor_name": FOOT_CONTACT_SENSOR},
+            )
     if "armature_scale" in rand:
         events["joint_armature"] = EventTermCfg(
             func=dr.joint_armature,
@@ -185,11 +202,50 @@ def sample_foot_timeconst(n: int, num_feet: int, timeconst_range: tuple[float, f
     """[n, num_feet] foot solref timeconsts: a ground timeconst per env, log-uniform in
     timeconst_range, times an independent log-uniform foot_scale_range factor per foot
     (uneven ground: a worn or softer patch under one foot), clamped to timeconst_range."""
+    return sample_foot_timeconst_and_base(n, num_feet, timeconst_range, foot_scale_range,
+                                          device)[0]
+
+
+def sample_foot_timeconst_and_base(n: int, num_feet: int, timeconst_range: tuple[float, float],
+                                   foot_scale_range: tuple[float, float], device
+                                   ) -> tuple[torch.Tensor, torch.Tensor]:
+    """(timeconsts [n, num_feet], ground timeconst [n, 1]) of sample_foot_timeconst."""
     lo, hi = float(timeconst_range[0]), float(timeconst_range[1])
     base = _log_uniform(lo, hi, (n, 1), device)
+    return _scaled_timeconst(base, num_feet, lo, hi, foot_scale_range), base
+
+
+def _scaled_timeconst(base: torch.Tensor, num_feet: int, lo: float, hi: float,
+                      foot_scale_range: tuple[float, float]) -> torch.Tensor:
+    """[n, num_feet] clamp(base x a log-uniform foot_scale_range factor per foot, lo, hi)."""
     scale = _log_uniform(float(foot_scale_range[0]), float(foot_scale_range[1]),
-                         (n, num_feet), device)
+                         (base.shape[0], num_feet), base.device)
     return torch.clamp(base * scale, min=lo, max=hi)
+
+
+def resample_airborne_timeconst(tc: torch.Tensor, base: torch.Tensor, airborne: torch.Tensor,
+                                timeconst_range: tuple[float, float],
+                                foot_scale_range: tuple[float, float]) -> torch.Tensor:
+    """tc [n, F] with its airborne [n, F] entries redrawn as clamp(base [n, 1] x a new
+    log-uniform foot_scale_range factor, timeconst_range); grounded entries unchanged.
+    Returns a new tensor."""
+    lo, hi = float(timeconst_range[0]), float(timeconst_range[1])
+    new = _scaled_timeconst(base, tc.shape[1], lo, hi, foot_scale_range)
+    return torch.where(airborne, new.to(tc.dtype), tc)
+
+
+FOOT_CONTACT_SENSOR = "feet_contact"            # builder.py's foot contact sensor
+FOOT_TC_BASE_ATTR = "_foot_timeconst_base"      # env attribute: [num_envs, 1] ground timeconst
+
+
+def foot_timeconst_base(env) -> torch.Tensor:
+    """[num_envs, 1] each env's ground timeconst of this episode (drawn by foot_solref at
+    reset; NaN until the env's first reset), kept on the env for foot_solref_step."""
+    base = env.__dict__.get(FOOT_TC_BASE_ATTR)
+    if base is None:
+        base = torch.full((env.num_envs, 1), float("nan"), device=env.device)
+        env.__dict__[FOOT_TC_BASE_ATTR] = base
+    return base
 
 
 @requires_model_fields("geom_solref")
@@ -212,13 +268,57 @@ def foot_solref(env, env_ids: torch.Tensor | None, timeconst_range: tuple[float,
         return
     ids, _ = _foot_geoms(env, foot_geoms)
     n, f = len(env_ids), len(ids)
-    tc = sample_foot_timeconst(n, f, timeconst_range, foot_scale_range, env.device)
+    tc, base = sample_foot_timeconst_and_base(n, f, timeconst_range, foot_scale_range, env.device)
     damp = sample_uniform(float(dampratio_range[0]), float(dampratio_range[1]), (n, 1),
                           env.device).expand(n, f)
     field = env.sim.model.geom_solref
     rows, cols = torch.meshgrid(env_ids, ids, indexing="ij")
     field[rows, cols, 0] = tc.to(field.dtype)
     field[rows, cols, 1] = damp.to(field.dtype)
+    foot_timeconst_base(env)[env_ids] = base       # the episode's mean, for foot_solref_step
+
+
+@requires_model_fields("geom_solref")
+def foot_solref_step(env, env_ids: torch.Tensor | None, timeconst_range: tuple[float, float],
+                     foot_scale_range: tuple[float, float], foot_geoms: tuple[str, ...],
+                     sensor_name: str = FOOT_CONTACT_SENSOR) -> None:
+    """Step event (every env, every step; domain_randomization.foot_solref_resample: step):
+    each foot that is not in contact (contact sensor ``found`` == 0) gets a new solref
+    timeconst, the env's ground timeconst of this episode (foot_solref) times a new
+    log-uniform foot_scale_range factor, clamped to timeconst_range. A foot in the air
+    is redrawn at every step, so the value it lands with is a fresh draw; on the ground
+    it keeps it. dampratio is unchanged. Does nothing before the first reset."""
+    base = env.__dict__.get(FOOT_TC_BASE_ATTR)
+    if base is None:
+        return
+    ids, _ = _foot_geoms(env, foot_geoms)
+    sensor = env.scene[sensor_name]
+    cols, num_primary = _sensor_foot_columns(env, sensor, sensor_name, foot_geoms)
+    found = sensor.data.found                                        # [N, P * num_slots]
+    contact = (found > 0).view(found.shape[0], num_primary, -1).any(dim=-1)[:, cols]
+    airborne = ~contact & torch.isfinite(base)                       # [N, F]; NaN: not reset yet
+    field = env.sim.model.geom_solref
+    field[:, ids, 0] = resample_airborne_timeconst(field[:, ids, 0], base, airborne,
+                                                   timeconst_range, foot_scale_range)
+
+
+def _sensor_foot_columns(env, sensor, sensor_name: str,
+                         foot_geoms: tuple[str, ...]) -> tuple[torch.Tensor, int]:
+    """(column of each of foot_geoms in the contact sensor's per-primary data, number of
+    primaries), cached on the env. The sensor orders its primaries as the model does, which
+    may differ from the robot YAML's foot_geoms order."""
+    cache = env.__dict__.setdefault("_dr_cache", {})
+    key = ("sensor_feet", sensor_name, tuple(foot_geoms))
+    if key not in cache:
+        names = list(sensor.primary_names)
+        missing = [g for g in foot_geoms if g not in names]
+        if missing:
+            raise ValueError(f"foot_solref_step: foot geoms {missing} are not primaries of the "
+                             f"'{sensor_name}' sensor (primaries: {names})")
+        cols = torch.tensor([names.index(g) for g in foot_geoms], dtype=torch.long,
+                            device=env.device)
+        cache[key] = (cols, len(names))
+    return cache[key]
 
 
 IMU_BIAS_ATTR = "imu_attitude_bias"   # env attribute: [num_envs, 2] roll, pitch bias (rad)

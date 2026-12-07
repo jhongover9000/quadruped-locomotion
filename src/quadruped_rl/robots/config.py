@@ -129,6 +129,13 @@ class RobotConfig:
                 lo, hi = rand[key]
                 if not 0 < lo <= hi:
                     raise ValueError(f"{self.name}: domain_randomization.{key} needs 0 < lo <= hi")
+        resample = rand.get("foot_solref_resample", "episode")
+        if resample not in ("episode", "step"):
+            raise ValueError(f"{self.name}: domain_randomization.foot_solref_resample must be "
+                             f"'episode' or 'step', got {resample!r}")
+        if resample == "step" and "foot_solref_timeconst" not in rand:
+            raise ValueError(f"{self.name}: domain_randomization.foot_solref_resample: step needs "
+                             "foot_solref_timeconst")
         if "frictionloss_range" in rand:
             if "frictionloss_scale" in rand:
                 raise ValueError(f"{self.name}: domain_randomization.frictionloss_range (absolute) and "

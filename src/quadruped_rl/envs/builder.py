@@ -229,10 +229,15 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     # Commands below this (|v*_xy| m/s, |w*_z| rad/s) count as "stand" in stand_still and
     # stand_feet_load, and as not moving in feet_air_time and foot_clearance.
     min_command = _num(rp.get("min_command", 0.1))
+    # feet_air_time's own "moving" threshold (null: min_command). A slow walk below it is
+    # not pushed towards long swings: at 0.05 m/s every step shorter than air_time_target
+    # would otherwise score negative, and the robot learns to keep feet off the ground.
+    air_time_min = rp.get("air_time_min_command")
+    air_time_min = min_command if air_time_min is None else _num(air_time_min)
     params_for = {
         "track_lin_vel_xy": lambda: {"sigma": rp["tracking_sigma"]},
         "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"]},
-        "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": min_command},
+        "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": air_time_min},
         "base_height": lambda: {"target": rp["base_height_target"]},
         "foot_clearance": lambda: {"target": _num(rp.get("foot_clearance_target")),
                                    "std": _num(rp.get("foot_clearance_std")),
@@ -338,12 +343,15 @@ def make_env_cfg(robot, task: dict, num_envs: int, play: bool = False,
     rewards = make_rewards(task, robot)
     if not play:                                # play/evaluation uses the full weights
         curriculum.update(make_reward_ramps(task, rewards))
+    sensors_needed = _sensors_needed(task)
+    if "foot_solref_step" in events:            # redraws a foot's softness while it is airborne
+        sensors_needed.add(events["foot_solref_step"].params["sensor_name"])
 
     return ManagerBasedRlEnvCfg(
         scene=SceneCfg(
             terrain=make_terrain(task["terrain"], play=play),
             entities={"robot": make_robot_entity(robot, decimation)},
-            sensors=make_sensors(robot, _sensors_needed(task)),
+            sensors=make_sensors(robot, sensors_needed),
             num_envs=num_envs,
             extent=2.0,
         ),

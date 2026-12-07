@@ -111,8 +111,9 @@ domain_randomization:
   # to 17 mm). dampratio uniform.
   foot_solref_timeconst: [0.01, 0.08] # top: ~20 mm mean sinking per foot (front 21, rear 13 at 0.075); outputs/debug/astra/ground_softness.md, 12-06
   foot_solref_dampratio: [0.8, 2.0]
-  foot_solref_foot_scale: [0.75, 1.33]  # per-foot factor on that timeconst (uneven / worn mat; user 12-06):
-                                      # sinking between feet differs up to ~3x; clamped to the range above
+  foot_solref_foot_scale: [1.0, 1.0]  # uniform ground (12-07). Per-foot [0.75, 1.33] trained run astra_O_hw:
+                                      # the user saw jitter and an unloaded leg; the factor sticks to the foot,
+                                      # not to a place, so a policy can learn to favour its stiffer feet
 
 # How this model's joint angles relate to the URDF's (and so to the motors, if the firmware
 # uses the URDF's zero and direction):   q_urdf = offset + sign * q_sim   per joint, in

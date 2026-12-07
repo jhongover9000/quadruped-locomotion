@@ -1,0 +1,5 @@
+# astra_stance3 with the foot softness redrawn at every footstep (preset astra_O2_step, 12-07).
+inherit: robots/astra_stance3.yaml
+domain_randomization:
+  foot_solref_foot_scale: [0.75, 1.33]   # per-touchdown factor on the episode's mean softness
+  foot_solref_resample: step

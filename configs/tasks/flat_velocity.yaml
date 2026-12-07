@@ -86,6 +86,7 @@ reward_params:
   impact_force_k: 1.5         # feet_impact: vertical foot force above k x a quarter of the weight
   min_command: 0.1            # m/s, rad/s: below this the command means "stand" (stand_still,
                               # stand_feet_load) and "not moving" (feet_air_time, foot_clearance)
+  air_time_min_command: null   # m/s: feet_air_time only above this (null: min_command)
 
 # Clip each step's total reward at 0. Without it, early policies whose penalties
 # outweigh tracking reward learn to fall over to end the episode.

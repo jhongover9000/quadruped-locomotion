@@ -1,0 +1,33 @@
+# astra_O2_uniform: astra_O_hw with uniform ground softness, 1500 iterations (12-07).
+# astra_O_hw (3000 it., per-foot softness factor [0.75, 1.33]) jittered and kept one leg
+# unloaded while walking (user, watching it). The per-foot factor belongs to the foot, not
+# to a spot on the ground, so a soft "patch" travels with one foot for the whole episode and
+# the policy can learn to spare it. configs/robots/astra_stance3.yaml now has
+# foot_solref_foot_scale [1, 1]: one softness per episode for all four feet (still redrawn
+# every episode, rigid to ~20 mm sinking). Everything else is O_hw, so a difference against
+# O_hw at 1500 iterations is the softness, the air-time change and the smoothness costs below.
+# astra_O2_step is this preset with the softness redrawn at every footstep instead.
+#
+# feet_air_time fix (user 12-07: on video every robot avoids having four feet down): the term
+# pays (air time - air_time_target) at every touchdown while moving. O_hw inherited the 0.5 s
+# target of the 1 m/s K trot, and its min_command 0.03 switched the term on for almost every
+# command, so at 0.05-0.3 m/s each short step scored negative and long swings paid: feet were
+# kept off the ground. Now: target 0.25 s (a slow walk's swing) and the term only from
+# 0.1 m/s (air_time_min_command); the standing terms keep min_command 0.03.
+#   python scripts/train.py --algo ppo --preset astra_O2_uniform
+inherit: experiments/astra_O_hw.yaml
+algo_set:
+  max_iterations: 1500
+task:
+  reward_params.air_time_target: 0.25
+  reward_params.air_time_min_command: 0.1
+  # Smoothness (user 12-07: each step is a fast snap, a power spike per step; O_hw had both
+  # terms at 0). Both were calibrated in astra_I (11-21, docs/orchestration.md): there
+  # torque_rate -0.02 smoothed the torques but stiffened the knee, and the note says retry
+  # at a lower weight with a stand-still term (O has stand_still and stand_feet_load).
+  # -0.01: the knee's continuous torque is now 13 N m (was 5), and torque_rate divides by
+  # it, so the knee part is ~0.15x of what it was in I at the same weight.
+  rewards.torque_rate: -0.01
+  reward_ramps.torque_rate: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}  # as I; never from 0
+  rewards.feet_impact: -2.0               # touchdown force above 3 x a quarter of the weight
+  reward_params.impact_force_k: 3.0

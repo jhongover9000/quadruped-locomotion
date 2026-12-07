@@ -1,0 +1,10 @@
+# astra_O2_step: astra_O2_uniform with the ground softness redrawn at every footstep (12-07).
+# Each episode still draws a mean softness (rigid to ~20 mm sinking); while a foot is in the
+# air its softness is redrawn as that mean x a factor in [0.75, 1.33], so every touchdown
+# lands on a slightly different patch and no foot is the soft one for long (the user's
+# idea, instead of a tiled terrain). Standing still keeps the per-foot draw from the reset:
+# a robot standing on a worn mat. Robot: configs/robots/astra_stance3_stepsoft.yaml.
+# Same 1500 iterations as O2_uniform, so the two runs differ only in the softness model.
+#   python scripts/train.py --algo ppo --preset astra_O2_step
+inherit: experiments/astra_O2_uniform.yaml
+robot: astra_stance3_stepsoft

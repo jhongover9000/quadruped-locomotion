@@ -74,12 +74,32 @@ def test_astra_stance3_config():
     ("foot_solref_timeconst", [0.0, 0.1], "foot_solref_timeconst"),
     ("foot_solref_dampratio", [2.0, 0.8], "foot_solref_dampratio"),
     ("foot_solref_foot_scale", [1.3, 0.7], "foot_solref_foot_scale"),
+    ("foot_solref_resample", "footstep", "foot_solref_resample"),
 ])
 def test_stance3_config_validation(key, value, match):
     raw = copy.deepcopy(load_group("robots", "astra_stance3"))
     raw["domain_randomization"][key] = value
     with pytest.raises(ValueError, match=match):
         robot_from_dict(raw)
+
+
+def test_astra_stance3_stepsoft_config():
+    robot = load_robot("astra_stance3_stepsoft")
+    base = load_robot("astra_stance3")
+    assert robot.name == base.name                     # inherits everything else, name included
+    rand = robot.domain_randomization
+    assert rand["foot_solref_resample"] == "step" and rand["foot_solref_foot_scale"] == [0.75, 1.33]
+    others = {k: v for k, v in rand.items() if k not in ("foot_solref_resample", "foot_solref_foot_scale")}
+    assert others == {k: v for k, v in base.domain_randomization.items()
+                      if k != "foot_solref_foot_scale"}
+    assert robot.default_joint_pos == base.default_joint_pos and robot.actuator == base.actuator
+    assert "foot_solref_resample" not in base.domain_randomization       # default: episode
+    raw = copy.deepcopy(load_group("robots", "astra_stance3_stepsoft"))
+    del raw["domain_randomization"]["foot_solref_timeconst"]
+    with pytest.raises(ValueError, match="needs foot_solref_timeconst"):
+        robot_from_dict(raw)
+    raw["domain_randomization"]["foot_solref_resample"] = "episode"     # fine without it
+    robot_from_dict(raw)
 
 
 def test_frictionloss_ranges_per_joint():
@@ -108,7 +128,7 @@ def test_make_events_for_stance3():
     assert "geom_solref" in D.foot_solref.model_fields          # expanded per world by mjlab
     assert sol.params["timeconst_range"] == tuple(robot.domain_randomization["foot_solref_timeconst"])
     assert sol.params["dampratio_range"] == (0.8, 2.0)
-    assert sol.params["foot_scale_range"] == (0.75, 1.33)
+    assert sol.params["foot_scale_range"] == (1.0, 1.0)            # uniform ground (12-07)
     assert sol.params["foot_geoms"] == tuple(robot.foot_geoms)
     b = math.radians(2.0)
     assert events["imu_attitude_bias"].params["bias_range"] == pytest.approx((-b, b))
@@ -121,6 +141,72 @@ def test_make_events_for_stance3():
     old = D.make_events(load_robot("astra_stance2"))                    # no new keys: as before
     assert old["joint_frictionloss"].params["operation"] == "scale"
     assert not {"foot_solref", "imu_attitude_bias", "reset_drop"} & set(old)
+
+
+def _solref_stand_in(num_envs=3, primaries=("FL_foot", "FR_foot", "RL_foot", "RR_foot")):
+    """Stand-in env for foot_solref / foot_solref_step: 10 geoms with solref (0.05, 1.5), the
+    feet (YAML order FR, FL, RR, RL) at geom ids 5, 2, 7, 3, a contact sensor whose primaries
+    come in ``primaries`` order (the model's)."""
+    feet = ("FR_foot", "FL_foot", "RR_foot", "RL_foot")
+    ids = torch.tensor([5, 2, 7, 3])
+    field = torch.empty(num_envs, 10, 2)
+    field[..., 0], field[..., 1] = 0.05, 1.5
+    sensor = SimpleNamespace(primary_names=list(primaries),
+                             data=SimpleNamespace(found=torch.zeros(num_envs, len(primaries), dtype=torch.int32)))
+    env = SimpleNamespace(num_envs=num_envs, device="cpu",
+                          sim=SimpleNamespace(model=SimpleNamespace(geom_solref=field)),
+                          scene={"feet_contact": sensor},
+                          _dr_cache={("feet", feet): (ids, torch.full((4,), 0.035))})
+    return env, feet, ids, field, sensor
+
+
+def test_foot_solref_step_redraws_airborne_feet():
+    from quadruped_rl.envs import domain_randomization as D
+
+    assert "geom_solref" in D.foot_solref_step.model_fields
+    tc_range, scale = (0.01, 0.08), (0.75, 1.33)
+    env, feet, ids, field, sensor = _solref_stand_in()
+    before = field.clone()
+    D.foot_solref_step(env, None, tc_range, scale, feet)              # no reset yet: nothing
+    assert torch.equal(field, before) and D.FOOT_TC_BASE_ATTR not in env.__dict__
+
+    base = D.foot_timeconst_base(env)                                  # env 2 never reset (NaN)
+    base[0], base[1] = 0.02, 0.04
+    # sensor order FL, FR, RL, RR: env 0 has FL and RR down -> in YAML order FR, RL airborne
+    sensor.data.found[0] = torch.tensor([1, 0, 0, 2], dtype=torch.int32)
+    torch.manual_seed(0)
+    D.foot_solref_step(env, None, tc_range, scale, feet)
+    tc = field[:, ids, 0]                                              # [3, 4] in YAML order
+    assert tc[0, 1] == 0.05 and tc[0, 2] == 0.05                       # grounded: kept
+    for j in (0, 3):
+        assert 0.02 * 0.75 - 1e-7 <= tc[0, j] <= 0.02 * 1.33 + 1e-7    # airborne: redrawn
+    assert torch.all(tc[1] >= 0.04 * 0.75 - 1e-7) and torch.all(tc[1] <= 0.04 * 1.33 + 1e-7)
+    assert torch.all(tc[2] == 0.05)                                    # not reset: kept
+    others = [g for g in range(10) if g not in ids.tolist()]
+    assert torch.all(field[:, others, 0] == 0.05)                      # not a foot
+    assert torch.all(field[..., 1] == 1.5)                             # dampratio unchanged
+
+    env, feet, *_ = _solref_stand_in(primaries=("FL_foot", "FR_foot", "RL_foot"))
+    D.foot_timeconst_base(env)[:] = 0.02
+    with pytest.raises(ValueError, match="not primaries"):
+        D.foot_solref_step(env, None, tc_range, scale, feet)
+
+
+def test_foot_solref_reset_keeps_the_ground_timeconst():
+    from quadruped_rl.envs import domain_randomization as D
+
+    env, feet, ids, field, _ = _solref_stand_in(num_envs=4)
+    torch.manual_seed(0)
+    D.foot_solref(env, torch.tensor([0, 2]), (0.01, 0.08), (0.8, 2.0), feet, (0.75, 1.33))
+    base = env._foot_timeconst_base
+    assert base.shape == (4, 1)
+    assert torch.isnan(base[1]).all() and torch.isnan(base[3]).all()
+    for e in (0, 2):
+        b = float(base[e])
+        assert 0.01 <= b <= 0.08
+        tc = field[e, ids, 0]
+        assert torch.all(tc >= max(0.01, b * 0.75) - 1e-7) and torch.all(tc <= min(0.08, b * 1.33) + 1e-7)
+    assert torch.all(field[1, :, 0] == 0.05) and torch.all(field[3, :, 0] == 0.05)
 
 
 def test_imu_attitude_bias_event():
@@ -403,6 +489,60 @@ def test_astra_o_hw_preset():
             "joint_frictionloss"} <= set(cfg.events)
 
 
+def _preset_env_cfg(name: str):
+    from quadruped_rl.envs.builder import make_env_cfg
+
+    preset = load_preset(name)
+    task = apply_dotted(load_group("tasks", preset["task_name"]), preset["task"])
+    robot = load_robot(preset["robot"])
+    return preset, task, robot, make_env_cfg(robot, task, num_envs=2)
+
+
+def test_astra_o2_presets():
+    from quadruped_rl.envs import domain_randomization as D
+
+    _, task_u, robot_u, uni = _preset_env_cfg("astra_O2_uniform")
+    preset, task_s, robot_s, step = _preset_env_cfg("astra_O2_step")
+    assert preset["robot"] == "astra_stance3_stepsoft" and task_s == task_u   # only the robot differs
+
+    # O2_uniform rewards (12-07): smoothness costs and the feet_air_time fix
+    r = uni.rewards
+    assert r["torque_rate"].weight == -0.01
+    assert r["feet_impact"].weight == -2.0 and r["feet_impact"].params["k"] == 3.0
+    assert r["feet_air_time"].params["target"] == 0.25
+    assert r["feet_air_time"].params["min_command"] == 0.1
+    assert r["stand_still"].params["min_command"] == 0.03
+    assert {n: (t.weight, t.params) for n, t in step.rewards.items()} == \
+        {n: (t.weight, t.params) for n, t in r.items()}
+
+    # softness: one draw per episode (uniform) vs redrawn at every footstep (step)
+    assert "foot_solref_step" not in uni.events
+    assert uni.events["foot_solref"].params["foot_scale_range"] == (1.0, 1.0)
+    ev = step.events["foot_solref_step"]
+    assert ev.func is D.foot_solref_step and ev.mode == "step"
+    assert ev.params == {"foot_geoms": tuple(robot_s.foot_geoms), "timeconst_range": (0.01, 0.08),
+                         "foot_scale_range": (0.75, 1.33), "sensor_name": "feet_contact"}
+    sol = step.events["foot_solref"]                                  # the reset draw stays
+    assert sol.mode == "reset" and sol.params["foot_scale_range"] == (0.75, 1.33)
+    assert sol.params["timeconst_range"] == (0.01, 0.08)
+    assert "feet_contact" in {s.name for s in step.scene.sensors}
+
+
+def test_builder_adds_the_foot_sensor_for_step_softness():
+    from quadruped_rl.envs.builder import make_env_cfg
+
+    task = load_group("tasks", "flat_velocity")
+    for name in R.NEEDS_SENSOR:                                        # no term needs feet_contact
+        task["rewards"][name] = 0.0
+    task["observations"]["critic"] = [n for n in task["observations"]["critic"] if n != "foot_contacts"]
+    names = lambda cfg: {s.name for s in cfg.scene.sensors}            # noqa: E731
+    assert "feet_contact" not in names(make_env_cfg(load_robot("astra_stance3"), task, num_envs=2))
+    cfg = make_env_cfg(load_robot("astra_stance3_stepsoft"), task, num_envs=2)
+    assert "feet_contact" in names(cfg) and cfg.events["foot_solref_step"].mode == "step"
+    play = make_env_cfg(load_robot("astra_stance3_stepsoft"), task, num_envs=2, play=True)
+    assert "foot_solref_step" in play.events                           # evaluation too, as the reset draw
+
+
 # ---- sim2sim tour, CPU backend, calibration helpers --------------------------------
 
 def test_sim2sim_slow_tour():
@@ -469,10 +609,9 @@ def test_stance3_env_solref_reset_drop_imu_bias_and_ramp():
         assert torch.all(sol[:, :, 0] >= tc_lo - 1e-7) and torch.all(sol[:, :, 0] <= tc_hi + 1e-7)
         assert torch.all(sol[:, :, 1] >= 0.8 - 1e-6) and torch.all(sol[:, :, 1] <= 2.0 + 1e-6)
         assert torch.all(sol[:, :, 1] == sol[:, :1, 1])                   # dampratio per env
-        lo_s, hi_s = robot.domain_randomization["foot_solref_foot_scale"]
-        ratio = sol[:, :, 0].max(dim=1).values / sol[:, :, 0].min(dim=1).values
-        assert torch.all(ratio <= hi_s / lo_s + 1e-4)                     # feet near their env's ground
-        assert torch.any(ratio > 1.01)                                    # feet differ (uneven ground)
+        assert robot.domain_randomization["foot_solref_foot_scale"] == [1.0, 1.0]
+        assert torch.all(sol[:, :, 0] == sol[:, :1, 0])                   # uniform: feet share it
+        # (per-foot factors: test_sample_foot_timeconst)
         assert sol[:, 0, 0].max() - sol[:, 0, 0].min() > 1e-3             # envs differ
 
         # D: after a reset the lowest foot is 2-5 cm above the ground, feet uneven
@@ -533,3 +672,91 @@ def test_sample_foot_timeconst():
     uniform = sample_foot_timeconst(100, 4, (0.01, 0.08), (1.0, 1.0), "cpu")
     assert torch.all(uniform == uniform[:, :1])             # default: the feet share the ground
 
+
+def test_resample_airborne_timeconst():
+    from quadruped_rl.envs.domain_randomization import (resample_airborne_timeconst,
+                                                        sample_foot_timeconst_and_base)
+
+    lo, hi, s_lo, s_hi = 0.01, 0.08, 0.75, 1.33
+    torch.manual_seed(0)
+    n = 2000
+    base = torch.exp(torch.empty(n, 1).uniform_(math.log(lo), math.log(hi)))
+    tc = torch.full((n, 4), 0.05)
+    airborne = torch.zeros(n, 4, dtype=torch.bool)
+    airborne[:, 1] = True
+    airborne[::2, 3] = True
+    out = resample_airborne_timeconst(tc, base, airborne, (lo, hi), (s_lo, s_hi))
+    assert out.shape == (n, 4) and torch.all(tc == 0.05)               # input left alone
+    assert torch.equal(out[~airborne], tc[~airborne])                  # grounded: unchanged
+    b = base.expand(n, 4)[airborne]
+    air = out[airborne]
+    assert torch.all(air >= lo) and torch.all(air <= hi)
+    assert torch.all(air >= torch.clamp(b * s_lo, lo, hi) - 1e-7)
+    assert torch.all(air <= torch.clamp(b * s_hi, lo, hi) + 1e-7)
+    assert air.unique().numel() > 0.9 * air.numel()                    # fresh draws, not one value
+    # a mid-range base never clamps: the factor alone sets the spread
+    mid = resample_airborne_timeconst(tc, torch.full((n, 1), 0.03), torch.ones(n, 4, dtype=torch.bool),
+                                      (lo, hi), (s_lo, s_hi))
+    assert mid.min() >= 0.03 * s_lo - 1e-7 and mid.max() <= 0.03 * s_hi + 1e-7
+    assert mid.min() < 0.03 * 0.8 and mid.max() > 0.03 * 1.25
+    # the reset draw exposes its ground timeconst: tc = clamp(base x factor)
+    tc, base = sample_foot_timeconst_and_base(1000, 4, (lo, hi), (s_lo, s_hi), "cpu")
+    assert tc.shape == (1000, 4) and base.shape == (1000, 1)
+    assert torch.all(base >= lo) and torch.all(base <= hi)
+    assert torch.all(tc >= torch.clamp(base * s_lo, lo, hi) - 1e-7)
+    assert torch.all(tc <= torch.clamp(base * s_hi, lo, hi) + 1e-7)
+
+
+@pytest.mark.sim
+def test_stepsoft_env_redraws_airborne_feet_only():
+    """A small CPU env of astra_stance3_stepsoft: after the set-down reset every foot is in the
+    air and gets a new softness; once down, a foot keeps its value; all values stay within
+    the episode's ground timeconst x [0.75, 1.33], clamped to the range."""
+    from quadruped_rl.envs import domain_randomization as D
+    from quadruped_rl.envs.builder import make_env
+
+    robot = load_robot("astra_stance3_stepsoft")
+    rand = robot.domain_randomization
+    lo, hi = rand["foot_solref_timeconst"]
+    s_lo, s_hi = rand["foot_solref_foot_scale"]
+    n = 4
+    env = make_env(robot, load_group("tasks", "flat_velocity"), num_envs=n, device="cpu", seed=0,
+                   play=True)
+    try:
+        ent = env.scene["robot"]
+        local, _ = ent.find_geoms([re.escape(g) for g in robot.foot_geoms], preserve_order=True)
+        feet = ent.indexing.geom_ids[local].to(env.device).long()
+        env.reset()
+        base = env._foot_timeconst_base.clone()
+        assert base.shape == (n, 1) and torch.all(base >= lo - 1e-7) and torch.all(base <= hi + 1e-7)
+
+        def solref():
+            sol = env.sim.model.geom_solref[:, feet].clone()             # [n, 4, 2]
+            tc = sol[:, :, 0]
+            assert torch.all(tc >= lo - 1e-7) and torch.all(tc <= hi + 1e-7)
+            assert torch.all(tc >= torch.clamp(base * s_lo, lo, hi) - 1e-6)
+            assert torch.all(tc <= torch.clamp(base * s_hi, lo, hi) + 1e-6)
+            return sol
+
+        sol0 = solref()
+        zeros = torch.zeros(n, env.action_manager.total_action_dim, device=env.device)
+        env.step(zeros)                     # set-down from 2-5 cm: all feet still airborne
+        sol1 = solref()
+        assert (sol1[:, :, 0] != sol0[:, :, 0]).any()
+        assert torch.equal(sol1[:, :, 1], sol0[:, :, 1])                # dampratio unchanged
+
+        sensor = env.scene["feet_contact"]
+        cols, _ = D._sensor_foot_columns(env, sensor, "feet_contact", tuple(robot.foot_geoms))
+        prev, landed = sol1, False
+        for _ in range(30):
+            env.step(zeros)
+            sol = solref()
+            contact = (sensor.data.found > 0)[:, cols]                  # [n, 4], YAML foot order
+            landed |= bool(contact.any())
+            assert torch.equal(sol[:, :, 0][contact], prev[:, :, 0][contact])   # down: kept
+            assert torch.equal(sol[:, :, 1], sol0[:, :, 1])
+            prev = sol
+        assert landed
+        torch.testing.assert_close(env._foot_timeconst_base, base)     # the mean is per episode
+    finally:
+        env.close()

@@ -68,6 +68,29 @@ State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The 
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
 
+### astra_O2_uniform / astra_O2_step (12-07): next runs, 1500 iterations each, not yet trained
+
+Added after the user saw snappy, power-spiking steps: torque_rate -0.01 (ramped as I) and
+feet_impact -2.0 at k=3 in O2_uniform (both 0 in O_hw). O2_step = O2_uniform on
+robots/astra_stance3_stepsoft (`foot_solref_resample: step`): the step event
+`foot_solref_step` redraws an airborne foot's timeconst as the episode's base x
+foot_scale [0.75, 1.33]; contact from feet_contact `found > 0`, columns mapped by
+primary_names. Tiled terrain softness was rejected (one ground geom; heightfields cannot
+vary solref). Reviewed diff; only py_compile run.
+
+
+astra_O_hw finished 3000 iterations with no falls, but jittered and kept feet off the
+ground (user video). Causes:
+- feet_air_time: (t_air - 0.5) per touchdown, gated at min_command 0.03, so slow short steps
+  scored negative. O2: air_time_target 0.25 and a new `reward_params.air_time_min_command`
+  0.1 (builder; null falls back to min_command).
+- Per-foot softness [0.75, 1.33] sticks to the foot. It is now uniform in astra_stance3.
+Ladders ran at the course's 0.8 m/s against a 0.3 m/s policy (0 falls, all time-outs or
+stuck); rerun at --speed 0.25. Colleague's PR #4 (sim2sim --course, watch_course.py),
+merged at 2a45d1d: reviewed, additive, and the conflict resolution keeps both sides.
+Untested since: test updates and the builder change (WSL wedged). Commands are in
+docs/my_tasks.md.
+
 ### Hardware feedback retrain (astra_O_hw), from 2026-12-06: checked; user training
 
 Check results (the user ran them; logs in `outputs/debug/checks_1206/`):
