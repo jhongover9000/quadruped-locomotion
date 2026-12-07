@@ -4,8 +4,10 @@ If it fails here, it has overfit to simulator quirks and will not survive hardwa
     python scripts/sim2sim.py outputs/ppo/rough_velocity/<run>/ [--checkpoint model_1500.pt]
     python scripts/sim2sim.py --release policies/released/<name>/
     python scripts/sim2sim.py <run> --check-obs        # observation self-check only
-    python scripts/sim2sim.py --release policies/released/<name>/ --tour slow \\
+    python scripts/sim2sim.py --release policies/released/<name>/ --tour slow \
         --robot-config configs/robots/astra_stance2.yaml --foot-timeconst 0.1 --out <dir>
+    python scripts/sim2sim.py --release <dir> --course gauntlet          # rough terrain
+    python scripts/sim2sim.py --release <dir> --course ladders --ladder stairs [--speed 0.6]
 
 What runs is what will run on the robot: the exported ONNX policy (a run is exported to a
 temporary file first), deploy/obs_builder.py, deploy/safety.py and deploy/policy_runner.py at
@@ -28,9 +30,21 @@ Before the tour, the observation self-check (``--check-obs`` runs only it): at s
 states the deployment observation (backend read_state -> ObservationBuilder) must equal the
 training environment's actor observation (mjlab on the CPU) within 1e-5.
 
+``--course NAME`` replaces the tour with an evaluation course (configs/courses/NAME.yaml, the
+fixed terrain scripts/course.py scores on the GPU; a gauntlet, or one ladder of a ladders
+course with --ladder): the course's lane is compiled into the CPU model in place of the flat
+plane (envs/backends/mujoco_cpu.py, CourseLane) and the robot, spawned at the lane start,
+is driven along +x by the GPU evaluation's lane-following controller at the course's speed
+(--speed overrides). After a fall, a safety trip or getting stuck it is respawned at the
+start of the next section, so every section is tried. Per section: how the robot got there,
+the distance reached, cleared or not, falls, trips, stuck, time, speed, tracking RMSE, and
+knee RMS and peak torque against the continuous rating; plus the clean-run distance (to the
+first failure, the GPU evaluation's measure) and an event list.
+
 Writes <run>/sim2sim/<time>/summary.txt and summary.json (--release: the release's source run
-if it exists, else <release>/sim2sim/; --out overrides). Exit code 1 on a fall, a safety trip
-or a failed check.
+if it exists, else <release>/sim2sim/; --out overrides; --course adds _<course> to <time>).
+Exit code 1 on a fall, a safety trip or a failed check (--course: also on getting stuck or not
+reaching the finish line).
 """
 
 from __future__ import annotations
@@ -72,8 +86,14 @@ SLOW_TOUR = [
     (4.0, 0.0, 0.0, 0.0, "stop"),
 ]
 TOURS = {"default": TOUR, "slow": SLOW_TOUR}
-SETTLE_S = 1.0         # excluded from the RMSE and torque stats at each segment start / reset
-FALL_HEIGHT = 0.15      # m: trunk below this also counts as a fall
+SETTLE_S = 1.0          # excluded from the RMSE and torque stats at each segment start / reset
+FALL_HEIGHT = 0.15      # m: trunk below this (above the ground under it) also counts as a fall
+
+# --course
+SPAWN_SETTLE_S = 1.0    # standing (zero command) after every spawn; not in the section stats
+STUCK_WINDOW_S = 10.0   # stuck: the furthest x grows less than STUCK_PROGRESS_M in this window
+STUCK_PROGRESS_M = 0.3  # (a course's outcome.stuck_window_s / stuck_progress_m override them)
+RESPAWN_IN_M = 0.05     # a respawn puts the rearmost foot this far into the next section
 
 
 def load_inputs(args) -> dict:
@@ -235,6 +255,358 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---- --course: an evaluation course instead of the flat tour --------------------------
+
+def load_course_arg(name: str, ladder: str | None = None) -> tuple[dict, str]:
+    """(gauntlet course dict, label) for ``--course`` / ``--ladder``."""
+    from quadruped_rl.envs import courses as C
+
+    course = C.load_course(name)
+    label = Path(name).stem if Path(name).suffix in (".yaml", ".yml") else str(name)
+    if course["kind"] == "ladders":
+        if not ladder:
+            raise ValueError(f"course '{label}' is a ladders course: give --ladder, one of "
+                             f"{C.ladder_names(course)}")
+        course, label = C.ladder_course(course, ladder), f"{label}/{ladder}"
+    elif ladder:
+        raise ValueError("--ladder goes with a ladders course")
+    if course["kind"] != "gauntlet":
+        raise ValueError(f"sim2sim runs gauntlet courses and ladders, not kind "
+                         f"'{course['kind']}' ({label})")
+    return course, label
+
+
+def run_course(inputs: dict, course: dict, speed: float | None = None,
+               progress: bool = True) -> dict:
+    """Drive the policy along one lane of ``course`` (a gauntlet) to its finish line.
+
+    The command comes from the GPU course evaluation's controller
+    (evaluation/courses.GauntletController: lane following along +x at the course's speed,
+    clipped to the trained command range). The robot stands for SPAWN_SETTLE_S after every
+    spawn. A fall (a trunk geom touching anything, or the trunk FALL_HEIGHT above the
+    ground under it), a safety trip, or getting stuck (STUCK_WINDOW_S without
+    STUCK_PROGRESS_M of new progress) is charged to the furthest section the trunk entered
+    since its spawn (as the GPU evaluation does). The robot is then respawned at the start
+    of the next section, so every section is tried; the simulation is deterministic, so
+    trying the same section again from the same pose would repeat the result.
+    """
+    from quadruped_rl.deploy.policy_runner import PolicyRunner
+    from quadruped_rl.deploy.safety import SafetyLayer
+    from quadruped_rl.envs.backends.mujoco_cpu import CourseLane, MujocoCpuBackend
+    from quadruped_rl.evaluation import courses as E
+    from quadruped_rl.robots import robot_from_dict
+
+    spec, config = inputs["spec"], inputs["config"]
+    robot = robot_from_dict(config["robot"])
+    backend = MujocoCpuBackend(robot, config["task"], convention="motor", course=course)
+    lane = CourseLane(course, backend)
+    safety = SafetyLayer(spec)
+    runner = PolicyRunner(inputs["onnx"], spec, backend, safety)
+    dt = runner.dt
+    ctrl = E.GauntletController(course, 1, E.command_ranges(config["task"]), dt, speed=speed)
+    names = spec["joints"]["names"]
+    calf = [i for i, n in enumerate(names) if "calf" in n]
+    cont = spec["actuator"].get("continuous_torque") or [None] * len(names)
+    outcome = course.get("outcome") or {}
+    stuck_steps = int(round(float(outcome.get("stuck_window_s", STUCK_WINDOW_S)) / dt))
+    stuck_progress = float(outcome.get("stuck_progress_m", STUCK_PROGRESS_M))
+    settle_steps = int(round(SPAWN_SETTLE_S / dt))
+    max_steps = int(round(ctrl.time_limit_s / dt))
+    sections = lane.sections
+    acc = [{"entry": None, "x_max": None, "cleared": False, "falls": 0, "trips": [], "stuck": 0,
+            "time": 0.0, "vx": [], "v_err": [], "w_err": [], "lat": [], "tau": [],
+            "clamped_limit": 0, "clamped_rate": 0} for _ in sections]
+    events, all_obs = [], []
+    st: dict = {}
+
+    def spawn(x: float, entry: str) -> None:
+        k = lane.section_at(x)
+        pos, quat = lane.spawn_pose(x, float(ctrl.yaw_des[k]),
+                                    clearance=0.0 if entry == "start" else 0.02)
+        backend.reset(pos, quat)
+        safety.reset()
+        runner.last_action[:] = 0.0
+        if acc[k]["entry"] is None:
+            acc[k]["entry"] = entry
+        st.update(k_seen=k, x_far=x, since_spawn=0, far_log=[])
+
+    def respawn_x(k: int) -> float | None:
+        """Course x of a respawn at the start of section k: the rearmost foot RESPAWN_IN_M
+        into it (None past the finish line)."""
+        if k >= len(sections):
+            return None
+        yaw = float(ctrl.yaw_des[k])
+        c, s = np.cos(yaw), np.sin(yaw)
+        back = -float(np.min(c * lane.feet_b[:, 0] - s * lane.feet_b[:, 1]))
+        x = sections[k].x0 + back + RESPAWN_IN_M
+        return x if x < lane.finish_x else None
+
+    spawn(lane.spawn_x, "start")
+    finished, first_failure, end_reason = False, None, "time limit"
+    step = 0
+    for step in range(max_steps):
+        settling = st["since_spawn"] < settle_steps
+        pos = backend.base_pos()
+        yaw = float(E.yaw_from_quat(backend.base_quat()))
+        cmd = np.zeros(3) if settling else ctrl.command(pos[None], np.array([yaw]))[0]
+        runner.command = cmd
+        backend.torque_log.clear()
+        rec = runner.step()
+        all_obs.append(rec.obs)
+        st["since_spawn"] += 1
+        t = (step + 1) * dt
+
+        pos = backend.base_pos()
+        x = lane.course_x(pos)
+        k = lane.section_at(x)
+        a = acc[k]
+        if a["entry"] is None:
+            a["entry"] = "walked"
+        for j in range(st["k_seen"], k):              # walked past the end of these
+            acc[j]["cleared"] = True
+        st["k_seen"] = max(st["k_seen"], k)
+        a["x_max"] = x if a["x_max"] is None else max(a["x_max"], x)
+        a["clamped_limit"] += rec.safety.clamped_limit
+        a["clamped_rate"] += rec.safety.clamped_rate
+        if not settling:
+            v_b = backend.base_lin_vel_b()
+            a["time"] += dt
+            a["vx"].append(float(backend.data.qvel[backend.free_v]))     # world +x
+            a["v_err"].append(v_b[:2] - cmd[:2])
+            a["w_err"].append(backend.base_ang_vel_b()[2] - cmd[2])
+            a["lat"].append(pos[1] - lane.lane_y)
+            a["tau"].extend(backend.torque_log)
+        st["x_far"] = max(st["x_far"], x)
+        k_far = lane.section_at(st["x_far"])
+
+        if x >= lane.finish_x:                         # the finish line is in the last section
+            a["cleared"] = True
+            finished, end_reason = True, "finished"
+            break
+        height = float(pos[2] - lane.ground(pos[0], pos[1]))
+        contact = backend.base_contact()
+        fell = contact or height < FALL_HEIGHT
+        stuck = False
+        if not settling:
+            st["far_log"].append(st["x_far"])
+            log = st["far_log"]
+            stuck = len(log) > stuck_steps and log[-1] - log[-1 - stuck_steps] < stuck_progress
+        if not (fell or rec.safety.tripped or stuck):
+            continue
+        what = []
+        if fell:
+            acc[k_far]["falls"] += 1
+            what.append("fall (" + ("trunk contact" if contact else
+                                    f"trunk {height:.2f} m above the ground") + ")")
+        if rec.safety.tripped:
+            acc[k_far]["trips"].append(rec.safety.reason)
+            what.append(f"safety trip ({rec.safety.reason})")
+        if stuck and not (fell or rec.safety.tripped):
+            acc[k_far]["stuck"] += 1
+            what.append(f"stuck (< {stuck_progress:g} m in {stuck_steps * dt:.0f} s)")
+        feet = sorted({lane.section_at(lane.course_x(p)) for p in backend.foot_positions()})
+        ev = {"t_s": t, "kind": ", ".join(what), "section": sections[k_far].label, "x_m": x,
+              "x_far_m": st["x_far"], "while_settling": settling,
+              "feet_sections": [sections[j].label for j in feet]}
+        if first_failure is None:
+            first_failure = ev
+        nxt = respawn_x(k_far + 1)
+        ev["respawn_section"] = None if nxt is None else sections[lane.section_at(nxt)].label
+        ev["respawn_x_m"] = nxt
+        events.append(ev)
+        if progress:
+            print(f"  {t:7.1f} s  {ev['kind']} in '{ev['section']}' at x = {x:.2f} m"
+                  + (f" -> respawn in '{ev['respawn_section']}' at x = {nxt:.2f} m"
+                     if nxt is not None else " -> no section left"), flush=True)
+        if nxt is None:
+            end_reason = "no section left after the last failure"
+            break
+        spawn(nxt, "respawn")
+    else:
+        end_reason = "time limit"
+        events.append({"t_s": max_steps * dt, "kind": f"time limit ({ctrl.time_limit_s:.0f} s)",
+                       "section": sections[lane.section_at(st["x_far"])].label,
+                       "x_m": lane.course_x(backend.base_pos()), "x_far_m": st["x_far"],
+                       "while_settling": False, "feet_sections": [],
+                       "respawn_section": None, "respawn_x_m": None})
+    rows = [_course_section_stats(s, a, calf, cont, lane.finish_x if s is sections[-1] else s.x1)
+            for s, a in zip(sections, acc)]
+    if progress:
+        for r in rows:
+            print(f"  {r['label']:<20} {r['entry'] or '-':<8} reached {_fmt(r['reached_m'], '.2f')}"
+                  f"/{r['length_m']:.2f}  {'cleared' if r['cleared'] else '       '}  falls "
+                  f"{r['falls']}  trips {len(r['trips'])}  stuck {r['stuck']}  knee rms "
+                  f"{_fmt(r['knee_rms'], '.2f')} peak {_fmt(r['knee_peak'], '.2f')}", flush=True)
+    return {"sections": rows, "events": events, "finished": finished, "end_reason": end_reason,
+            "first_failure": first_failure, "sim_time_s": (step + 1) * dt,
+            "obs": np.asarray(all_obs, dtype=np.float32), "overruns": runner.stats.overruns,
+            "steps": runner.stats.steps, "speed": float(ctrl.gains["speed"]),
+            "gains": dict(ctrl.gains), "time_limit_s": ctrl.time_limit_s,
+            "finish_x_m": lane.finish_x, "spawn_x_m": lane.spawn_x,
+            "mean_compute_ms": 1e3 * runner.stats.total_compute_s / max(1, runner.stats.steps)}
+
+
+def _fmt(v, fmt: str, width: int = 0) -> str:
+    s = "-" if v is None or (isinstance(v, float) and not np.isfinite(v)) else format(v, fmt)
+    return s.rjust(width) if width else s
+
+
+def _course_section_stats(s, a: dict, calf: list[int], cont, end_x: float) -> dict:
+    """One section's row. ``end_x``: where it counts as cleared (the finish line in the last
+    section). Time, speed, tracking and torques cover the walking steps with the trunk in
+    the section (not the standing after a spawn)."""
+    tau = np.asarray(a["tau"]).reshape(-1, len(cont))
+    knee = tau[:, calf]
+    knee_rms = np.sqrt(np.mean(knee ** 2, axis=0)) if len(knee) else None
+    knee_cont = [cont[i] for i in calf]
+    v = np.asarray(a["v_err"]).reshape(-1, 2)
+    w = np.asarray(a["w_err"])
+    length = end_x - s.x0
+    reached = (length if a["cleared"] else
+               None if a["x_max"] is None else float(np.clip(a["x_max"] - s.x0, 0.0, length)))
+    return {
+        "label": s.label, "type": s.type, "friction": s.friction, "x0_m": s.x0,
+        "length_m": length, "entry": a["entry"], "reached_m": reached, "cleared": a["cleared"],
+        "falls": a["falls"], "trips": a["trips"], "stuck": a["stuck"],
+        "time_s": a["time"] if len(v) else None,
+        "mean_speed": float(np.mean(a["vx"])) if a["vx"] else None,
+        "rmse_xy": float(np.sqrt(np.mean(np.sum(v ** 2, axis=1)))) if len(v) else None,
+        "rmse_wz": float(np.sqrt(np.mean(w ** 2))) if len(w) else None,
+        "lateral_max_m": float(np.max(np.abs(a["lat"]))) if a["lat"] else None,
+        "knee_rms": float(np.max(knee_rms)) if knee_rms is not None else None,
+        "knee_rms_per_leg": None if knee_rms is None else knee_rms.tolist(),
+        "knee_peak": float(np.max(np.abs(knee))) if len(knee) else None,
+        "knee_continuous_rating": knee_cont[0] if knee_cont and len(set(knee_cont)) == 1 else knee_cont,
+        "clamped_limit": a["clamped_limit"], "clamped_rate": a["clamped_rate"],
+        "samples": len(v),
+    }
+
+
+def format_course_summary(meta: dict, result: dict) -> str:
+    rows, ff = result["sections"], result["first_failure"]
+    rating = meta.get("knee_rating")
+    cleared = sum(r["cleared"] for r in rows)
+    g = result["gains"]
+    lines = [f"Policy: {meta['label']}",
+             f"ONNX: {meta['onnx']}   checkpoint: {meta.get('checkpoint')}",
+             f"Robot: {meta['robot']}   plain MuJoCo {meta['mujoco']} (CPU mj_step), course "
+             f"{meta['course']} ({meta['course_length_m']:.1f} m, one lane, seed "
+             f"{meta['course_seed']}), nominal model, no randomization, no delay",
+             f"Control {meta['control_hz']:.0f} Hz, physics {meta['physics_dt']} s, actuator "
+             f"{meta['actuator']} (PD + torque-speed clip in numpy every physics step)",
+             f"Observation self-check: {meta['check_obs']}",
+             f"ONNX vs PyTorch on the run's observations: {meta.get('onnx_vs_torch')}",
+             f"Driving: lane following along +x at {result['speed']:.2f} m/s (scripts/course.py's "
+             f"controller: vy = -{g['k_y']:g} x lateral error, wz = {g['k_yaw']:g} x heading "
+             f"error), standing {SPAWN_SETTLE_S:.0f} s after every spawn; start at x = "
+             f"{result['spawn_x_m']:.1f} m, finish line at x = {result['finish_x_m']:.1f} m",
+             f"Outcome: {'finished' if result['finished'] else 'did not finish: ' + result['end_reason']}"
+             f" after {result['sim_time_s']:.1f} s simulated; {cleared} of {len(rows)} sections "
+             f"cleared",
+             "Without respawns: " + ("finished with no fall, trip or stuck" if ff is None else
+                                     f"reached x = {ff['x_far_m']:.2f} m, ended by a "
+                                     f"{ff['kind']} in '{ff['section']}'"),
+             f"Total falls: {meta['falls']}   safety trips: {meta['trips']}   stuck: "
+             f"{meta['stuck']}   respawns: {meta['respawns']}   control overruns: "
+             f"{meta['overruns']}",
+             "",
+             f"{'section':<20}{'type':<8}{'mu':>5}{'entry':>9}{'reached m':>13}{'cleared':>9}"
+             f"{'time s':>8}{'speed':>7}{'rmse xy':>9}{'falls':>7}{'trips':>7}{'stuck':>7}"
+             f"{'knee rms':>10}{'knee peak':>11}"]
+    for r in rows:
+        rated = isinstance(rating, (int, float)) and r["knee_rms"] is not None
+        star = "*" if rated and r["knee_rms"] > rating else " "
+        reached = f"{_fmt(r['reached_m'], '.2f')}/{r['length_m']:.2f}"
+        lines.append(f"{r['label']:<20}{r['type']:<8}{r['friction']:5.2f}{r['entry'] or '-':>9}"
+                     f"{reached:>13}{'yes' if r['cleared'] else 'no':>9}"
+                     f"{_fmt(r['time_s'], '.1f', 8)}{_fmt(r['mean_speed'], '.2f', 7)}"
+                     f"{_fmt(r['rmse_xy'], '.3f', 9)}{r['falls']:7d}{len(r['trips']):7d}"
+                     f"{r['stuck']:7d}{_fmt(r['knee_rms'], '.2f', 9)}{star}"
+                     f"{_fmt(r['knee_peak'], '.2f', 11)}")
+    lines += ["",
+              "Columns: entry = how the trunk got into the section (start, walked in from the "
+              "previous one, or respawn after a failure there); reached = furthest trunk x into "
+              "the section / its length (to the finish line in the last one); cleared = the "
+              "trunk walked past its end.",
+              "time s, speed (mean world vx, m/s), rmse xy (planar velocity vs command, trunk "
+              "frame) and the knee torques cover the walking steps in the section, not the "
+              f"standing after a spawn. falls / trips / stuck are charged to the furthest "
+              "section entered since the last spawn.",
+              "Knee = calf joints, N m, from the applied motor torque at every physics step; rms "
+              "is the largest over the four legs, peak the largest |torque|.",
+              f"* knee RMS above the continuous rating ({rating} N m)."]
+    if result["events"]:
+        lines.append("Events:")
+        for e in result["events"]:
+            then = (f" -> respawn in '{e['respawn_section']}' at x = {e['respawn_x_m']:.2f} m"
+                    if e["respawn_x_m"] is not None else
+                    "" if e["kind"].startswith("time limit") else " -> no section left")
+            feet = e.get("feet_sections") or []
+            on = (f", feet on {', '.join(repr(f) for f in feet)}"
+                  if feet and feet != [e["section"]] else "")
+            lines.append(f"  {e['t_s']:7.1f} s  {e['kind']} in '{e['section']}' at x = "
+                         f"{e['x_m']:.2f} m (furthest {e['x_far_m']:.2f} m{on})"
+                         + (" while standing after a spawn" if e["while_settling"] else "") + then)
+    clamps = [(r["label"], r["clamped_limit"], r["clamped_rate"]) for r in rows
+              if r["clamped_limit"] or r["clamped_rate"]]
+    if clamps:
+        lines.append("Safety clamps (joint-steps clamped by limit / by rate): " + "; ".join(
+            f"{lab} {a}/{b}" for lab, a, b in clamps))
+    return "\n".join(lines) + "\n"
+
+
+def course_main(inputs: dict, course: dict, course_label: str, speed: float | None, out: Path,
+                check: dict | None, check_text: str, stamp: str) -> int:
+    import mujoco
+
+    from quadruped_rl.deploy import export
+    from quadruped_rl.envs import courses as C
+    from quadruped_rl.robots import robot_from_dict
+
+    spec, config = inputs["spec"], inputs["config"]
+    robot = robot_from_dict(config["robot"])
+    print(f"Course {course_label} in plain MuJoCo ({C.course_length(course):.1f} m) ...", flush=True)
+    result = run_course(inputs, course, speed=speed)
+    rows = result["sections"]
+    onnx_vs_torch = None
+    if inputs["checkpoint"] is not None:
+        try:
+            v = export.verify(inputs["onnx"], inputs["checkpoint"], obs=result["obs"], n=200,
+                              config=config)
+            onnx_vs_torch = f"max |diff| {v['max_abs_diff_real']:.2e} on {v['n_real']} observations"
+        except export.ExportError as e:
+            onnx_vs_torch = f"FAIL: {e}"
+    falls = sum(r["falls"] for r in rows)
+    trips = sum(len(r["trips"]) for r in rows)
+    stuck = sum(r["stuck"] for r in rows)
+    meta = {"label": inputs["label"], "onnx": str(inputs["onnx"]),
+            "checkpoint": None if inputs["checkpoint"] is None else str(inputs["checkpoint"]),
+            "robot": robot.name, "mujoco": mujoco.__version__,
+            "control_hz": spec["timing"]["control_hz"], "physics_dt": spec["timing"]["physics_dt"],
+            "actuator": robot.actuator.model, "check_obs": check_text,
+            "onnx_vs_torch": onnx_vs_torch, "falls": falls, "trips": trips, "stuck": stuck,
+            "respawns": sum(e["respawn_x_m"] is not None for e in result["events"]),
+            "overruns": result["overruns"], "knee_rating": rows[0]["knee_continuous_rating"],
+            "mean_compute_ms": result["mean_compute_ms"], "stamp": stamp,
+            "source": spec["source"], "course": course_label,
+            "course_length_m": C.course_length(course), "course_seed": course.get("seed"),
+            "finished": result["finished"], "end_reason": result["end_reason"],
+            "first_failure": result["first_failure"], "sim_time_s": result["sim_time_s"],
+            "speed": result["speed"], "time_limit_s": result["time_limit_s"]}
+    text = format_course_summary(meta, result)
+    (out / "summary.txt").write_text(text)
+    (out / "summary.json").write_text(json.dumps(
+        {"meta": meta, "sections": rows, "events": result["events"], "course": course,
+         "check_obs": None if check is None else {k: v for k, v in check.items() if k != "samples"}},
+        indent=2, default=float))
+    print()
+    print(text)
+    print(f"Wrote {out / 'summary.txt'} and summary.json")
+    failed = (not result["finished"] or falls > 0 or trips > 0 or stuck > 0
+              or (check is not None and not check["ok"]) or (onnx_vs_torch or "").startswith("FAIL"))
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run_dir", nargs="?", type=Path, help="training run directory")
@@ -252,6 +624,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--foot-timeconst", type=float, nargs="+", metavar="S",
                    help="soft ground: foot contact solref timeconst, s (0.01 = the training's "
                         "rigid); one value, or four (FR FL RR RL) for uneven ground")
+    p.add_argument("--course", help="instead of the flat tour, drive along an evaluation course: "
+                   "configs/courses/<name>.yaml (gauntlet, gauntlet_graded, ...) or a YAML path")
+    p.add_argument("--ladder", help="with a ladders course: which ladder")
+    p.add_argument("--speed", type=float,
+                   help="with --course: travel speed, m/s (default: the course's controller.speed)")
     args = p.parse_args(argv)
     if args.foot_timeconst is not None:
         if len(args.foot_timeconst) not in (1, 4):
@@ -260,6 +637,14 @@ def main(argv: list[str] | None = None) -> int:
                                else list(args.foot_timeconst))
     if (args.run_dir is None) == (args.release is None):
         p.error("give a run directory or --release DIR (one of them)")
+    if (args.ladder or args.speed is not None) and not args.course:
+        p.error("--ladder and --speed go with --course")
+    course = course_label = None
+    if args.course and not args.check_obs:
+        try:
+            course, course_label = load_course_arg(args.course, args.ladder)
+        except (ValueError, FileNotFoundError, KeyError) as e:
+            p.error(str(e))
 
     import mujoco
 
@@ -277,7 +662,9 @@ def main(argv: list[str] | None = None) -> int:
     robot = robot_from_dict(config["robot"])
     tour = TOURS[args.tour]
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    out = args.out or inputs["out_root"] / (stamp + ("_check_obs" if args.check_obs else ""))
+    suffix = ("_check_obs" if args.check_obs else
+              "" if course is None else "_" + course_label.replace("/", "_"))
+    out = args.out or inputs["out_root"] / (stamp + suffix)
     out.mkdir(parents=True, exist_ok=True)
 
     check = None
@@ -296,6 +683,8 @@ def main(argv: list[str] | None = None) -> int:
         (out / "check_obs.json").write_text(json.dumps(check, indent=2))
         print(f"Wrote {out / 'check_obs.json'}")
         return 0 if check["ok"] else 1
+    if course is not None:
+        return course_main(inputs, course, course_label, args.speed, out, check, check_text, stamp)
 
     print(f"Tour '{args.tour}' in plain MuJoCo ({sum(t[0] for t in tour):.0f} s"
           + ("" if args.foot_timeconst is None else f", foot timeconst {_fmt_tc(args.foot_timeconst)} s")

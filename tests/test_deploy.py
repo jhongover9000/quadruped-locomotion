@@ -430,6 +430,124 @@ def test_observation_builder_matches_training_env():
     assert not check_observations(robot, config["task"], bad, n_states=2)["ok"]
 
 
+# ---- plain MuJoCo backend on an evaluation course (sim2sim.py --course) -------------
+
+RELEASE = ROOT / "policies" / "released" / "ppo_rough_astra_v1"
+needs_release = pytest.mark.skipif(
+    not (RELEASE / "policy.onnx").exists() or (RELEASE / "policy.onnx").stat().st_size < 10_000,
+    reason="release policy not checked out (git lfs pull?)")
+
+
+def _release_config():
+    from quadruped_rl.robots import robot_from_dict
+
+    config = export.load_config(RELEASE / "config.yaml")
+    return config, robot_from_dict(config["robot"])
+
+
+def test_mujoco_cpu_backend_builds_a_course():
+    """The gauntlet lane is compiled into the CPU model where mjlab's generator puts it
+    (CourseLane's frame), with the course friction; spawn poses stand on it."""
+    mujoco = pytest.importorskip("mujoco")
+    pytest.importorskip("mjlab")
+    from quadruped_rl.envs import courses as C
+    from quadruped_rl.envs.backends.mujoco_cpu import CourseLane, MujocoCpuBackend, build_mj_model
+
+    config, robot = _release_config()
+    course = C.load_course("gauntlet")
+    backend = MujocoCpuBackend(robot, config["task"], course=course)
+    lane = CourseLane(course, backend)
+    m, d = backend.model, backend.data
+    assert lane.x0 == pytest.approx(-C.course_length(course) / 2) and lane.lane_y == 0.0
+    prims = C.lane_primitives(course)
+    for k, p in enumerate(prims):
+        g = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"course_l0_{k}")
+        assert g >= 0 and m.geom_friction[g, 0] == pytest.approx(p.friction)
+    flat = build_mj_model(robot, config["task"])
+    assert not any(flat.geom(i).name.startswith("course") for i in range(flat.ngeom))
+
+    # ground under the lane (rays from above, beside the robot) == the course profile
+    gid = np.zeros(1, np.int32)
+    for s in lane.sections:
+        if s.type in ("rough", "blocks"):
+            continue
+        x = s.x0 + 0.5 * s.length + 0.01
+        y = lane.lane_y + 0.6
+        dist = mujoco.mj_ray(m, d, np.array([lane.x0 + x, y, 5.0]), np.array([0.0, 0.0, -1.0]),
+                             None, 1, -1, gid)
+        assert 5.0 - dist == pytest.approx(float(lane.ground(lane.x0 + x, y)), abs=1e-5), s.label
+        # (a wave heightfield is piecewise linear between its nodes)
+        assert 5.0 - dist == pytest.approx(float(C.nominal_height(lane.sections, x)), abs=1e-3)
+    assert float(lane.ground(lane.x0 - 3.0, 0.0)) == 0.0          # the border, off the lane
+
+    # lane start: as the flat spawn, at the lane origin; feet on the ground
+    pos, quat = lane.spawn_pose(lane.spawn_x, clearance=0.0)
+    np.testing.assert_allclose(pos, [lane.x0 + lane.spawn_x, 0.0, robot.base_height_nominal], atol=1e-3)
+    np.testing.assert_allclose(quat, [1, 0, 0, 0], atol=1e-12)
+    # on the 20 deg incline and the first stairs tread: tilted with the slope / level, every
+    # foot at or above the ground, the lowest one at the clearance
+    radius = m.geom_size[backend.foot_geom_ids[0]][0]
+    for label, tilt in (("incline 20", 20.0), ("stairs up", 0.0), ("blocks", 0.0)):
+        s = next(s for s in lane.sections if s.label == label)
+        pos, quat = lane.spawn_pose(s.x0 + 0.4, clearance=0.02)
+        backend.reset(pos, quat)
+        assert lane.section_at(lane.course_x(backend.base_pos())) == s.index
+        rot = d.xmat[backend.trunk_id].reshape(3, 3)
+        assert np.degrees(np.arcsin(rot[2, 0])) == pytest.approx(tilt, abs=1e-6)   # nose up
+        feet = backend.foot_positions()
+        gap = feet[:, 2] - radius - lane.ground(feet[:, 0], feet[:, 1])
+        assert gap.min() == pytest.approx(0.02, abs=1e-6), label
+        assert not backend.base_contact()
+
+
+def test_sim2sim_course_argument():
+    script = _load_script("sim2sim")
+    course, label = script.load_course_arg("gauntlet")
+    assert course["kind"] == "gauntlet" and label == "gauntlet"
+    course, label = script.load_course_arg("ladders", "stairs")
+    assert course["kind"] == "gauntlet" and label == "ladders/stairs"
+    with pytest.raises(ValueError, match="--ladder"):
+        script.load_course_arg("ladders")
+    with pytest.raises(ValueError, match="beacon"):
+        script.load_course_arg("beacon")
+
+
+@needs_release
+def test_sim2sim_course_run_respawns_past_a_failure():
+    """The released policy on a short course with a 0.5 m wall it cannot climb: the failure
+    is recorded, the robot respawns on top of the wall and walks to the finish line."""
+    import argparse
+
+    pytest.importorskip("mjlab")
+    from quadruped_rl.envs import courses as C
+
+    script = _load_script("sim2sim")
+    course = C.load_course("gauntlet")
+    course["sections"] = [
+        {"type": "flat", "length_m": 2.0, "label": "start"},
+        {"type": "stairs", "n": 3, "rise_m": 0.05, "tread_m": 0.3, "direction": "up", "label": "steps"},
+        {"type": "curb", "length_m": 1.0, "height_m": 0.5, "label": "wall"},
+        {"type": "flat", "length_m": 2.5, "label": "finish"}]
+    course["outcome"] = {"stuck_window_s": 2.0, "stuck_progress_m": 0.3}
+    inputs = script.load_inputs(argparse.Namespace(release=RELEASE))
+    result = script.run_course(inputs, course, progress=False)
+    rows = {r["label"]: r for r in result["sections"]}
+    assert result["finished"] and rows["finish"]["cleared"]
+    assert rows["start"]["entry"] == "start" and rows["start"]["cleared"]
+    assert rows["wall"]["entry"] == "respawn"
+    events = [e for e in result["events"] if e["respawn_x_m"] is not None]
+    assert len(events) == len(result["events"]) >= 1
+    assert result["first_failure"]["section"] in ("steps", "wall")
+    assert sum(r["falls"] + len(r["trips"]) + r["stuck"] for r in rows.values()) == len(events)
+    assert rows["finish"]["knee_rms"] > 0 and rows["finish"]["knee_peak"] <= 30.0 + 1e-6
+    meta = {"label": "x", "onnx": "x", "robot": "astra", "mujoco": "3", "control_hz": 50,
+            "physics_dt": 0.005, "actuator": "dc_motor", "check_obs": "skipped", "falls": 0,
+            "trips": 0, "stuck": 0, "respawns": len(events), "overruns": 0, "knee_rating": 5.0,
+            "course": "test", "course_length_m": 6.4, "course_seed": 0}
+    text = script.format_course_summary(meta, result)
+    assert "Events:" in text and all(label in text for label in rows)
+
+
 # ---- export_policy.py -------------------------------------------------------------
 
 def _load_script(name: str):
