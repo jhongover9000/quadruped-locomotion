@@ -13,6 +13,20 @@ import torch
 from supermimic.world_model.heads import ReferenceFrame
 from supermimic.world_model.world_model import WorldModel
 
+
+def _torch_compile(fn, mode=None, **kwargs):
+    """Use inductor when triton is available; fall back to aot_eager (Windows / no triton).
+
+    aot_eager removes Python-level dispatch overhead without CUDA graphs, so it is
+    compatible with BPTT where step outputs remain live across multiple forward calls.
+    """
+    try:
+        import triton  # noqa: F401
+        return torch.compile(fn, mode=mode, **kwargs)
+    except ImportError:
+        kwargs.pop("mode", None)
+        return torch.compile(fn, backend="aot_eager", **kwargs)
+
 # Upstream G1 term list (kept as a name); the actual list is ``wm.heads.reward_cfg.term_names``.
 REWARD_TERM_NAMES = (
     "motion_global_root_pos",
@@ -34,7 +48,7 @@ class ImagStep:
         self._fn = self._step
         if compile_mode:
             mode = None if compile_mode == "default" else compile_mode
-            self._fn = torch.compile(self._step, mode=mode, dynamic=False)
+            self._fn = _torch_compile(self._step, mode=mode, dynamic=False)
 
     def _step(self, s, a, a_prev, xi, immune, ref_body_pos, ref_body_quat, ref_body_lin, ref_body_ang, ref_root_pos, ref_root_quat, ref_joint_pos, ref_joint_vel):
         ref = ReferenceFrame(ref_body_pos, ref_body_quat, ref_body_lin, ref_body_ang, ref_root_pos, ref_root_quat, ref_joint_pos, ref_joint_vel)
