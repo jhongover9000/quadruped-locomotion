@@ -24,17 +24,6 @@ from mjlab.envs import mdp as base_mdp
 from mjlab.envs.mdp import dr
 from mjlab.envs.mdp.dr._core import _randomize_model_field
 from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
-from mjlab.managers.scene_entity_config import SceneEntityCfg as _SceneEntityCfg
-
-
-@requires_model_fields("geom_solref")
-def _geom_solref(env, env_ids, ranges, asset_cfg=_SceneEntityCfg("robot"), axes=None):
-    """Randomize geom_solref axis 0 (contact time-constant, s): rigid~0.005, gym mat~0.08."""
-    _randomize_model_field(
-        env, env_ids, "geom_solref",
-        entity_type="geom", ranges=ranges, distribution="uniform", operation="abs",
-        asset_cfg=asset_cfg, axes=axes, default_axes=[0], valid_axes=[0, 1],
-    )
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -54,6 +43,19 @@ from supermimic.envs.mdp import rewards as sm_rewards
 from supermimic.envs.mdp import terminations as sm_term
 from supermimic.envs.mdp.commands import MultiClipMotionCommandCfg
 from supermimic.robots import RobotSpec, get_robot_spec
+
+
+@requires_model_fields("geom_solref")
+def _geom_solref(env, env_ids, ranges, asset_cfg=None, axes=None, shared_random=False):
+    """Randomize geom_solref axis 0 (contact time-constant, s): rigid~0.005, gym mat~0.08."""
+    from mjlab.managers.scene_entity_config import SceneEntityCfg as _SceneEntityCfg
+    if asset_cfg is None:
+        asset_cfg = _SceneEntityCfg("robot")
+    _randomize_model_field(
+        env, env_ids, "geom_solref",
+        entity_type="geom", ranges=ranges, distribution="uniform", operation="abs",
+        asset_cfg=asset_cfg, axes=axes, default_axes=[0], valid_axes=[0, 1],
+    )
 
 
 class QuietSimulationCfg(SimulationCfg):

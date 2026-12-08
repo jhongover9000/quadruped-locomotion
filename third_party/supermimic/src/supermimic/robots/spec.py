@@ -70,8 +70,8 @@ class DomainRandomization:
     encoder_bias: float  # +- rad
     com_offset: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]  # x, y, z ranges (m)
     action_delay_substeps: tuple[int, int] = (0, 0)  # (min, max) physics substeps; (0, 0) = off
-    eval_friction: float = 1.0
     contact_solref_range: tuple[float, float] | None = None  # time-constant (s): rigid~0.005, gym mat~0.08
+    eval_friction: float = 1.0
 
 
 @dataclass(frozen=True)

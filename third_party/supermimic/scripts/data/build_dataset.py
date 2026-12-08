@@ -25,7 +25,7 @@ import numpy as np
 import yaml
 from scipy.spatial.transform import Rotation
 
-from quadmotion import cyberdog, dog, robot
+from quadmotion import cyberdog, deepmimic, dog, robot
 from quadmotion.clip import FPS, body_states_from_pose, froude_time_factor, mirror_clip, trim_bounds
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +35,16 @@ OUT = ROOT / "data" / "npz" / "quad"
 CLIPS_YAML = OUT / "clips.yaml"
 REPORT = OUT / "report.md"
 ROOT_BODY = "link_trunk"
+
+DEEPMIMIC_DIR = RAW / "deepmimic_dog3d"
+PPO_HARVEST_DIR = RAW / "ppo_harvest"
+PPO_HARVEST_MIN_S = 1.0  # minimum segment duration after hold trimming
+DEEPMIMIC_CATEGORY = {
+    "pace": "walk",   # pace is a lateral-sequence symmetric gait (like a walk, medium speed)
+    "trot": "trot",
+    "canter": "run",
+    "spin": "turn_in_place",
+}
 
 DOG_SOURCES = {
     "ai4animation_dog": (dog.AI4ANIMATION, "data/raw/ai4animation_dog/bvh/*.bvh", "ai4a"),
@@ -49,6 +59,7 @@ CYBERDOG_AFTER = {  # continuation -> the motion list it continues from
 CYBERDOG_CATEGORY = {"hiFive": "gesture", "sitDown": "sit", "swing": "pose", "bodystretch": "pose", "up_down": "pose"}
 AMPLITUDES = (1.0, 0.9, 0.8, 0.7, 0.6)
 MIN_SEGMENT_S = 2.0  # a cut of a dog clip shorter than this is dropped
+DEEPMIMIC_MIN_SEGMENT_S = 0.3  # looping gait clips are short by design; allow sub-second segments
 MIN_CLIP_S = 1.0  # a whole hand-made clip shorter than this is dropped
 KEEP_STATIC_S = 1.0  # leading / trailing holds trimmed to this
 
@@ -219,6 +230,108 @@ def build_dog(source: str, quad: robot.Quadruped, mirror: bool, entries: list, r
         raw_entries.append(raw)
 
 
+def build_deepmimic(quad: robot.Quadruped, mirror: bool, entries: list, raw_entries: list, cal_out: dict) -> None:
+    from quadmotion.deepmimic import DOG_STAND_HEIGHT_YUP, load_frames, retarget
+
+    scale = quad.nominal_root_height() / DOG_STAND_HEIGHT_YUP
+    cal_out["deepmimic_dog3d"] = {
+        "scale": round(scale, 4),
+        "time_factor": round(froude_time_factor(scale), 4),
+        "dog_stand_height_m": DOG_STAND_HEIGHT_YUP,
+    }
+    print(f"deepmimic_dog3d: scale {scale:.3f}, time x{froude_time_factor(scale):.3f}")
+
+    # Relaxed checks for cross-character retargeting:
+    # - no feet_cross (dog proportions differ from robot, false positives)
+    # - higher joint_speed (calf snaps fast in trot swing phase; MuJoCo will clamp torque)
+    # - higher joint_clip (resampling can nudge values just past limits)
+    import dataclasses
+    checks = dataclasses.replace(
+        dog.checks_for(quad),
+        min_foot_gap=0.0,
+        max_joint_speed=30.0,
+        max_joint_clip=0.05,
+    )
+    for path in sorted(DEEPMIMIC_DIR.glob("*.txt")):
+        if path.name == "LICENSE":
+            continue
+        gait_key = next((k for k in DEEPMIMIC_CATEGORY if k in path.stem), None)
+        category = DEEPMIMIC_CATEGORY.get(gait_key, "walk") if gait_key else "walk"
+        clip_name = f"dm_{path.stem}"
+        raw = {"source": "deepmimic_dog3d", "file": str(path.relative_to(ROOT)), "sha256": sha256(path)}
+        e = {"name": clip_name, "source": "deepmimic_dog3d", "raw": raw["file"],
+             "origin": "deepmimic_retarget", "tag": path.stem, "category": category, "keep": False}
+        try:
+            frames, loop = load_frames(path)
+        except Exception as exc:
+            e["reason"] = str(exc)
+            entries.append(e)
+            raw_entries.append(raw)
+            continue
+
+        raw["src_fps"] = float(round(1.0 / frames[0, 0], 1))
+        r = retarget(frames, quad, checks=checks)
+        raw["robot_frames"] = int(len(r.joint_pos))
+        raw["valid_frames"] = int(r.valid.sum())
+        raw["failures_frames"] = {n: int(m.sum()) for n, m in r.fail.items() if m.any()}
+
+        # Segment the valid frames (same as build_dog)
+        valid = r.valid
+        raw["segments"] = []
+        kept_any = False
+        for si, (a, b) in enumerate(runs(valid)):
+            seg_name = f"{clip_name}_s{si}"
+            se = {"name": seg_name, "source": "deepmimic_dog3d", "raw": raw["file"],
+                  "segment_frames": [a, b], "category": category,
+                  "origin": "deepmimic_retarget", "tag": path.stem, "keep": False}
+            if (b - a) / FPS < DEEPMIMIC_MIN_SEGMENT_S:
+                se["reason"] = f"segment {(b - a) / FPS:.2f} s (< {DEEPMIMIC_MIN_SEGMENT_S} s)"
+                entries.append(se)
+                continue
+            clip, info = export(quad, r.root_pos[a:b], r.root_quat[a:b], r.joint_pos[a:b], DEEPMIMIC_MIN_SEGMENT_S)
+            if clip is None:
+                se["reason"] = info
+                entries.append(se)
+                continue
+            # Trim edge outliers
+            edge = [0, 0]
+            while clip is not None:
+                bad_start, bad_end = edge_outlier(clip)
+                if not (bad_start or bad_end):
+                    break
+                lead, trail = info
+                a2, b2 = a + lead, b - trail
+                if bad_start:
+                    a2, edge[0] = a2 + 1, edge[0] + 1
+                if bad_end:
+                    b2, edge[1] = b2 - 1, edge[1] + 1
+                clip, info = export(quad, r.root_pos[a2:b2], r.root_quat[a2:b2], r.joint_pos[a2:b2], DEEPMIMIC_MIN_SEGMENT_S)
+            if clip is None:
+                se["reason"] = info
+                entries.append(se)
+                continue
+            if any(edge):
+                se["edge_trim_frames"] = edge
+            lead, trail = info
+            se.update(keep=True, frames=clip.frames, duration_s=round(clip.frames / FPS, 2),
+                      trimmed_frames=[lead, trail], npz=save(clip, seg_name), **stats(clip, quad))
+            if mirror:
+                mc = mirror_clip(clip, quad)
+                se["mirror"] = f"{seg_name}_mirror"
+                entries.append(se)
+                entries.append({"name": f"{seg_name}_mirror", "mirror_of": seg_name, "source": "deepmimic_dog3d",
+                                "keep": True, "category": category, "origin": "deepmimic_retarget",
+                                "frames": mc.frames, "duration_s": se["duration_s"], "npz": save(mc, f"{seg_name}_mirror")})
+            else:
+                entries.append(se)
+            raw["segments"].append(seg_name)
+            kept_any = True
+        if not kept_any and "reason" not in e:
+            e["reason"] = "no segments kept"
+        entries.append(e) if not kept_any else None
+        raw_entries.append(raw)
+
+
 def build_cyberdog(quad: robot.Quadruped, mirror: bool, entries: list, raw_entries: list, cal_out: dict) -> None:
     from quadmotion.dog import checks_for, frame_checks
 
@@ -279,6 +392,54 @@ def build_cyberdog(quad: robot.Quadruped, mirror: bool, entries: list, raw_entri
         raw_entries.append(raw)
 
 
+def build_ppo_harvest(quad: robot.Quadruped, mirror: bool, entries: list, raw_entries: list, cal_out: dict) -> None:
+    """Incorporate pre-extracted PPO stair segments from ``data/raw/ppo_harvest/``.
+
+    Each file was written by ``scripts/data/harvest_ppo_rollouts.py`` and contains
+    ``root_pos``, ``root_quat``, ``joint_pos`` (all in MuJoCo z-up, robot scale),
+    ``dt``, ``source``, ``category``, ``robot``.
+    """
+    files = sorted(PPO_HARVEST_DIR.glob("*.npz"))
+    if not files:
+        print(f"ppo_harvest: no files in {PPO_HARVEST_DIR}")
+        return
+    print(f"ppo_harvest: {len(files)} segment(s)")
+    for path in files:
+        with np.load(path, allow_pickle=True) as d:
+            root_pos = d["root_pos"].astype(float)   # (T, 3)
+            root_quat = d["root_quat"].astype(float)  # (T, 4) wxyz
+            joint_pos_seg = d["joint_pos"].astype(float)  # (T, 12)
+            dt_seg = float(d["dt"])
+            source_tag = str(d["source"])           # numpy str array scalar
+            category = str(d["category"])
+        name = f"ppo_{path.stem}"
+        raw = {"source": "ppo_harvest", "file": str(path.relative_to(ROOT)), "sha256": sha256(path),
+               "src_tag": source_tag, "src_fps": round(1.0 / dt_seg, 1)}
+        e = {"name": name, "source": "ppo_harvest", "raw": raw["file"],
+             "origin": "ppo_harvest", "tag": source_tag, "category": category, "keep": False}
+        # export(): trim holds, normalise start pose, FK
+        clip, info = export(quad, root_pos, root_quat, joint_pos_seg, PPO_HARVEST_MIN_S)
+        if clip is None:
+            e["reason"] = info
+            entries.append(e)
+            raw_entries.append(raw)
+            continue
+        lead, trail = info
+        raw["robot_frames"] = raw["valid_frames"] = int(len(root_pos))
+        e.update(keep=True, frames=clip.frames, duration_s=round(clip.frames / FPS, 2),
+                 trimmed_frames=[lead, trail], npz=save(clip, name), **stats(clip, quad))
+        entries.append(e)
+        raw["segments"] = [name]
+        if mirror:
+            mc = mirror_clip(clip, quad)
+            e["mirror"] = f"{name}_mirror"
+            entries.append({"name": f"{name}_mirror", "mirror_of": name, "source": "ppo_harvest",
+                            "keep": True, "category": category, "origin": "ppo_harvest",
+                            "frames": mc.frames, "duration_s": e["duration_s"], "npz": save(mc, f"{name}_mirror")})
+        raw_entries.append(raw)
+    cal_out["ppo_harvest"] = {"files": len(files)}
+
+
 def write_manifest(entries: list) -> None:
     with (OUT / "manifest.csv").open("w", newline="") as f:
         w = csv.writer(f)
@@ -292,7 +453,7 @@ def write_report(entries: list, raw_entries: list, cal: dict) -> None:
     kept = [e for e in entries if e.get("keep")]
     lines = [f"# {OUT.name} motion library — build report", "", f"Generated {dt.date.today().isoformat()} by `scripts/data/build_dataset.py`.", ""]
     lines += ["## Per source", "", "| source | raw clips | robot-time min | valid min | kept clips | kept min | + mirrors min |", "|---|---|---|---|---|---|---|"]
-    for src in list(DOG_SOURCES) + ["cyberdog2"]:
+    for src in list(DOG_SOURCES) + ["cyberdog2", "deepmimic_dog3d", "ppo_harvest"]:
         raws = [r for r in raw_entries if r["source"] == src]
         rmin = sum(r.get("robot_frames", 0) for r in raws) / FPS / 60
         vmin = sum(r.get("valid_frames", 0) for r in raws) / FPS / 60
@@ -327,7 +488,7 @@ def write_report(entries: list, raw_entries: list, cal: dict) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--robot", default="rover", help="configs/robots/<robot>.yaml")
-    ap.add_argument("--sources", nargs="*", default=list(DOG_SOURCES) + ["cyberdog2"])
+    ap.add_argument("--sources", nargs="*", default=list(DOG_SOURCES) + ["cyberdog2", "deepmimic_dog3d", "ppo_harvest"])
     ap.add_argument("--no-mirror", action="store_true")
     args = ap.parse_args()
     global OUT, CLIPS_YAML, REPORT, ROOT_BODY
@@ -343,6 +504,10 @@ def main() -> None:
     for src in args.sources:
         if src == "cyberdog2":
             build_cyberdog(quad, not args.no_mirror, entries, raw_entries, cal)
+        elif src == "deepmimic_dog3d":
+            build_deepmimic(quad, not args.no_mirror, entries, raw_entries, cal)
+        elif src == "ppo_harvest":
+            build_ppo_harvest(quad, not args.no_mirror, entries, raw_entries, cal)
         else:
             build_dog(src, quad, not args.no_mirror, entries, raw_entries, cal)
     header = {
