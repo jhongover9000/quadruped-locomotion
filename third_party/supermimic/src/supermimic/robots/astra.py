@@ -1,6 +1,6 @@
 """astra (12-DoF quadruped) spec.
 
-GENERATED 2026-12-04 by quadruped-locomotion scripts/import_robot.py from
+GENERATED 2026-12-08 by quadruped-locomotion scripts/import_robot.py from
 configs/robots/astra.yaml. Do not edit: change that YAML and run
 ``python scripts/import_robot.py --sync astra`` there, so PPO and SuperMimic keep training
 the same robot. The model under ``assets/astra/`` is a copy of that project's MJCF.
@@ -61,18 +61,23 @@ EFFORT: dict[str, float] = {
     "RL_hip_joint": 30, "RL_thigh_joint": 30, "RL_calf_joint": 30,
 }
 ARMATURE: dict[str, float] = {
-    "FR_hip_joint": 0.015, "FR_thigh_joint": 0.015, "FR_calf_joint": 0.015,
-    "FL_hip_joint": 0.015, "FL_thigh_joint": 0.015, "FL_calf_joint": 0.015,
-    "RR_hip_joint": 0.015, "RR_thigh_joint": 0.015, "RR_calf_joint": 0.015,
-    "RL_hip_joint": 0.015, "RL_thigh_joint": 0.015, "RL_calf_joint": 0.015,
+    "FR_hip_joint": 0.014, "FR_thigh_joint": 0.012, "FR_calf_joint": 0.001,
+    "FL_hip_joint": 0.014, "FL_thigh_joint": 0.012, "FL_calf_joint": 0.001,
+    "RR_hip_joint": 0.014, "RR_thigh_joint": 0.012, "RR_calf_joint": 0.001,
+    "RL_hip_joint": 0.014, "RL_thigh_joint": 0.012, "RL_calf_joint": 0.001,
 }
 FRICTIONLOSS: dict[str, float] | None = {
-    "FR_hip_joint": 0.2, "FR_thigh_joint": 0.2, "FR_calf_joint": 2,
-    "FL_hip_joint": 0.2, "FL_thigh_joint": 0.2, "FL_calf_joint": 2,
-    "RR_hip_joint": 0.2, "RR_thigh_joint": 0.2, "RR_calf_joint": 2,
-    "RL_hip_joint": 0.2, "RL_thigh_joint": 0.2, "RL_calf_joint": 2,
+    "FR_hip_joint": 0.75, "FR_thigh_joint": 0.42, "FR_calf_joint": 2.5,
+    "FL_hip_joint": 0.75, "FL_thigh_joint": 0.42, "FL_calf_joint": 2.5,
+    "RR_hip_joint": 0.75, "RR_thigh_joint": 0.42, "RR_calf_joint": 2.5,
+    "RL_hip_joint": 0.75, "RL_thigh_joint": 0.42, "RL_calf_joint": 2.5,
 }
-VISCOUS_DAMPING: dict[str, float] | None = None
+VISCOUS_DAMPING: dict[str, float] | None = {
+    "FR_hip_joint": 0.1, "FR_thigh_joint": 0.14, "FR_calf_joint": 0,
+    "FL_hip_joint": 0.1, "FL_thigh_joint": 0.14, "FL_calf_joint": 0,
+    "RR_hip_joint": 0.1, "RR_thigh_joint": 0.14, "RR_calf_joint": 0,
+    "RL_hip_joint": 0.1, "RL_thigh_joint": 0.14, "RL_calf_joint": 0,
+}
 ACTION_SCALE: dict[str, float] = {
     "FR_hip_joint": 0.15, "FR_thigh_joint": 0.15, "FR_calf_joint": 0.09375,
     "FL_hip_joint": 0.15, "FL_thigh_joint": 0.15, "FL_calf_joint": 0.09375,
@@ -169,12 +174,11 @@ SPEC = RobotSpec(
     # Tilt: 1 - cos(60 deg).
     root_height_threshold=0.16,
     root_tilt_threshold=0.5,
-    # World-model normalisation: SCALED FROM THE GO1 BY STANDING HEIGHT, not measured: run scripts/calibrate_scales.py
-    # --robot astra once the motion library is built and put the result under supermimic: in the robot YAML.
+    # World-model normalisation: measured (supermimic: in the robot YAML).
     state_scales=StateScales(
-        err_scale=(0.0135, 0.05, 0.105, 1.0, 0.07, 2.5),
-        out_scale=(0.105, 1.0, 2.5, 0.000944, 0.006, 0.015),
-        in_scale=(0.351, 1.0, 0.348, 1.0, 1.2, 2.0),
+        err_scale=(0.007, 0.05, 0.08, 0.55, 0.04, 1.6),
+        out_scale=(0.08, 0.55, 1.6, 0.0006, 0.004, 0.012),
+        in_scale=(0.4, 1.0, 0.33, 1.0, 0.95, 1.7),
         xi_friction=(0.65, 0.35),  # centre / half-width of the friction range
         xi_bias=(0.0, 0.02),
         xi_com=(0.0, 0.035),

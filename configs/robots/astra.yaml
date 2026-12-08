@@ -42,9 +42,15 @@ actuator:
   kd: [2, 2, 3.2]        # N*m*s/rad
   torque_limit: [30, 30, 30]   # N*m
   velocity_limit: [20, 20, 20] # rad/s
-  armature: [0.015, 0.015, 0.015]  # kg*m^2, reflected rotor inertia N^2 * I_rotor
-  frictionloss: [0.2, 0.2, 2]                  # N*m per joint (null keeps the model's value)
-  viscous_damping: null               # N*m*s/rad per joint
+  # PACE fit, 2026-12-08 (scripts/fit_pace.py on the 8 Dec box-edge chirps, one full run per leg;
+  # held-out runs 0.31/0.24/0.48 deg RMS vs 0.78/1.22/1.32 for the previous values). Means over the
+  # four legs; per-leg spread: armature hip 0.011-0.017, thigh 0.010-0.014, knee 0.0006-0.0014;
+  # friction hip 0.71-0.82, thigh 0.38-0.49, knee 2.3-3.0. The knee armature is an effective value
+  # (motor-side encoder behind a compliant transmission), not the rotor inertia.
+  # Previous values: armature 0.015 all, frictionloss [0.2, 0.2, 2], viscous_damping null.
+  armature: [0.014, 0.012, 0.001]  # kg*m^2
+  frictionloss: [0.75, 0.42, 2.5]  # N*m per joint
+  viscous_damping: [0.1, 0.14, 0.0]  # N*m*s/rad per joint
   continuous_torque: [5, 5, 13]            # [C4] N*m per joint held continuously (thermal); knee with fans (estimate); null: unknown
   # [C2] motoring power cap (moteus servo.max_power_W), W [hip, thigh, calf]: while torque and
   # joint velocity have the same sign, |tau| <= efficiency * power_limit_w / |w|. null: no cap.
@@ -95,3 +101,16 @@ hardware:
 #   err_scale: [...]
 #   out_scale: [...]
 #   in_scale: [...]
+
+# SuperMimic world-model scales, measured 2026-12-08 (third_party/supermimic/scripts/calibrate_scales.py,
+# 256 envs x 300 steps, Astra-only library: 130 trot clips + hold-still, PACE actuator values).
+# p95 reference replay / random policy: per-step change root pos 0.0061/0.0073 m, lin vel 0.061/0.107
+# m/s, ang vel 0.39/0.78 rad/s, q 0.031/0.034 rad, qd 1.05/2.34 rad/s; integration residual dp
+# 0.00047/0.00076 m, dth 0.0031/0.0047 rad, dq 0.0083/0.0175 rad. State rms root_z 0.43/0.36 m,
+# q 0.82/1.05, qd 0.69/1.01 (p95 1.5/2.0). Chosen as in go1.py: each scale at about the geometric
+# mean of the two regimes' p95 (rotvec 0.05 as on the Go1 and Rover), the inputs at about their rms
+# (velocities at their p95).
+supermimic:
+  err_scale: [0.007, 0.05, 0.08, 0.55, 0.04, 1.6]   # root pos, rotvec, lin vel, ang vel, q, qd
+  out_scale: [0.08, 0.55, 1.6, 0.0006, 0.004, 0.012]  # dv_h, dw_b, dqd, dp_h, dth_b, dq
+  in_scale: [0.4, 1.0, 0.33, 1.0, 0.95, 1.7]         # root_z, rot6d, lin_vel_h, ang_vel_b, q, qd
