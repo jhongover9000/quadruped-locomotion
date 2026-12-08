@@ -14,8 +14,6 @@ latest_interval: 100          # iterations between overwrites of ckpt_latest.pt 
                               # crash or stall); numbered checkpoints stay at save_interval
 max_hours: null               # stop cleanly after this long (cluster time limits); resume later
 
-tf32: true                    # TF32 matmuls: ~2x faster on RTX 4090 / Ada Lovelace; negligible precision loss for RL
-
 backend:
   root: C:/Users/moham/Documents/RL_dog_flip/supermimic-quadruped
   robot_specs:                # our robot name -> RobotSpec name in the reference repository
