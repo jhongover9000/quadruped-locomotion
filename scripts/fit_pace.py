@@ -25,7 +25,7 @@ import numpy as np
 from quadruped_rl.robots.config import load_robot
 from quadruped_rl.sysid.actuator_data import JointLog
 from quadruped_rl.sysid.excitation import LEGS, chirp_targets, leg_mask
-from quadruped_rl.sysid.pace import KINDS, ParamSpace, PaceFitter, build_fixed_base_model
+from quadruped_rl.sysid.pace import DEFAULT_BOUNDS, KINDS, ParamSpace, PaceFitter, build_fixed_base_model
 from quadruped_rl.utils.paths import OUTPUT_DIR
 
 
@@ -119,6 +119,9 @@ def main() -> None:
     p.add_argument("--sigma0", type=float, default=0.2)
     p.add_argument("--dt", type=float, default=0.001, help="physics step of the fit, s")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--bounds", action="append", default=[], metavar="KIND=LO:HI",
+                   help="override a search range, e.g. delay=-0.02:0.04 or armature=1e-4:0.15 (repeatable)")
+    p.add_argument("--init", type=Path, default=None, help="start from an earlier fit's result.json folder")
     p.add_argument("--out", type=Path, default=None)
     # synthetic data
     p.add_argument("--duration", type=float, default=20.0)
@@ -144,11 +147,22 @@ def main() -> None:
 
     out = args.out or OUTPUT_DIR / "pace" / (
         datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ("_synthetic" if truth else ""))
-    space = ParamSpace.default(names, share=args.share, kinds=tuple(args.kinds.split(",")))
+    bounds = {}
+    for b in args.bounds:
+        kind, rng = b.split("=")
+        lo, hi = (float(x) for x in rng.split(":"))
+        bounds[kind] = (lo, hi, DEFAULT_BOUNDS[kind][2])
+    space = ParamSpace.default(names, share=args.share, kinds=tuple(args.kinds.split(",")), bounds=bounds)
     fitter = PaceFitter(robot.model_file, logs, space, robot=robot, dt=args.dt)
     print(f"{len(logs)} logs, {sum(l.duration for l in logs):.0f} s; {len(space)} parameters; "
           f"popsize {args.popsize}, up to {args.iters} iterations")
-    result = fitter.fit(popsize=args.popsize, max_iter=args.iters, sigma0=args.sigma0, seed=args.seed)
+    x0 = None
+    if args.init is not None:
+        r = json.loads((args.init / "result.json").read_text())
+        x0 = {"armature": np.array(r["armature_kg_m2"]), "damping": np.array(r["viscous_damping_Nm_s_per_rad"]),
+              "friction": np.array(r["frictionloss_Nm"]), "bias": np.array(r["bias_rad"]),
+              "delay": np.array(r["delay_s"])}
+    result = fitter.fit(x0=x0, popsize=args.popsize, max_iter=args.iters, sigma0=args.sigma0, seed=args.seed)
     result.save(out)
     plot(fitter, result, out)
     print(result.summary())
