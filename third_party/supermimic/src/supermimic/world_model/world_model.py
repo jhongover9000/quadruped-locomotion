@@ -8,6 +8,20 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+
+def _torch_compile(fn, mode=None, **kwargs):
+    """Use inductor when triton is available; fall back to aot_eager (Windows / no triton).
+
+    aot_eager removes Python-level dispatch overhead without CUDA graphs, so it is
+    compatible with BPTT where step outputs remain live across multiple forward calls.
+    """
+    try:
+        import triton  # noqa: F401
+        return torch.compile(fn, mode=mode, **kwargs)
+    except ImportError:
+        kwargs.pop("mode", None)
+        return torch.compile(fn, backend="aot_eager", **kwargs)
+
 from supermimic.world_model.dynamics import MLP, DynamicsMLP
 from supermimic.world_model.heads import AnalyticHeads, ReferenceFrame
 from supermimic.world_model.state_spec import StateSpec, StateSpecCfg
@@ -92,7 +106,7 @@ class WorldModel(nn.Module):
         return s_next, e * e, bce, logits
 
     def enable_compile(self, mode: str | None = "default") -> None:
-        self._loss_step_fn = torch.compile(self._loss_step, mode=None if mode == "default" else mode, dynamic=False) if mode else self._loss_step
+        self._loss_step_fn = _torch_compile(self._loss_step, mode=None if mode == "default" else mode, dynamic=False) if mode else self._loss_step
 
     def window_loss(self, states: torch.Tensor, a_exec: torch.Tensor, xi: torch.Tensor, done: torch.Tensor, refs: list[ReferenceFrame], immune: torch.Tensor | None = None):
         """k-step autoregressive loss.
