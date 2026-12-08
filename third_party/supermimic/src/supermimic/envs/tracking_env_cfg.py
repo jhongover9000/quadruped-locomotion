@@ -209,6 +209,12 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "shared_random": True,
             },
         )
+        if spec.torque_speed is not None:
+            stall, w0, power = spec.torque_speed
+            events["torque_speed_limit"] = EventTermCfg(
+                mode="startup", func=sm_events.torque_speed_limit,
+                params={"stall_torque": stall, "no_load_speed": w0, "power": power},
+            )
         if d.kp_scale is not None or d.kd_scale is not None:
             events["pd_gains"] = EventTermCfg(
                 mode="reset",

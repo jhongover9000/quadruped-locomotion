@@ -74,3 +74,55 @@ def big_push(
     env.command_manager.get_term(command_name).pushed[env_ids] = True
     if recorder_name in getattr(env.recorder_manager, "active_terms", ()):
         env.recorder_manager.get_term(recorder_name).pending_cut[env_ids] = True
+
+
+def _install_torque_speed_limit(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor | None,
+    stall_torque: float,
+    no_load_speed: float,
+    power: tuple[tuple[str, float], ...],
+    entity_name: str = "robot",
+) -> None:
+    """Startup event: make every actuator's force range follow the motor's limits at each physics substep.
+
+    Before each ``sim.step`` the torque bound of joint j becomes
+        min(forcerange_j, stall * (1 - w/w0), P_j / |w|  [the last only while motoring, tau * w > 0]),
+    with w the joint speed. The servo stays MuJoCo's built-in (implicit) position actuator; only its
+    clamp moves. ``power`` maps joint-name regexes to the electrical power cap in W. Braking (tau * w < 0)
+    keeps the static force range."""
+    import re
+
+    if getattr(env, "_sm_torque_speed_installed", False):
+        return
+    env._sm_torque_speed_installed = True
+    robot = env.scene[entity_name]
+    ctrl = torch.cat([a.global_ctrl_ids for a in robot.actuators])
+    jids = torch.cat([a.target_ids for a in robot.actuators])
+    names = [robot.joint_names[int(j)] for j in jids]
+    p_cap = torch.tensor([float(next(v for k, v in power if re.fullmatch(k, n))) for n in names], device=env.device)
+    base = env.sim.get_default_field("actuator_forcerange")[ctrl].clone()  # (nj, 2), the static range
+    lo0, hi0 = base[:, 0], base[:, 1]
+    orig = robot.write_data_to_sim
+
+    def write_data_to_sim() -> None:
+        w = robot.data.joint_vel[:, jids]
+        aw = w.abs().clamp(min=1e-3)
+        hi = torch.minimum(hi0, stall_torque * (1.0 - w / no_load_speed))
+        hi = torch.where(w > 0, torch.minimum(hi, p_cap / aw), hi).clamp(min=0.0)
+        lo = torch.maximum(lo0, -stall_torque * (1.0 + w / no_load_speed))
+        lo = torch.where(w < 0, torch.maximum(lo, -p_cap / aw), lo).clamp(max=0.0)
+        env.sim.model.actuator_forcerange[:, ctrl, 0] = lo
+        env.sim.model.actuator_forcerange[:, ctrl, 1] = hi
+        orig()
+
+    robot.write_data_to_sim = write_data_to_sim
+
+
+def _torque_speed_limit_factory():
+    from mjlab.managers.event_manager import requires_model_fields
+
+    return requires_model_fields("actuator_forcerange")(_install_torque_speed_limit)
+
+
+torque_speed_limit = _torque_speed_limit_factory()

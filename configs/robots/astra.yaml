@@ -129,3 +129,9 @@ supermimic:
   reset_root_z: [0.0, 0.01]
   # Joint-limit penalty and reference clipping inside 0.846 of the range: hips at +-22 deg of the +-26 deg stop.
   soft_joint_limit_factor: 0.846
+  # Motor limits (robot side, 8S battery): torque <= 250 (1 - |w|/26.4) N m and, while motoring,
+  # <= 0.85 x (500, 500, 900) W / |w|, on top of the 30 N m effort limit. Applied every physics step.
+  torque_speed:
+    stall_torque: 250.0
+    no_load_speed: 26.4
+    power: {".*_hip_joint": 425.0, ".*_thigh_joint": 425.0, ".*_calf_joint": 765.0}

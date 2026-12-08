@@ -223,6 +223,7 @@ SPEC = RobotSpec(
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.6),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
     sim=SimSettings(timestep=0.005, decimation=4, nconmax=35, njmax=250, iterations=10, ls_iterations=20),
+    torque_speed=(250.0, 26.4, (('.*_hip_joint', 425.0), ('.*_thigh_joint', 425.0), ('.*_calf_joint', 765.0))),  # [yaml] supermimic.torque_speed: stall N m, no-load rad/s, power W while motoring
     stand_height=STAND_Z,
     viewer_distance=1.8,
     # Get-up pushes [scaled].

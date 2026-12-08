@@ -36,7 +36,7 @@ LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
 DR_KEYS = ("action_delay_substeps", "joint_friction", "kp_scale", "kd_scale", "armature_scale",
-           "reset_root_z", "soft_joint_limit_factor")  # SuperMimic-only randomisation, under supermimic:
+           "reset_root_z", "soft_joint_limit_factor", "torque_speed")  # SuperMimic-only randomisation, under supermimic:
 # Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
 ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
@@ -139,6 +139,9 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
     rng = lambda k: None if overrides.get(k) is None else (float(overrides[k][0]), float(overrides[k][1]))  # noqa: E731
     gain_dr = {k: rng(k) for k in ("kp_scale", "kd_scale", "armature_scale")}
     soft_factor = float(overrides.get("soft_joint_limit_factor") or 1.0)
+    ts = overrides.get("torque_speed")
+    torque_speed = None if not ts else (float(ts["stall_torque"]), float(ts["no_load_speed"]),
+                                        tuple((str(k), float(v)) for k, v in ts["power"].items()))
     delay_note = ("[yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input"
                   if delay[1] > 0 else "off, as on the Go1 and the Rover")
     scales_note = ("measured (supermimic: in the robot YAML)" if len(measured) == 3 else
@@ -342,6 +345,7 @@ SPEC = RobotSpec(
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, {_r(1.0 / stand, 2)}),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
     sim=SimSettings(timestep=0.005, decimation=4, nconmax=35, njmax=250, iterations=10, ls_iterations=20),
+    torque_speed={torque_speed!r},  # [yaml] supermimic.torque_speed: stall N m, no-load rad/s, power W while motoring
     stand_height=STAND_Z,
     viewer_distance={_r(1.3 * s, 2)},
     # Get-up pushes [scaled].

@@ -140,6 +140,10 @@ class RobotSpec:
     reward_w_torque_headroom: float = 0.0
     torque_threshold: float = 0.0
     torque_model: TorqueModelSpec | None = None
+    # Motor limits applied in the simulator at every physics substep (optional, not observed):
+    # stall torque (N m) and no-load speed (rad/s) of a linear torque-speed line, and per-joint-regex
+    # electrical power caps (W) while motoring. The static force range (effort limit) still applies.
+    torque_speed: tuple[float, float, tuple[tuple[str, float], ...]] | None = None
     # Policy input scales: obs terms [q, qd, ang_vel, gravity, actions]; goal [q, qd, grav, ang_b, lin_h, height].
     obs_term_scale: tuple[float, float, float, float, float] = (1.0, 5.0, 2.0, 1.0, 1.0)
     goal_term_scale: tuple[float, float, float, float, float, float] = (1.0, 5.0, 1.0, 2.0, 1.0, 1.0)

@@ -1,6 +1,7 @@
 # Astra SuperMimic retrain: training plan
 
-2026-12-08 · Luca Macesanu · branch `supermimic-astra-pace`
+2026-12-08 · Luca Macesanu · branch `supermimic-astra-pace` · updated the same evening after the robot side's
+review (`astra_robot_side/RETRAIN_CHECKLIST_FOR_LUCA.md` on `astra-robot-side`)
 
 ## Summary
 
@@ -11,7 +12,7 @@ really steps on the robot: the current `supermimic_astra_50k` stands well but ma
 | Decision | Choice | Reason |
 | --- | --- | --- |
 | Starting point | From scratch, no prior checkpoint | The earlier job had a hip flexion issue, and it trained on dog clips that push the hips to the hard stop |
-| Motion data | Astra clips only: 130 trot clips + hold-still | Dog motion capture does not fit Astra's hip range |
+| Motion data | Astra clips only: 130 trot clips (the robot's IK trot, confirmed as the reference gait) + corrected hold-still | Dog motion capture does not fit Astra's hip range |
 | Actuator model | Rigid PD with PACE-fitted armature, damping and friction per joint type | 2.5–4.5× lower tracking error than the current model on held-out hardware runs |
 | Deploy interface | Unchanged from 50k | The robot-side server runs it without changes |
 | Machine | Lab workstation, RTX PRO 6000 (96 GB) | Smoke test: 11 iterations/s with 1024 environments |
@@ -27,7 +28,9 @@ Code: branch `supermimic-astra-pace` (= `ppo-tuning` + `pace-sysid`). Environmen
 - `stand_006` passed; inference on the Pi: median 7.6 ms, p99 15 ms.
 - In simulation on Astra's trot clips it stands but does not step: feet lift ≤ 3 mm, a forward clip moves
   0.01 m instead of 0.51 m, a turn reaches 53° instead of 102°.
-- The job also showed a hip flexion issue (details to be added by whoever saw it).
+- The hip splay seen later came from the 75k/100k fine-tunes, not from 50k: the old hold-still clip had the
+  measured standing hip offsets (−1.8 / −4.4 / +1.2 / +3.6°) while the trot clips keep the hips at about 0
+  (robot side, `ANSWERS_75K.md`). Fixed by the corrected hold-still below.
 
 **PACE actuator identification (8 Dec):** 12 runs, one leg hanging over a table edge, chirp 0.1–8 Hz
 at the policy gains (kp 50/50/80, kd 2/2/3.2). Fitted on one full run per leg
@@ -62,18 +65,20 @@ generated file.
 | Armature | 0.014 / 0.012 / 0.001 kg m² (PACE) | in place |
 | Joint friction | 0.75 / 0.42 / 2.5 N m (PACE) | in place |
 | Viscous damping | 0.1 / 0.14 / 0 N m s/rad (PACE) | in place |
-| Action delay | 0–20 ms per episode, as a world-model input | **to add**: the Astra spec has `action_delay_substeps=(0, 0)` and a plain position actuator |
-| Knee friction range | 1.5–3.5 N m per episode, as a world-model input | **to add**: SuperMimic randomizes ground friction, encoder bias and COM only |
-| Torque–speed line | 250 · (1 − \|ω\| / 26.4) N m, 8S battery | **to add** (in the YAML, not used by the SuperMimic actuator) |
-| Power limit | 0.85 · 500 / 500 / 900 W while motoring | **to add** (same) |
-| Ground friction | 0.3–2.5 (robot side's request) | **change**: the spec has 0.3–1.0 |
+| Action delay | 0–20 ms (0–4 physics steps) per episode, a world-model input | **added** (`supermimic.action_delay_substeps`) |
+| Knee friction range | 1.5–3.5 N m per knee and episode, a world-model input | **added** (`supermimic.joint_friction`) |
+| Compliance under load | kp ×0.85–1.1, kd ×0.85–1.15, armature ×0.7–1.4 per episode, not observed | **added** (`supermimic.kp_scale`, `kd_scale`, `armature_scale`) |
+| Torque–speed line | 250 · (1 − \|ω\| / 26.4) N m, 8S battery | **added** for v3 (`supermimic.torque_speed`): the force range of each position actuator follows ω at every physics step |
+| Power limit | 0.85 · 500 / 500 / 900 W while motoring (τ·ω > 0) | **added** for v3 (same) |
+| Ground friction | 0.3–2.5 | **changed** from 0.3–1.0 |
 | Encoder bias | ±0.02 rad per joint | in place |
 | Observation noise | SuperMimic paper Table A.1 | in place |
-| Reset noise | foot height 0–10 mm, joint offsets | partly: joint offsets ±0.1 rad in place; foot-height noise to add |
-| Hip range | penalize targets beyond ±22°, hard stop ±26° | **to add**: check the MJCF hip range against the ±26° stop |
-| Mass | measured value | **waiting**: robot side is weighing the robot (model: 17 kg) |
+| Reset noise | trunk 0–10 mm above the reference (feet start up to 10 mm high); joint offsets ±0.1 rad | **added** (`supermimic.reset_root_z`) |
+| Hip range | joint-limit penalty from ±22°; MJCF range ±26° matches the hard stop | **added** (`supermimic.soft_joint_limit_factor: 0.846`) |
+| Start state | episodes start on reference frames; the hold-still clip starts at the real stance | default `init_state` (HOME) unchanged |
+| Mass | measured value | **waiting**: robot side is weighing the robot (model: 17 kg, with mass randomization) |
 
-Adding the delay and the knee friction range changes the world model's input width (16 → 17+),
+The delay and the four knee frictions widen the world model's randomization input from 16 to 21,
 which is fine when training from scratch. The policy's inputs do not change.
 
 ## Motion data
@@ -89,13 +94,17 @@ Library: `third_party/supermimic/data/npz/astra/` (gitignored; built from the ro
 | indietro (backward) | 14 | 56 |
 | destra / sinistra (sideways) | 13 / 4 | 50 / 16 |
 | diagonale | 1 | 4 |
-| synthetic_hold_still | 1 | 10 |
+| synthetic_hold_still (corrected) | 1 | 10 |
 
 - The trot clips are the real robot running the robot side's IK trot generator, recorded at 50 fps from
   its encoders and IMU; trunk x/y from leg odometry. Hips stay within ±10°, joint speed ≤ 4 rad/s.
 - Manifest: `python scripts/astra_clip_manifest.py third_party/supermimic/data/npz/astra --index <indice_clip.json>`.
   Every 10th clip of each type is `holdout` (11 clips), the rest `train` (120).
 - Weight 2 for turn-in-place clips and forward clips slower than the forward median (49 clips); weight 1 for the rest.
+- Hold-still, corrected: hips 0, thigh 0.680 rad, calf −1.240 rad, trunk 0.442 m, zero velocities, 10 s at
+  50 fps, every body placed by forward kinematics of the Astra model. The earlier files (ours and the one on
+  `hardware-interface`) had every leg body at the origin; the first full run went NaN at about 900
+  iterations with it, and the runs with the corrected file did not.
 - Excluded: all dog motion capture, including `stand_006` (a Labrador clip).
 - Known limits: sideways distances ±30 %; stance feet slip 13 mm median (series elasticity, soft feet).
 
@@ -107,34 +116,39 @@ Library: `third_party/supermimic/data/npz/astra/` (gitignored; built from the ro
 | --- | --- | --- |
 | Goal encoder | goal 340 (10 future frames × 34) → 2048 → 1024 → 512 → 256 → latent 32 | yes |
 | Decoder | latent 32 + obs history 420 (10 steps × 42) → 2048 → 1024 → 512 → 256 → 12 actions | yes |
-| World model | state 37 + action 12 + randomization 16 → 2048 × 3 → 36 | no |
+| World model | state 37 + action 12 + randomization 21 → 2048 × 3 → 36 | no |
 | Critic | 398 → 256 → 128 → 1 | no |
 
 Action → target: q0 + action × scale (0.15 rad hip/thigh, 0.094 rad knee), 50 Hz control, 5 ms physics step.
 
-**Steps:**
+**Steps** (1–3 done):
 
-1. Calibrate the world-model state scales on this library (allowed now that we train from scratch; the
-   current ones are scaled from the Go1):
-   `cd third_party/supermimic && PYTHONPATH=src python scripts/calibrate_scales.py --robot astra --npz-dir data/npz/astra`,
-   then put the result under `supermimic:` in `configs/robots/astra.yaml` and re-sync.
-2. Add the items marked "to add" above, then re-sync and rerun the smoke test.
-3. Smoke test (about 6 min): `python scripts/train.py --algo supermimic --robot astra --num-envs 1024 --max-iterations 3000`.
-4. Full run:
+1. State scales calibrated on the Astra library (`supermimic:` in `configs/robots/astra.yaml`).
+2. Items above added and re-synced; smoke tests pass (xi 21, no NaN).
+3. Full run, 4096 environments, 50k iterations:
 
 ```bash
 conda activate astra-sm
 cd quadruped-locomotion
 python scripts/train.py --algo supermimic --robot astra --seed 0 \
     --num-envs 4096 --max-iterations 50000 \
-    --run-dir outputs/supermimic/motion_tracking/astra_pace_scratch_s0
+    --run-dir outputs/supermimic/motion_tracking/astra_v3_s0
 # after an interruption:
-python scripts/train.py --continue-run outputs/supermimic/motion_tracking/astra_pace_scratch_s0
+python scripts/train.py --continue-run outputs/supermimic/motion_tracking/astra_v3_s0
 ```
 
-**Compute:** the smoke test ran at 11 it/s with 1024 environments using 3.7 GB. The speed at 4096
-environments is to be measured before the full run; 96 GB allows more environments if useful. A
-second seed can run alongside.
+**Runs (8 Dec):**
+
+| Run | Setup | Status |
+| --- | --- | --- |
+| `astra_pace_scratch_s0` | PACE actuator, no delay or knee friction, old hold-still | NaN at ~900 iterations; discarded |
+| `astra_pace_dr_s0` | + delay, knee friction, ground 0.3–2.5 | stopped early to add the checklist items |
+| `astra_v2_s0`, `astra_v2_s1` | everything in the table except the torque–speed and power limits | running |
+| `astra_v3_*` | v2 + torque–speed and power limits | next |
+
+**Compute:** at 4096 environments one run uses 14.4 GB; two runs share the GPU at 3.7 it/s each
+(about 3.75 h for 50k iterations). More environments would only slow each run: the GPU is at ~93 %.
+The torque–speed limit costs some simulation time (1024-env smoke test: 2.9 it/s with two runs alongside).
 
 ## Checks during training and simulation evaluation
 
@@ -147,6 +161,9 @@ second seed can run alongside.
 **Step check at 20–30k iterations:** on the trot clips in simulation, the feet lift more than
 15–20 mm and the trunk travels as in the clip. If not, stop and revisit the data and rewards rather
 than training longer.
+
+**Static probe** (robot side): a perfect stand at the hold pose, zero velocities, hold-still goal must give
+|hip action| < 2° on every leg. If either check fails, stop and tell the robot side.
 
 **Simulation evaluation before hardware** (`python scripts/evaluate.py <run>`): randomization on,
 20 ms action delay, 10 seeds.
@@ -194,9 +211,7 @@ than training longer.
 
 | Item | Owner |
 | --- | --- |
-| Which reference gait to track: the robot's IK trot clips (current library) or another generated gait, and where it is | Luca |
-| Details of the hip flexion issue in the 50k job, to check it does not recur | whoever saw it |
-| Add action delay, knee friction range, torque–speed and power limits, foot-height reset noise, hip-range penalty | Luca (training side) |
-| Calibrate state scales on the Astra library | Luca |
 | Robot mass after weighing | robot side (Matteo) |
-| Measure speed at 4096 environments; plan seeds | Luca |
+| Check the model against the 7 Dec trot black boxes (release `astra-data-2026-12-08`) | Luca |
+| Step check and static probe on v2 at 20–30k; start v3 | Luca |
+| Static friction (stick-slip) on the knee, not modeled | later |
