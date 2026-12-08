@@ -17,6 +17,16 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 
 
+CLIPPED_FRACTION_KEY = "Train/clipped_fraction"
+
+
+def clipped_fraction(reward: torch.Tensor) -> torch.Tensor:
+    """Share of environments whose total reward this step is below 0, so clip_reward_at_zero
+    turns it into 0. Averaged over an iteration's steps it is the share of clipped env steps:
+    near 1 means the return is stuck at 0 and the policy gets no learning signal."""
+    return (reward < 0.0).float().mean()
+
+
 class QuadrupedEnv(ManagerBasedRlEnv):
     def __init__(self, cfg, device: str, clip_reward_at_zero: bool = False, render_mode=None):
         super().__init__(cfg, device=device, render_mode=render_mode)
@@ -25,5 +35,7 @@ class QuadrupedEnv(ManagerBasedRlEnv):
     def step(self, action: torch.Tensor):
         obs, reward, terminated, truncated, extras = super().step(action)
         if self.clip_reward_at_zero:
+            # logged per step; the trainers average extras["log"] over the iteration
+            extras.setdefault("log", {})[CLIPPED_FRACTION_KEY] = clipped_fraction(reward)
             reward = torch.clamp(reward, min=0.0)
         return obs, reward, terminated, truncated, extras

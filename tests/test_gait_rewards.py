@@ -4,6 +4,7 @@ The term tests use hand-built states (a stand-in env object holding tensors); th
 test builds a real environment with every new term on (``pytest -m sim``).
 """
 
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -181,6 +182,177 @@ def test_builder_wires_the_air_time_cap_and_low_support():
     assert rewards["feet_air_time"].params["min_command"] == 0.15
 
 
+# gait_sync / air_time_variance: feet in the sensor's order FR, FL, RR, RL (as the Astra YAMLs)
+FEET = ["FR_foot_collision", "FL_foot_collision", "RR_foot_collision", "RL_foot_collision"]
+
+
+def _times(**legs):
+    """[1, 4] tensors (air, contact) in FEET order from leg=(air, contact) keywords."""
+    order = ["FR", "FL", "RR", "RL"]
+    air = torch.tensor([[legs[k][0] for k in order]])
+    contact = torch.tensor([[legs[k][1] for k in order]])
+    return air, contact
+
+
+def _timed_env(cmd, air, contact, last_air=None, last_contact=None):
+    data = SimpleNamespace(current_air_time=air, current_contact_time=contact,
+                           last_air_time=torch.zeros_like(air) if last_air is None else last_air,
+                           last_contact_time=(torch.zeros_like(air) if last_contact is None
+                                              else last_contact))
+    sensor = SimpleNamespace(data=data, primary_names=FEET)
+    return SimpleNamespace(scene={"feet_contact": sensor},
+                           command_manager=SimpleNamespace(get_command=lambda name: cmd))
+
+
+def test_leg_index_by_name():
+    assert R.leg_index(FEET) == {"FL": 1, "FR": 0, "RL": 3, "RR": 2}
+    assert R.leg_index(["robot/RL_foot", "robot/RR_foot", "robot/FL_foot", "robot/FR_foot"]) == \
+        {"FL": 2, "FR": 3, "RL": 0, "RR": 1}
+    with pytest.raises(ValueError, match="FL"):
+        R.leg_index(["FR_foot", "RR_foot", "RL_foot", "left_foot"])
+
+
+def test_gait_sync_patterns():
+    legs = R.leg_index(FEET)
+    up, down = (0.2, 0.0), (0.0, 0.2)          # (air, contact) s: mid-swing / mid-stance
+    kernel = lambda air, con: R.gait_sync_kernel(air, con, legs, 0.1, 0.2).item()  # noqa: E731
+    trot = kernel(*_times(FL=up, RR=up, FR=down, RL=down))
+    pronk = kernel(*_times(FL=up, RR=up, FR=up, RL=up))
+    pace = kernel(*_times(FL=up, RL=up, FR=down, RR=down))
+    bound = kernel(*_times(FL=up, FR=up, RL=down, RR=down))
+    assert trot == pytest.approx(1.0)
+    assert pronk < 0.05 and pace < 0.05 and bound < 0.05
+    # the error cap: each squared error counts at most max_err^2, so the floor is not 0
+    assert pronk == pytest.approx(math.exp(-2 * 0.04 / 0.1) ** 4, rel=1e-4)
+    # a slightly unequal trot is still close to 1
+    assert kernel(*_times(FL=(0.2, 0.0), RR=(0.18, 0.0), FR=(0.0, 0.2), RL=(0.0, 0.21))) > 0.9
+
+
+def test_gait_sync_term_and_command():
+    air, con = _times(FL=(0.2, 0.0), RR=(0.2, 0.0), FR=(0.0, 0.2), RL=(0.0, 0.2))
+    air, con = air.repeat(3, 1), con.repeat(3, 1)
+    cmd = torch.tensor([[0.3, 0.0, 0.0], [0.0, 0.0, 0.0], [0.05, 0.0, 0.5]])  # move, stand, slow
+    out = R.gait_sync(_timed_env(cmd, air, con), std=0.1, max_err=0.2, min_command=0.1)
+    assert out[0] == pytest.approx(1.0) and out[1] == 0.0 and out[2] == 0.0
+    assert R.NEEDS_SENSOR["gait_sync"] == "feet_contact"
+
+
+def test_air_time_variance():
+    k = R.air_time_variance_kernel
+    same = torch.full((1, 4), 0.3)
+    zero = torch.zeros(1, 4)
+    assert k(same, zero, same, zero, 0.5).item() == pytest.approx(0.0)
+    # one foot held up 0.8 s and counting, never landed: its current air time counts (capped)
+    air = torch.tensor([[0.8, 0.0, 0.0, 0.0]])
+    held = k(same, air, same, zero, 0.5).item()
+    assert held > 0.0
+    assert held == pytest.approx(torch.var(torch.tensor([0.5, 0.3, 0.3, 0.3])).item())
+    cmd = torch.tensor([[0.3, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    env = _timed_env(cmd, air.repeat(2, 1), zero.repeat(2, 1), last_air=same.repeat(2, 1),
+                     last_contact=same.repeat(2, 1))
+    out = R.air_time_variance(env, max_time=0.5, min_command=0.1)
+    assert out[0] == pytest.approx(held) and out[1] == 0.0
+    assert R.NEEDS_SENSOR["air_time_variance"] == "feet_contact"
+
+
+def test_long_swing():
+    zero = torch.zeros(1, 4)
+    under = torch.tensor([[0.0, 0.3, 0.5, 0.49]])                      # all at or under 0.5 s
+    held = torch.tensor([[0.8, 0.2, 0.0, 0.0]])                        # FR 0.8 s in the air
+    move, stand = torch.tensor([[0.3, 0.0, 0.0]]), torch.zeros(1, 3)
+    term = lambda air, cmd: R.long_swing(_timed_env(cmd, air, zero), max_air=0.5,  # noqa: E731
+                                         min_command=0.1).item()
+    assert term(under, move) == 0.0
+    assert term(held, move) == pytest.approx(0.3)
+    assert term(held, stand) == 0.0
+    assert R.NEEDS_SENSOR["long_swing"] == "feet_contact"
+
+
+def test_swing_height():
+    T = 0.08
+    term = R.swing_height(None, None)
+    down, up = torch.ones(2, 4, dtype=torch.bool), torch.zeros(2, 4, dtype=torch.bool)
+    none = torch.zeros(2, 4, dtype=torch.bool)
+    z0 = torch.zeros(2, 4)
+    assert torch.equal(term.update(z0, down, none, T), torch.zeros(2))     # stance: reference set
+    # FR swings: env 0 peaks at 0.08 m, env 1 at 0.02 m (sampled over several steps)
+    swing = down.clone()
+    swing[:, 0] = False
+    for h0, h1 in ((0.01, 0.01), (0.08, 0.02), (0.03, 0.005)):
+        z = z0.clone()
+        z[0, 0], z[1, 0] = h0, h1
+        assert torch.equal(term.update(z, swing, none, T), torch.zeros(2))   # cost only at touchdown
+    land = none.clone()
+    land[:, 0] = True
+    cost = term.update(z0, down, land, T)
+    assert cost[0].item() == pytest.approx(0.0) and cost[1].item() == pytest.approx(0.75)
+    # the peak resets at touchdown: an immediate second touchdown has peak 0 -> cost 1 per foot
+    assert term.update(z0, down, land, T)[0].item() == pytest.approx(1.0)
+    # episode reset: no reference height, so the first touchdown after it costs nothing
+    term.reset(torch.tensor([1]))
+    assert torch.isnan(term._ref_z[1]).all() and not torch.isnan(term._ref_z[0]).any()
+    term.update(z0, up, none, T)
+    assert term.update(z0, down, torch.ones(2, 4, dtype=torch.bool), T)[1].item() == 0.0
+
+
+def test_swing_height_command_gate():
+    """__call__ reads the feet from the sensor and the robot, and is 0 without a command."""
+    feet = SimpleNamespace(found=torch.ones(2, 4))
+    sensor = SimpleNamespace(data=feet, primary_names=FEET,
+                             compute_first_contact=lambda dt: torch.zeros(2, 4, dtype=torch.bool))
+    pos = torch.zeros(2, 4, 3)
+    cmd = torch.tensor([[0.3, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    env = SimpleNamespace(scene={"feet_contact": sensor,
+                                 "robot": SimpleNamespace(data=SimpleNamespace(geom_pos_w=pos))},
+                          step_dt=0.02, command_manager=SimpleNamespace(get_command=lambda n: cmd))
+    env._reward_term_cache = {("feet", "feet_contact"): (torch.arange(4), torch.full((4,), 0.02))}
+    term = R.swing_height(None, env)
+    assert torch.equal(term(env, target=0.08, min_command=0.1), torch.zeros(2))  # stance
+    feet.found = torch.zeros(2, 4)                                               # all lift 5 cm
+    pos[:, :, 2] = 0.05
+    term(env, target=0.08, min_command=0.1)
+    feet.found = torch.ones(2, 4)
+    pos[:, :, 2] = 0.0
+    sensor.compute_first_contact = lambda dt: torch.ones(2, 4, dtype=torch.bool)
+    out = term(env, target=0.08, min_command=0.1)
+    assert out[0].item() == pytest.approx(4 * (1 - 0.05 / 0.08)) and out[1].item() == 0.0
+    assert R.NEEDS_SENSOR["swing_height"] == "feet_contact"
+
+
+def test_builder_wires_gait_sync_and_air_time_variance():
+    from quadruped_rl.envs.builder import make_rewards
+
+    task = load_group("tasks", "flat_velocity")
+    rp = task["reward_params"]
+    assert task["rewards"]["gait_sync"] == 0.0 and task["rewards"]["air_time_variance"] == 0.0
+    assert (rp["gait_sync_std"], rp["gait_sync_max_err"], rp["air_time_variance_max"]) == (0.1, 0.2, 0.5)
+    rewards = make_rewards(task, load_robot("astra_stance3"))
+    assert not {"gait_sync", "air_time_variance"} & set(rewards)
+    rp["air_time_min_command"] = 0.15
+    task["rewards"].update(gait_sync=0.5, air_time_variance=-1.0)
+    rewards = make_rewards(task, load_robot("astra_stance3"))
+    assert rewards["gait_sync"].params == {"std": 0.1, "max_err": 0.2, "min_command": 0.15}
+    assert rewards["air_time_variance"].params == {"max_time": 0.5, "min_command": 0.15}
+    assert (rewards["gait_sync"].weight, rewards["air_time_variance"].weight) == (0.5, -1.0)
+    assert task["rewards"]["long_swing"] == 0.0 and rp["long_swing_max_air"] == 0.5
+    task["rewards"]["long_swing"] = -1.0
+    assert make_rewards(task, load_robot("astra_stance3"))["long_swing"].params == \
+        {"max_air": 0.5, "min_command": 0.15}
+    assert task["rewards"]["swing_height"] == 0.0 and rp["swing_height_target"] == 0.08
+    task["rewards"]["swing_height"] = -1.0
+    assert make_rewards(task, load_robot("astra_stance3"))["swing_height"].params == \
+        {"target": 0.08, "min_command": 0.15}
+
+
+def test_clipped_fraction():
+    from quadruped_rl.envs.base import CLIPPED_FRACTION_KEY, clipped_fraction
+
+    assert clipped_fraction(torch.tensor([-0.1, 0.0, 0.2, -3.0])).item() == pytest.approx(0.5)
+    assert clipped_fraction(torch.zeros(8)).item() == 0.0              # exactly 0 is not clipped
+    assert clipped_fraction(-torch.ones(3)).item() == 1.0              # a run stuck at return 0
+    assert CLIPPED_FRACTION_KEY.startswith("Train/")
+
+
 # ---- ramps ----------------------------------------------------------------------------
 
 def test_stand_still_only_when_told_to_stand():
@@ -324,5 +496,29 @@ def test_new_terms_run_in_simulation():
         # standing at the default pose: knees bent 1.1 > 0.9, trunk ~0.48 above the feet
         knee = env.reward_manager.get_term_cfg("knee_bend")
         assert torch.allclose(knee.func(env, **knee.params), torch.zeros(4), atol=1e-3)
+    finally:
+        env.close()
+
+
+@pytest.mark.sim
+def test_gait_terms_and_clipped_fraction_in_simulation():
+    from quadruped_rl.envs.builder import make_env
+
+    task = apply_dotted(load_group("tasks", "flat_velocity"), load_preset("astra_O4_trot")["task"])
+    env = make_env(load_robot("astra_stance3_rigid"), task, num_envs=4, device="cpu")
+    try:
+        env.reset()
+        assert {"gait_sync", "air_time_variance", "low_support", "long_swing",
+                "swing_height"} <= set(env.reward_manager.active_terms)
+        assert {"ramp_air_time_variance", "ramp_low_support", "ramp_long_swing",
+                "ramp_swing_height"} <= set(env.curriculum_manager.active_terms)
+        for _ in range(10):
+            _, reward, _, _, extras = env.step(torch.zeros(4, 12))
+        frac = extras["log"]["Train/clipped_fraction"]
+        assert 0.0 <= float(frac) <= 1.0 and (reward >= 0).all()
+        for name in ("gait_sync", "air_time_variance", "long_swing"):   # stateless terms
+            term = env.reward_manager.get_term_cfg(name)
+            value = term.func(env, **term.params)
+            assert value.shape == (4,) and torch.isfinite(value).all(), name
     finally:
         env.close()

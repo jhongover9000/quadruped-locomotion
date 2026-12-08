@@ -24,7 +24,11 @@ training scene's 0.01 is rigid). Per segment: falls (a trunk geom touching the g
 (planar velocity and yaw rate, trunk frame, excluding each segment's first second and the
 second after a reset), knee (calf) RMS and peak torque, flight % and <3 feet % (the share of
 control steps, same window, with fewer than 2 or fewer than 3 feet touching the ground:
-flight phases, and two-leg support or less). After a fall or a trip the robot is
+flight phases, and two-leg support or less), diag % (the share of those steps where FL and RR
+are both down or both up, and FR and RL too: a trot's footfall pattern) and min duty (the
+lowest per-foot share of those steps in contact: a leg held up shows a low value) and swing
+cm (the median over the segment's touchdowns of the swing's peak foot height above the foot's
+previous contact, cm). After a fall or a trip the robot is
 put back at the spawn pose and the safety latch cleared. ONNX is also checked against
 PyTorch on every observation the tour produced (when the checkpoint is at hand).
 
@@ -128,6 +132,7 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
+    from quadruped_rl.envs.rewards import leg_index
     from quadruped_rl.robots import robot_from_dict
 
     spec, config = inputs["spec"], inputs["config"]
@@ -140,13 +145,15 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
     calf = [i for i, n in enumerate(spec["joints"]["names"]) if "calf" in n]
     cont = (spec["actuator"].get("continuous_torque") or [None] * len(spec["joints"]["names"]))
     not_robot = _non_robot_geoms(backend)
+    legs = leg_index(robot.foot_geoms)           # backend.foot_geom_ids follow robot.foot_geoms
+    swings = SwingTracker(backend.model.geom_size[backend.foot_geom_ids, 0])
     segments, all_obs = [], []
     for dur, vx, vy, wz, label in tour:
         cmd = np.array([vx, vy, wz])
         runner.command = cmd
         seg = {"label": label, "duration_s": dur, "command": cmd.tolist(), "falls": 0,
                "trips": [], "v": [], "w": [], "tau": [], "clamped_limit": 0, "clamped_rate": 0,
-               "feet_down": []}
+               "feet_down": [], "feet_mask": [], "swing": []}
         steps = int(round(dur / dt))
         since_reset = 0.0
         for k in range(steps):
@@ -167,21 +174,27 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
                 safety.reset()
                 runner.last_action[:] = 0.0
                 since_reset = 0.0
+                swings.reset()
                 continue
+            mask = feet_contact_mask(backend, not_robot)
+            peaks = swings.update(backend.foot_positions()[:, 2], mask)
             if t_seg >= SETTLE_S and since_reset >= SETTLE_S:
                 v = backend.base_lin_vel_b()
                 seg["v"].append(v[:2] - cmd[:2])
                 seg["w"].append(backend.base_ang_vel_b()[2] - cmd[2])
                 seg.setdefault("v_actual", []).append([v[0], v[1], backend.base_ang_vel_b()[2]])
                 seg["tau"].extend(backend.torque_log[n_tau:])
-                seg["feet_down"].append(feet_on_ground(backend, not_robot))
-        segments.append(_segment_stats(seg, calf, cont))
+                seg["feet_down"].append(int(mask.sum()))
+                seg["feet_mask"].append(mask)
+                seg["swing"].extend(peaks)
+        segments.append(_segment_stats(seg, calf, cont, legs))
         if progress:
             s = segments[-1]
             print(f"  {label:<24} falls {s['falls']}  trips {len(s['trips'])}  rmse xy "
                   f"{s['rmse_xy']:.3f}  wz {s['rmse_wz']:.3f}  knee rms {s['knee_rms']:.2f} "
                   f"peak {s['knee_peak']:.2f}  flight {s['flight_pct']:.1f}%  <3 feet "
-                  f"{s['below3_pct']:.1f}%", flush=True)
+                  f"{s['below3_pct']:.1f}%  diag {s['diag_pct']:.1f}%  min duty "
+                  f"{s['min_duty']:.2f}  swing {s['swing_cm']:.1f} cm", flush=True)
         backend.torque_log.clear()
     return {"segments": segments, "obs": np.asarray(all_obs, dtype=np.float32),
             "overruns": runner.stats.overruns, "steps": runner.stats.steps,
@@ -195,9 +208,9 @@ def _non_robot_geoms(backend) -> np.ndarray:
     return m.body_rootid[m.geom_bodyid] != root
 
 
-def feet_on_ground(backend, not_robot: np.ndarray) -> int:
-    """How many foot geoms are in contact with the floor or terrain (a geom outside the
-    robot) right now, from MuJoCo's contact list."""
+def feet_contact_mask(backend, not_robot: np.ndarray) -> np.ndarray:
+    """[n_feet] bool, backend.foot_geom_ids order: which foot geoms are in contact with the
+    floor or terrain (a geom outside the robot) right now, from MuJoCo's contact list."""
     d = backend.data
     feet = set(backend.foot_geom_ids)
     down = set()
@@ -206,10 +219,52 @@ def feet_on_ground(backend, not_robot: np.ndarray) -> int:
         for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
             if a in feet and not_robot[b]:
                 down.add(a)
-    return len(down)
+    return np.array([g in down for g in backend.foot_geom_ids], dtype=bool)
 
 
-def _segment_stats(seg: dict, calf: list[int], cont) -> dict:
+class SwingTracker:
+    """Per foot: the peak height of the foot's lowest point (geom centre minus radius) above
+    its last contact height during each swing, sampled every control step. update() returns
+    the peaks (m) of the swings that ended in a touchdown on this step; the first touchdown
+    after a reset has no reference height and is not counted."""
+
+    def __init__(self, radius):
+        self.radius = np.asarray(radius, dtype=np.float64)
+        self.reset()
+
+    def reset(self) -> None:
+        self.ref = np.full(len(self.radius), np.nan)
+        self.peak = np.zeros(len(self.radius))
+        self.prev = None
+
+    def update(self, centre_z, contact) -> list[float]:
+        low = np.asarray(centre_z, dtype=np.float64) - self.radius
+        contact = np.asarray(contact, dtype=bool)
+        out = []
+        for f in range(len(low)):
+            if contact[f]:
+                if self.prev is not None and not self.prev[f] and not np.isnan(self.ref[f]):
+                    out.append(float(self.peak[f]))
+                self.ref[f], self.peak[f] = low[f], 0.0
+            elif not np.isnan(self.ref[f]):
+                self.peak[f] = max(self.peak[f], low[f] - self.ref[f])
+        self.prev = contact.copy()
+        return out
+
+
+def gait_pattern_stats(mask: np.ndarray, legs: dict[str, int]) -> tuple[float, float]:
+    """[steps, n_feet] contact booleans -> (diag %, min duty). diag %: share of steps where
+    FL and RR agree (both down or both up) and FR and RL agree; min duty: the lowest per-foot
+    share of steps in contact (0-1). nan, nan without steps."""
+    if not len(mask):
+        return float("nan"), float("nan")
+    mask = np.asarray(mask, dtype=bool)
+    diag = ((mask[:, legs["FL"]] == mask[:, legs["RR"]])
+            & (mask[:, legs["FR"]] == mask[:, legs["RL"]]))
+    return 100.0 * float(np.mean(diag)), float(np.min(np.mean(mask, axis=0)))
+
+
+def _segment_stats(seg: dict, calf: list[int], cont, legs: dict[str, int] | None = None) -> dict:
     v = np.asarray(seg["v"]).reshape(-1, 2)
     w = np.asarray(seg["w"])
     tau = np.asarray(seg["tau"]).reshape(-1, len(cont))
@@ -219,6 +274,9 @@ def _segment_stats(seg: dict, calf: list[int], cont) -> dict:
     knee_rms = np.sqrt(np.mean(knee ** 2, axis=0)) if len(knee) else np.full(len(calf), nan)
     knee_cont = [cont[i] for i in calf]
     down = np.asarray(seg.get("feet_down", []))
+    diag_pct, min_duty = (gait_pattern_stats(seg.get("feet_mask", []), legs) if legs is not None
+                          else (nan, nan))
+    swing = seg.get("swing", [])
     return {
         "label": seg["label"], "duration_s": seg["duration_s"], "command": seg["command"],
         "actual_mean": actual.mean(axis=0).tolist() if len(actual) else [nan] * 3,
@@ -232,6 +290,9 @@ def _segment_stats(seg: dict, calf: list[int], cont) -> dict:
         "samples": len(v),
         "flight_pct": 100.0 * float(np.mean(down < 2)) if len(down) else nan,
         "below3_pct": 100.0 * float(np.mean(down < 3)) if len(down) else nan,
+        "diag_pct": diag_pct, "min_duty": min_duty,
+        "swing_cm": 100.0 * float(np.median(swing)) if len(swing) else nan,
+        "touchdowns": len(swing),
     }
 
 
@@ -259,7 +320,8 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
              f"{meta['overruns']}",
              "",
              f"{'segment':<24}{'command':>18}{'actual (mean)':>21}{'rmse xy':>9}{'rmse wz':>9}"
-             f"{'falls':>7}{'trips':>7}{'knee rms':>10}{'knee peak':>11}{'flight %':>10}{'<3 feet %':>11}"]
+             f"{'falls':>7}{'trips':>7}{'knee rms':>10}{'knee peak':>11}{'flight %':>10}{'<3 feet %':>11}"
+             f"{'diag %':>8}{'min duty':>10}{'swing cm':>10}"]
     for s in segments:
         c, a = s["command"], s["actual_mean"]
         rating = s["knee_continuous_rating"]
@@ -268,7 +330,9 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
                      f"{a[0]:+6.2f}{a[1]:+6.2f}{a[2]:+6.2f}{s['rmse_xy']:9.3f}{s['rmse_wz']:9.3f}"
                      f"{s['falls']:7d}{len(s['trips']):7d}{s['knee_rms']:9.2f}{star}"
                      f"{s['knee_peak']:11.2f}{s.get('flight_pct', float('nan')):10.1f}"
-                     f"{s.get('below3_pct', float('nan')):11.1f}")
+                     f"{s.get('below3_pct', float('nan')):11.1f}"
+                     f"{s.get('diag_pct', float('nan')):8.1f}{s.get('min_duty', float('nan')):10.2f}"
+                     f"{s.get('swing_cm', float('nan')):10.1f}")
     lines += ["",
               "Columns: command and actual are vx m/s, vy m/s, wz rad/s (trunk frame); rmse "
               f"excludes the first {SETTLE_S:.0f} s of each segment and after each reset.",
@@ -280,7 +344,15 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
               "ground (foot geom contacts with the floor or terrain). flight: a walk or a trot "
               "keeps 2 feet down (0 %), hopping and",
               "bounding raise it. <3 feet: two-leg support or less; a trot is near 100 %, a "
-              "walk with three feet down is low."]
+              "walk with three feet down is low.",
+              "diag % = share of those steps where FL and RR are both down or both up, and FR "
+              "and RL too (a trot's pattern; all four",
+              "down counts as well, so standing is 100 %). min duty = the lowest per-foot share "
+              "of those steps with the foot down",
+              "(0-1); a leg held up shows a low value. swing cm = median over the segment's "
+              "touchdowns of the swing's peak height of",
+              "the foot's lowest point above its previous contact, cm (control-step samples; "
+              "the swing_height reward's target is 8 cm)."]
     trips = [(s["label"], t) for s in segments for t in s["trips"]]
     if trips:
         lines.append("Safety trips: " + "; ".join(f"{lab}: {t}" for lab, t in trips))

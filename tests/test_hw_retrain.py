@@ -559,6 +559,59 @@ def test_astra_o3_presets():
     assert "foot_solref" in nohop.events
 
 
+def test_astra_o4_trot_preset():
+    _, task_g, robot_g, rigid = _preset_env_cfg("astra_O3_rigid")
+    preset, task_t, robot_t, trot = _preset_env_cfg("astra_O4_trot")
+    # rigid base: O3_rigid's robot, no ground-softness randomization
+    assert preset["robot"] == "astra_stance3_rigid" and preset["algo_set"]["max_iterations"] == 1500
+    assert robot_t.domain_randomization == robot_g.domain_randomization
+    assert not {"foot_solref", "foot_solref_step"} & set(trot.events)
+    assert set(trot.events) == set(rigid.events)
+    # interface unchanged: no gait clock, the 45-term actor observation
+    assert task_t["observations"] == task_g["observations"] and task_t["action"] == task_g["action"]
+    r = trot.rewards
+    assert r["gait_sync"].weight == 1.0
+    assert r["gait_sync"].params == {"std": 0.1, "max_err": 0.2, "min_command": 0.1}
+    assert r["air_time_variance"].weight == -1.0
+    assert r["air_time_variance"].params == {"max_time": 0.5, "min_command": 0.1}
+    assert r["long_swing"].weight == -1.0
+    assert r["long_swing"].params == {"max_air": 0.5, "min_command": 0.1}
+    assert r["low_support"].weight == -1.0
+    assert r["low_support"].params == {"min_feet": 2, "min_command": 0.1}
+    assert "foot_clearance" not in r                                    # revision 2: swing_height
+    assert r["swing_height"].weight == -2.0
+    assert r["swing_height"].params == {"target": 0.08, "min_command": 0.1}
+    assert r["feet_air_time"].params == {"target": 0.25, "min_command": 0.1, "max_bonus": 0.0}
+    new = ("feet_air_time", "gait_sync", "air_time_variance", "long_swing", "low_support",
+           "swing_height")
+    assert {n: (t.weight, t.params) for n, t in r.items() if n not in new} == \
+        {n: (t.weight, t.params) for n, t in rigid.rewards.items() if n != "feet_air_time"}
+    ramp = {"start_steps": 2400, "end_steps": 12000, "start_scale": 0.25}
+    for name in ("air_time_variance", "low_support", "long_swing", "swing_height", "torque_rate"):
+        assert trot.curriculum[f"ramp_{name}"].params == {"reward_name": name, **ramp}
+    assert not {"ramp_gait_sync", "ramp_foot_clearance"} & set(trot.curriculum)   # not ramped
+    # the O2 and O3 presets do not pick up the new terms
+    for name in ("astra_O2_uniform", "astra_O2_step", "astra_O3_nohop", "astra_O3_rigid"):
+        cfg = rigid if name == "astra_O3_rigid" else _preset_env_cfg(name)[3]
+        assert not {"gait_sync", "air_time_variance", "long_swing", "swing_height",
+                    "foot_clearance"} & set(cfg.rewards), name
+
+
+def test_sim2sim_gait_pattern_stats():
+    import numpy as np
+
+    sim2sim = _load_script("scripts/sim2sim.py")
+    legs = R.leg_index(["FR_foot_collision", "FL_foot_collision", "RR_foot_collision",
+                        "RL_foot_collision"])
+    # FR FL RR RL: a trot (FL+RR, then FR+RL), one pace step, then four feet down
+    mask = np.array([[0, 1, 1, 0], [1, 0, 0, 1], [0, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]], bool)
+    diag, duty = sim2sim.gait_pattern_stats(mask, legs)
+    assert diag == pytest.approx(80.0) and duty == pytest.approx(0.4)   # RL down 2 of 5
+    held = np.array([[0, 1, 1, 1]] * 9 + [[1, 1, 1, 1]], bool)          # FR held up
+    assert sim2sim.gait_pattern_stats(held, legs)[1] == pytest.approx(0.1)
+    assert all(math.isnan(v) for v in sim2sim.gait_pattern_stats([], legs))
+
+
 def test_builder_adds_the_foot_sensor_for_step_softness():
     from quadruped_rl.envs.builder import make_env_cfg
 

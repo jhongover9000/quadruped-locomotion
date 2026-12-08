@@ -69,6 +69,14 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
   stand_feet_load: 0.0        # + : mean over feet of min(1, |F_z| / (half of m g / 4)) while the command is ~zero
   low_support: 0.0            # - : 1 on each step with fewer than support_min_feet feet in contact while moving
                               #     (moving as in feet_air_time). Weight 0 is not computed, so not logged either
+  gait_sync: 0.0              # + : diagonal trot, in (0, 1]: FL+RR and FR+RL in phase, the pairs alternating
+                              #     (Isaac Lab's Spot GaitReward, current air / contact times), while moving
+  air_time_variance: 0.0      # - : variance over feet of the air times plus that of the contact times (s^2,
+                              #     each capped at air_time_variance_max), while moving
+  long_swing: 0.0             # - : sum over feet of max(0, current air time - long_swing_max_air) (s), every
+                              #     step while moving (moving as in feet_air_time): a leg held up too long
+  swing_height: 0.0           # - : at each touchdown, max(0, 1 - swing peak / swing_height_target), summed over
+                              #     the feet landing, while moving; peak = foot height above its last contact
 
 # Linear weight ramps, in env steps (env.common_step_counter). One PPO iteration is
 # steps_per_env env steps (24 in algorithms/ppo.yaml), so iteration i = 24 * i steps.
@@ -93,6 +101,11 @@ reward_params:
                               # for long swings, only short ones cost (null: no cap, longer always pays more)
   support_min_feet: 2         # low_support: fewer feet than this in contact while moving costs. 2: flight phases
                               # only (a trot keeps 2 down); 3: two-leg support too (pushes towards a walk)
+  gait_sync_std: 0.1          # gait_sync: exp(-(sum of squared time errors, s^2) / std) per foot pair
+  gait_sync_max_err: 0.2      # s: each time error in gait_sync is capped at this (squared: 0.04 s^2)
+  air_time_variance_max: 0.5  # s: air and contact times are capped at this in air_time_variance
+  long_swing_max_air: 0.5     # s: long_swing costs each second a foot stays in the air beyond this
+  swing_height_target: 0.08   # m: swing_height's target peak foot height above the last contact (0 cost at or above)
 
 # Clip each step's total reward at 0. Without it, early policies whose penalties
 # outweigh tracking reward learn to fall over to end the episode.

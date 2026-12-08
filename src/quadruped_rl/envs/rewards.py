@@ -47,10 +47,26 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
     low_support         1 if fewer than support_min_feet feet are in contact, only while
                         moving (as feet_air_time)              2: flight phases (hopping,
                         bounding; a trot keeps 2 down); 3: also two-leg support (a walk)
+    gait_sync           sync(FL,RR) sync(FR,RL) async(FL,FR) async(RR,RL) async(FL,RL)
+                        async(FR,RR), only while moving (as feet_air_time)   a diagonal trot
+                        (Isaac Lab's Spot GaitReward):
+                        sync(a,b)  = exp(-(se(air_a, air_b) + se(con_a, con_b)) / std)
+                        async(a,b) = exp(-(se(air_a, con_b) + se(con_a, air_b)) / std)
+                        air / con = the current swing / stance duration of each foot (s),
+                        se(x, y) = min((x - y)^2, max_err^2)
+    air_time_variance   var_feet(min(air, T)) + var_feet(min(con, T)), only while moving
+                        (as feet_air_time); air = max(last air time, current air time),
+                        con likewise, so a leg held up counts   even swings and stances
+                        (Isaac Lab's Spot air_time_variance_penalty)
+    long_swing          sum_feet max(0, t_air - max_air), t_air = current air time, only
+                        while moving (as feet_air_time)        a leg held up too long
+    swing_height        sum over feet touching down of max(0, 1 - peak / target), only while
+                        moving (as feet_air_time); peak = the highest the foot's lowest point
+                        got above its last contact height during the swing   lift the feet
 
 min_command (reward_params.min_command, default 0.1) is the standing / moving threshold of
-stand_still, stand_feet_load, feet_air_time and foot_clearance; feet_air_time and low_support use
-reward_params.air_time_min_command instead when it is set.
+stand_still, stand_feet_load, feet_air_time and foot_clearance; feet_air_time, low_support, gait_sync, air_time_variance,
+long_swing and swing_height use reward_params.air_time_min_command instead when it is set.
 
 Foot positions and velocities come from the foot collision geoms (the sphere centres),
 ordered as the feet_contact sensor orders them; a foot's lowest point is its centre
@@ -394,6 +410,126 @@ def low_support(env, min_feet: int = 2, command_name: str = "twist",
     return low.float() * _moving(env, command_name, min_command)
 
 
+LEGS = ("FL", "FR", "RL", "RR")
+
+
+def leg_index(names) -> dict[str, int]:
+    """{"FL": i, "FR": j, "RL": k, "RR": l}: the position of each leg's foot in ``names``
+    (foot geom names such as "FR_foot_collision" or "robot/FR_foot"), found by name."""
+    out = {}
+    for leg in LEGS:
+        hits = [i for i, n in enumerate(names) if re.search(rf"(^|[^A-Za-z]){leg}([^A-Za-z]|$)", n)]
+        if len(hits) != 1:
+            raise ValueError(f"expected one foot named {leg} in {list(names)}, found {len(hits)}")
+        out[leg] = hits[0]
+    return out
+
+
+def _clipped_se(x: torch.Tensor, y: torch.Tensor, max_err: float) -> torch.Tensor:
+    return torch.square(x - y).clamp(max=max_err ** 2)
+
+
+def gait_sync_kernel(air: torch.Tensor, contact: torch.Tensor, legs: dict[str, int],
+                     std: float, max_err: float) -> torch.Tensor:
+    """[N, F] current air / contact times -> [N] in (0, 1]: ~1 for a diagonal trot (FL+RR in
+    phase, FR+RL in phase, the two pairs alternating), small for a pronk or a pace."""
+    def sync(a, b):
+        a, b = legs[a], legs[b]
+        return torch.exp(-(_clipped_se(air[:, a], air[:, b], max_err)
+                           + _clipped_se(contact[:, a], contact[:, b], max_err)) / std)
+
+    def anti(a, b):
+        a, b = legs[a], legs[b]
+        return torch.exp(-(_clipped_se(air[:, a], contact[:, b], max_err)
+                           + _clipped_se(contact[:, a], air[:, b], max_err)) / std)
+
+    return (sync("FL", "RR") * sync("FR", "RL")
+            * anti("FL", "FR") * anti("RR", "RL") * anti("FL", "RL") * anti("FR", "RR"))
+
+
+def gait_sync(env, std: float, max_err: float, command_name: str = "twist",
+              sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+    """Diagonal-trot reward (gait_sync_kernel) on the feet_contact sensor's current air and
+    contact times, only while asked to move. Feet are matched to legs by name."""
+    sensor = env.scene[sensor_name]
+    legs = _cached(env, ("legs", sensor_name), lambda: leg_index(sensor.primary_names))
+    d = sensor.data
+    reward = gait_sync_kernel(d.current_air_time, d.current_contact_time, legs, std, max_err)
+    return reward * _moving(env, command_name, min_command)
+
+
+def air_time_variance_kernel(last_air: torch.Tensor, air: torch.Tensor, last_contact: torch.Tensor,
+                             contact: torch.Tensor, max_time: float) -> torch.Tensor:
+    """var over feet of min(max(last, current) air time, max_time), plus the same for contact
+    time. [N, F] each -> [N]; 0 when every foot has the same times."""
+    a = torch.maximum(last_air, air).clamp(max=max_time)
+    c = torch.maximum(last_contact, contact).clamp(max=max_time)
+    return torch.var(a, dim=1) + torch.var(c, dim=1)
+
+
+def air_time_variance(env, max_time: float, command_name: str = "twist",
+                      sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+    """Uneven swings or stances across the feet (air_time_variance_kernel), only while asked
+    to move. A leg held up keeps a growing current air time, so it counts before landing."""
+    d = env.scene[sensor_name].data
+    value = air_time_variance_kernel(d.last_air_time, d.current_air_time, d.last_contact_time,
+                                     d.current_contact_time, max_time)
+    return value * _moving(env, command_name, min_command)
+
+
+def long_swing(env, max_air: float, command_name: str = "twist", sensor_name: str = "feet_contact",
+               min_command: float = 0.1) -> torch.Tensor:
+    """Sum over feet of the current air time beyond ``max_air`` (s), on every step while asked
+    to move: grows while a leg is held up, before it lands (feet_air_time pays only at
+    touchdown)."""
+    air = env.scene[sensor_name].data.current_air_time                # [N, 4] s
+    return torch.sum((air - max_air).clamp(min=0.0), dim=1) * _moving(env, command_name, min_command)
+
+
+class swing_height:
+    """Each step's swing height against ``target`` m, scored at touchdown: a foot that lands
+    costs max(0, 1 - peak / target), peak = the highest its lowest point got above its last
+    contact height during the swing (terrain-agnostic, as foot_clearance). Unitless; summed
+    over the feet touching down on this step, only while asked to move.
+
+    Keeps per foot the last contact height (refreshed every step in contact) and the swing's
+    peak (reset at touchdown). Cleared on episode reset: the first touchdown after a reset
+    has no reference height and costs nothing.
+    """
+
+    def __init__(self, cfg, env):
+        self._ref_z: torch.Tensor | None = None     # [N, F] last contact height, nan: none yet
+        self._peak: torch.Tensor | None = None      # [N, F] swing peak above _ref_z
+
+    def reset(self, env_ids=None) -> None:
+        if self._ref_z is not None:
+            ids = slice(None) if env_ids is None else env_ids
+            self._ref_z[ids] = float("nan")
+            self._peak[ids] = 0.0
+
+    def update(self, z: torch.Tensor, contact: torch.Tensor, touchdown: torch.Tensor,
+               target: float) -> torch.Tensor:
+        """One step: [N, F] lowest-point z, contact and touchdown booleans -> [N] cost."""
+        if self._ref_z is None:
+            self._ref_z = torch.full_like(z, float("nan"))
+            self._peak = torch.zeros_like(z)
+        known = ~torch.isnan(self._ref_z)
+        airborne = ~contact & known
+        self._peak = torch.where(airborne, torch.maximum(self._peak, z - self._ref_z), self._peak)
+        landed = touchdown & known
+        cost = torch.sum((1.0 - self._peak / target).clamp(min=0.0) * landed.float(), dim=1)
+        self._ref_z = torch.where(contact, z, self._ref_z)
+        self._peak = torch.where(contact, torch.zeros_like(self._peak), self._peak)
+        return cost
+
+    def __call__(self, env, target: float, command_name: str = "twist",
+                 sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+        sensor, ids, radius = _feet(env, sensor_name)
+        cost = self.update(_foot_low_z(env, ids, radius), sensor.data.found > 0,
+                           sensor.compute_first_contact(env.step_dt), target)
+        return cost * _moving(env, command_name, min_command)
+
+
 # Terms that need a sensor in the scene; the builder adds the sensor when one is used.
 NEEDS_SENSOR = {
     "feet_air_time": "feet_contact",
@@ -405,6 +541,10 @@ NEEDS_SENSOR = {
     "feet_impact": "feet_contact",
     "stand_feet_load": "feet_contact",
     "low_support": "feet_contact",
+    "gait_sync": "feet_contact",
+    "air_time_variance": "feet_contact",
+    "long_swing": "feet_contact",
+    "swing_height": "feet_contact",
 }
 
 

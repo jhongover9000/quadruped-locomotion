@@ -1,0 +1,57 @@
+# astra_O4_trot: astra_O3_rigid (rigid ground) with rewards for a calm diagonal trot with real
+# steps, instead of a ban on two-leg support, 1500 iterations (12-08, docs/specs/o4_trot.md).
+#
+# Why. The O2 policies trot fast and snappy, with brief flight phases (4-8% of forward steps
+# below 2 feet down in sim2sim) and one leg held up almost the whole time at 0.15 m/s (min duty
+# 0.01). On video (user, 12-08) astra_O2_step limps: it lifts FR high, then RL slightly,
+# balances on FL+RR, holds that pose, slams FR down and goes on on FL+RR. feet_air_time paid
+# (air time - target) at every touchdown with no upper limit, so the longer FR was held up the
+# more its landing paid: the reward bought the hold. Its other feet barely lift, so it catches
+# on the edge where rough terrain meets a smooth section, and every policy since astra_O_hw
+# scores 0 on the stairs ladder (K cleared 0.10-0.12 m); foot_clearance has been 0 since astra_H.
+# astra_O3_nohop (low_support -0.5 below 3 feet) failed: the 3-foot rule bans the trot itself,
+# and the unramped cost pushed every step's total below 0, so clip_reward_at_zero clipped all of
+# them from ~iteration 100 (return exactly 0, losses ~0, action std 1 -> 48, terrain level ~0).
+#
+# Rigid base: inherits astra_O3_rigid (robot astra_stance3_rigid, no ground-softness
+# randomization), the best gauntlet policy so far. The gait is fixed first; the softness comes
+# back later as a fine-tune.
+#
+# O4 shapes the trot as Isaac Lab's Spot rewards do (GaitReward, air-time variance), plus a
+# swing-height cost, with no gait clock: the 45-term actor observation and the ONNX interface
+# stay as they are, and the policy stays plain PPO for the comparison with SuperMimic.
+#   - gait_sync +1.0, not ramped: ~1 while FL+RR and FR+RL each move together and the two
+#     pairs alternate (current swing / stance times). As a positive term it also keeps steps
+#     above the clip. Weight as track_lin_vel_xy (1.0); Spot uses 2x its tracking weight. At
+#     0.5 the O2 gait earned only +0.07 per episode and a perfect trot ~+0.28 (estimate, 12-08).
+#   - air_time_variance -1.0: uneven swings or stances across the four feet cost, a leg held
+#     up included (its current air time counts before it lands).
+#   - long_swing -1.0 (long_swing_max_air 0.5 s from the task): every step a foot stays in the
+#     air beyond 0.5 s costs, before it lands. Against the O2_step hold.
+#   - air_time_max_bonus 0, kept from O3: a touchdown pays at most 0, long swings no longer pay.
+#   - low_support -1.0 with support_min_feet 2: only flight phases cost; a trot keeps 2 down.
+#   - swing_height -2.0 (target 0.08 m from the task): at each touchdown a foot costs
+#     max(0, 1 - swing peak / 0.08), peak = its highest point above its last contact. For the
+#     rough-to-smooth edge and the 8 cm stairs. Revision 2 (12-08) replaced foot_clearance
+#     (+0.5, target 0.08) with it: on video O3_rigid's gait is stable and does not limp, but
+#     its steps are tiny and the feet barely lift, and it already earned +0.25 of a possible
+#     ~0.5 from foot_clearance. That kernel, exp(-sum (h - H)^2 tanh(k |v|) / std), saturates
+#     and ignores slow feet, so it puts little pressure on lifting; swing_height scores every
+#     step's peak, slow feet included. foot_clearance is back to O3_rigid's 0. Weight -2:
+#     O3_rigid's touchdowns fall short by 0.81 of the target on average, -0.12 per step at -1
+#     (estimate, 12-08); -2 makes it ~-0.24, a quarter of its tracking (+0.86).
+#   - the four penalties are ramped in as torque_rate (0.25x until 2400 steps, full at 12000).
+#   python scripts/train.py --algo ppo --preset astra_O4_trot
+inherit: experiments/astra_O3_rigid.yaml
+task:
+  reward_params.air_time_max_bonus: 0.0
+  rewards.gait_sync: 1.0
+  rewards.air_time_variance: -1.0
+  rewards.long_swing: -1.0
+  reward_params.support_min_feet: 2
+  rewards.low_support: -1.0
+  rewards.swing_height: -2.0
+  reward_ramps.air_time_variance: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  reward_ramps.low_support: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  reward_ramps.long_swing: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  reward_ramps.swing_height: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}

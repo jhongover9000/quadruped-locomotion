@@ -245,6 +245,15 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
         "low_support": lambda: {"min_feet": None if rp.get("support_min_feet") is None
                                 else int(rp["support_min_feet"]),
                                 "min_command": air_time_min},     # moving as in feet_air_time
+        "gait_sync": lambda: {"std": _num(rp.get("gait_sync_std")),
+                              "max_err": _num(rp.get("gait_sync_max_err")),
+                              "min_command": air_time_min},       # moving as in feet_air_time
+        "air_time_variance": lambda: {"max_time": _num(rp.get("air_time_variance_max")),
+                                      "min_command": air_time_min},
+        "long_swing": lambda: {"max_air": _num(rp.get("long_swing_max_air")),
+                               "min_command": air_time_min},      # moving as in feet_air_time
+        "swing_height": lambda: {"target": _num(rp.get("swing_height_target")),
+                                 "min_command": air_time_min},    # moving as in feet_air_time
         "base_height": lambda: {"target": rp["base_height_target"]},
         "foot_clearance": lambda: {"target": _num(rp.get("foot_clearance_target")),
                                    "std": _num(rp.get("foot_clearance_std")),
