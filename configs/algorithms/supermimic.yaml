@@ -15,7 +15,7 @@ latest_interval: 100          # iterations between overwrites of ckpt_latest.pt 
 max_hours: null               # stop cleanly after this long (cluster time limits); resume later
 
 backend:
-  root: null                  # reference implementation; null: $SUPERMIMIC_ROOT, then third_party/supermimic
+  root: C:/Users/moham/Documents/RL_dog_flip/supermimic-quadruped
   robot_specs:                # our robot name -> RobotSpec name in the reference repository
     go1: go1
     testdog: testdog
