@@ -13,6 +13,7 @@ series-elastic actuator model for training. It is meant for the `hardware-interf
 | `robot/bb_mimic.py` | Black-box analysis for the mimic runs. |
 | `sea/` | `AstraSEA`, the torch series-elastic actuator, with its README and test. |
 | `GROUP_ANSWERS.md` | Answers to your PACE questions. |
+| `clips/` | our 130 trot clips (forward, sideways, turn in place, curves) used for SuperMimic training |
 
 Nothing here contains credentials.
 

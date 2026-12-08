@@ -33,7 +33,7 @@ Full table and script: `PACE_RESULTS.md` and `pace_quicklook.py`.
 
 **Data: Astra clips only.**
 
-- Our 130 trot clips from `astra_trot_clips_2026-12-07.zip`: forward, sideways, turn in place, curves.
+- Our 130 trot clips in `astra_robot_side/clips/`: forward, sideways, turn in place, curves.
 - `stand_006` and hold-still (standing in our pose: hip 0°, thigh 44°, knee −72°, trunk about 0.43 m).
 - **No dog clips.** They push the hips beyond Astra's range.
 - Please weight turn-in-place and slow forward clips up. Those are the first ones we will run on hardware.
