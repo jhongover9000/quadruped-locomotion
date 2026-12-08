@@ -121,6 +121,66 @@ def test_feet_impact_threshold():
     assert out[1] == pytest.approx(1.0)
 
 
+def _contact_env(cmd, found=None, air_time=None, touchdown=None):
+    """Stand-in env with a feet_contact sensor and a twist command, for feet_air_time and
+    low_support."""
+    data = SimpleNamespace(found=found, last_air_time=air_time)
+    sensor = SimpleNamespace(data=data, compute_first_contact=lambda dt: touchdown)
+    return SimpleNamespace(scene={"feet_contact": sensor}, step_dt=0.02,
+                           command_manager=SimpleNamespace(get_command=lambda name: cmd))
+
+
+def test_feet_air_time_cap():
+    # one foot touches down after 0.6 s (env 0) or 0.1 s (env 1); target 0.25, moving
+    air = torch.tensor([[0.6, 0.0, 0.0, 0.0], [0.1, 0.0, 0.0, 0.0]])
+    touchdown = torch.tensor([[True, False, False, False], [True, False, False, False]])
+    env = _contact_env(torch.tensor([[0.3, 0.0, 0.0], [0.3, 0.0, 0.0]]), air_time=air,
+                       touchdown=touchdown)
+    capped = R.feet_air_time(env, 0.25, min_command=0.1, max_bonus=0.0)
+    assert torch.allclose(capped, torch.tensor([0.0, -0.15]))
+    uncapped = R.feet_air_time(env, 0.25, min_command=0.1, max_bonus=None)
+    assert torch.allclose(uncapped, torch.tensor([0.35, -0.15]))
+    assert torch.equal(uncapped, R.feet_air_time(env, 0.25, min_command=0.1))   # default: no cap
+
+
+def test_low_support():
+    found = torch.tensor([[1, 1, 1, 0],       # 3 feet down, moving
+                          [1, 1, 0, 0],       # 2 feet (a diagonal pair), moving
+                          [1, 0, 0, 0],       # 1 foot, moving
+                          [0, 0, 0, 0],       # airborne, moving
+                          [0, 0, 0, 0],       # airborne, zero command
+                          [1, 1, 0, 0]])      # 2 feet, zero command
+    cmd = torch.tensor([[0.2, 0.0, 0.0], [0.2, 0.0, 0.0], [0.0, 0.2, 0.0],
+                        [0.2, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    env = _contact_env(cmd, found=found)
+    assert torch.equal(R.low_support(env, min_feet=2, min_command=0.1),
+                       torch.tensor([0.0, 0.0, 1.0, 1.0, 0.0, 0.0]))
+    assert torch.equal(R.low_support(env, min_feet=3, min_command=0.1),
+                       torch.tensor([0.0, 1.0, 1.0, 1.0, 0.0, 0.0]))
+    assert torch.equal(R.low_support(env, min_command=0.1), R.low_support(env, 2, min_command=0.1))
+    assert torch.equal(R.low_support(env, min_feet=3, min_command=0.5), torch.zeros(6))  # "standing"
+    assert R.NEEDS_SENSOR["low_support"] == "feet_contact"
+
+
+def test_builder_wires_the_air_time_cap_and_low_support():
+    from quadruped_rl.envs.builder import make_rewards
+
+    task = load_group("tasks", "flat_velocity")
+    rp = task["reward_params"]
+    assert rp["air_time_max_bonus"] is None and rp["support_min_feet"] == 2
+    assert task["rewards"]["low_support"] == 0.0
+    rewards = make_rewards(task, load_robot("astra_stance3"))
+    assert "low_support" not in rewards
+    assert "max_bonus" not in rewards["feet_air_time"].params           # null: as before
+    rp.update(air_time_max_bonus=0.0, air_time_min_command=0.15, support_min_feet=3)
+    task["rewards"]["low_support"] = -0.5
+    rewards = make_rewards(task, load_robot("astra_stance3"))
+    assert rewards["feet_air_time"].params["max_bonus"] == 0.0
+    assert rewards["low_support"].weight == -0.5
+    assert rewards["low_support"].params == {"min_feet": 3, "min_command": 0.15}  # moving as in feet_air_time
+    assert rewards["feet_air_time"].params["min_command"] == 0.15
+
+
 # ---- ramps ----------------------------------------------------------------------------
 
 def test_stand_still_only_when_told_to_stand():

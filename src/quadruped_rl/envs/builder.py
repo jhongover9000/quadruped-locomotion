@@ -234,10 +234,17 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     # would otherwise score negative, and the robot learns to keep feet off the ground.
     air_time_min = rp.get("air_time_min_command")
     air_time_min = min_command if air_time_min is None else _num(air_time_min)
+    # Cap on each touchdown's (air time - target); null: no cap, and no extra parameter.
+    max_bonus = rp.get("air_time_max_bonus")
+    air_time_cap = {} if max_bonus is None else {"max_bonus": _num(max_bonus)}
     params_for = {
         "track_lin_vel_xy": lambda: {"sigma": rp["tracking_sigma"]},
         "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"]},
-        "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": air_time_min},
+        "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": air_time_min,
+                                  **air_time_cap},
+        "low_support": lambda: {"min_feet": None if rp.get("support_min_feet") is None
+                                else int(rp["support_min_feet"]),
+                                "min_command": air_time_min},     # moving as in feet_air_time
         "base_height": lambda: {"target": rp["base_height_target"]},
         "foot_clearance": lambda: {"target": _num(rp.get("foot_clearance_target")),
                                    "std": _num(rp.get("foot_clearance_std")),

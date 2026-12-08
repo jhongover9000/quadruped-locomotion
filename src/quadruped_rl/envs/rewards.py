@@ -19,6 +19,7 @@ in one place.
     action_rate         ||a_t - a_{t-1}||^2                     jittery commands
     joint_pos_limits    distance past the soft joint limits
     feet_air_time       sum_feet (t_air - T) at touchdown        take real steps
+                        (each touchdown's term capped at air_time_max_bonus if set)
     undesired_contacts  number of thigh/calf contacts
     base_height         (h - h*)^2                              hold a body height
 
@@ -43,9 +44,13 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
     stand_feet_load     mean_feet clamp(|F_z| / (0.5 m g / 4), 0, 1), only while standing
                         (as stand_still)                       stand on all four feet: a
                         foot gets full credit at half its share of the weight
+    low_support         1 if fewer than support_min_feet feet are in contact, only while
+                        moving (as feet_air_time)              2: flight phases (hopping,
+                        bounding; a trot keeps 2 down); 3: also two-leg support (a walk)
 
 min_command (reward_params.min_command, default 0.1) is the standing / moving threshold of
-stand_still, stand_feet_load, feet_air_time and foot_clearance.
+stand_still, stand_feet_load, feet_air_time and foot_clearance; feet_air_time and low_support use
+reward_params.air_time_min_command instead when it is set.
 
 Foot positions and velocities come from the foot collision geoms (the sphere centres),
 ordered as the feet_contact sensor orders them; a foot's lowest point is its centre
@@ -265,12 +270,18 @@ def joint_pos_limits(env) -> torch.Tensor:
 # ---- feet and contacts --------------------------------------------------------------
 
 def feet_air_time(env, target: float, command_name: str = "twist",
-                  sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
-    """At each touchdown, reward (air time - target). Only while asked to move."""
+                  sensor_name: str = "feet_contact", min_command: float = 0.1,
+                  max_bonus: float | None = None) -> torch.Tensor:
+    """At each touchdown, reward (air time - target), capped at ``max_bonus`` per touchdown
+    when it is given (None: no cap, so longer swings always pay more). Only while asked to
+    move."""
     sensor = env.scene[sensor_name]
     touchdown = sensor.compute_first_contact(env.step_dt)            # [N, 4] bool
     air_time = sensor.data.last_air_time                             # [N, 4] s
-    reward = torch.sum((air_time - target) * touchdown.float(), dim=1)
+    gain = air_time - target
+    if max_bonus is not None:
+        gain = gain.clamp(max=max_bonus)
+    reward = torch.sum(gain * touchdown.float(), dim=1)
     cmd = env.command_manager.get_command(command_name)
     moving = torch.norm(cmd[:, :2], dim=1) > min_command
     return reward * moving.float()
@@ -373,6 +384,16 @@ def stand_feet_load(env, command_name: str = "twist", sensor_name: str = "feet_c
     return feet_load(force_z, _robot_weight(env)) * _standing(env, command_name, min_command)
 
 
+def low_support(env, min_feet: int = 2, command_name: str = "twist",
+                sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+    """1 on each step with fewer than ``min_feet`` feet in contact while asked to move, else
+    0. min_feet 2: only flight phases pay (a trot always has 2 feet down); 3: two-leg
+    support pays too, which pushes towards a walk with three feet down."""
+    found = env.scene[sensor_name].data.found                        # [N, 4]
+    low = (found > 0).sum(dim=1) < min_feet
+    return low.float() * _moving(env, command_name, min_command)
+
+
 # Terms that need a sensor in the scene; the builder adds the sensor when one is used.
 NEEDS_SENSOR = {
     "feet_air_time": "feet_contact",
@@ -383,6 +404,7 @@ NEEDS_SENSOR = {
     "base_height_band": "feet_contact",
     "feet_impact": "feet_contact",
     "stand_feet_load": "feet_contact",
+    "low_support": "feet_contact",
 }
 
 

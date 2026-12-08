@@ -1,0 +1,11 @@
+# astra_O3_rigid: astra_O2_uniform on rigid ground, 1500 iterations (12-08,
+# docs/specs/o3_hopping.md). Both O2 runs hop at 0.1-0.3 m/s: two legs held up, a jump onto
+# the other pair (user, on video; worse than astra_O_hw). One of the two suspects is the
+# ground softness drawn every episode (foot timeconst 0.01-0.08 s, dampratio 0.8-2.0). This
+# run turns it off and changes nothing else: the feet keep the nominal rigid contact
+# (configs/robots/astra_stance3_rigid.yaml), as sim2sim's rigid ground and the K and v1
+# trainings. Rewards and the other randomizations are O2_uniform's. The other suspect, the
+# uncapped feet_air_time, is astra_O3_nohop.
+#   python scripts/train.py --algo ppo --preset astra_O3_rigid
+inherit: experiments/astra_O2_uniform.yaml
+robot: astra_stance3_rigid

@@ -1,0 +1,22 @@
+# astra_O3_nohop: astra_O2_uniform with feet_air_time capped and a cost on two-leg support,
+# 1500 iterations (12-08, docs/specs/o3_hopping.md). Both O2 runs hop at 0.1-0.3 m/s: two legs
+# held up, a jump onto the other pair (user, on video; worse than astra_O_hw). In sim2sim that
+# hop is mostly two-leg diagonal support at a fast tempo, not flight: at 0.25 m/s O2_uniform
+# stands on FL+RR alone 67% of the time and is in flight only 5% (slow tour, rigid ground).
+#   - low_support -0.5 with support_min_feet 3: every moving step with fewer than 3 feet on
+#     the ground costs, which pushes towards a walk with three feet down. -0.5 makes it a
+#     preference, not a rule: two-leg phases stay possible where they pay off (O2_uniform's
+#     gait, below 3 feet ~60% of its moving steps, would cost about -0.19 per episode against
+#     tracking +0.79).
+#   - air_time_max_bonus 0: feet_air_time pays (air time - target) at every touchdown with no
+#     upper limit, and O2 lowered the target from 0.5 to 0.25 s, so every swing over 0.25 s
+#     earned and longer ones earned more. Now a touchdown pays at most 0: short steps still
+#     cost, long swings no longer pay.
+# The ground softness stays as in O2_uniform (robot astra_stance3); the other suspect, the
+# softness, is astra_O3_rigid.
+#   python scripts/train.py --algo ppo --preset astra_O3_nohop
+inherit: experiments/astra_O2_uniform.yaml
+task:
+  reward_params.air_time_max_bonus: 0.0
+  reward_params.support_min_feet: 3
+  rewards.low_support: -0.5

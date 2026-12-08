@@ -67,6 +67,8 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
   feet_impact: 0.0            # - : sum of (max(0, |F_z| - impact_force_k * m g / 4) / (m g))^2
   stand_still: 0.0            # - : sum of |q - q_default| (rad) while the command is ~zero
   stand_feet_load: 0.0        # + : mean over feet of min(1, |F_z| / (half of m g / 4)) while the command is ~zero
+  low_support: 0.0            # - : 1 on each step with fewer than support_min_feet feet in contact while moving
+                              #     (moving as in feet_air_time). Weight 0 is not computed, so not logged either
 
 # Linear weight ramps, in env steps (env.common_step_counter). One PPO iteration is
 # steps_per_env env steps (24 in algorithms/ppo.yaml), so iteration i = 24 * i steps.
@@ -86,7 +88,11 @@ reward_params:
   impact_force_k: 1.5         # feet_impact: vertical foot force above k x a quarter of the weight
   min_command: 0.1            # m/s, rad/s: below this the command means "stand" (stand_still,
                               # stand_feet_load) and "not moving" (feet_air_time, foot_clearance)
-  air_time_min_command: null   # m/s: feet_air_time only above this (null: min_command)
+  air_time_min_command: null   # m/s: feet_air_time and low_support only above this (null: min_command)
+  air_time_max_bonus: null    # s: cap on each touchdown's (t_air - target) in feet_air_time; 0 pays nothing
+                              # for long swings, only short ones cost (null: no cap, longer always pays more)
+  support_min_feet: 2         # low_support: fewer feet than this in contact while moving costs. 2: flight phases
+                              # only (a trot keeps 2 down); 3: two-leg support too (pushes towards a walk)
 
 # Clip each step's total reward at 0. Without it, early policies whose penalties
 # outweigh tracking reward learn to fall over to end the episode.

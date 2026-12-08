@@ -528,6 +528,37 @@ def test_astra_o2_presets():
     assert "feet_contact" in {s.name for s in step.scene.sensors}
 
 
+def test_astra_o3_presets():
+    _, task_u, robot_u, uni = _preset_env_cfg("astra_O2_uniform")
+
+    # O3_rigid: O2_uniform's task on astra_stance3 without the foot softness randomization
+    preset, task_r, robot_r, rigid = _preset_env_cfg("astra_O3_rigid")
+    assert preset["robot"] == "astra_stance3_rigid" and task_r == task_u
+    assert preset["algo_set"]["max_iterations"] == 1500
+    rand = robot_r.domain_randomization
+    assert not any(k.startswith("foot_solref") for k in rand)
+    assert rand == {k: v for k, v in robot_u.domain_randomization.items()
+                    if not k.startswith("foot_solref")}                 # the rest unchanged
+    assert robot_r.default_joint_pos == robot_u.default_joint_pos and robot_r.actuator == robot_u.actuator
+    assert not {"foot_solref", "foot_solref_step"} & set(rigid.events)  # nominal contact solref
+    assert {"joint_frictionloss", "imu_attitude_bias", "reset_drop"} <= set(rigid.events)
+    assert {n: (t.weight, t.params) for n, t in rigid.rewards.items()} == \
+        {n: (t.weight, t.params) for n, t in uni.rewards.items()}
+
+    # O3_nohop: O2_uniform's robot, feet_air_time capped at the target, low_support -0.5 below 3 feet
+    preset, task_n, robot_n, nohop = _preset_env_cfg("astra_O3_nohop")
+    assert preset["robot"] == "astra_stance3" and preset["algo_set"]["max_iterations"] == 1500
+    assert robot_n.domain_randomization == robot_u.domain_randomization
+    r = nohop.rewards
+    assert r["feet_air_time"].params == {"target": 0.25, "min_command": 0.1, "max_bonus": 0.0}
+    assert r["low_support"].weight == -0.5
+    assert r["low_support"].params == {"min_feet": 3, "min_command": 0.1}
+    others = {n: (t.weight, t.params) for n, t in r.items() if n not in ("feet_air_time", "low_support")}
+    assert others == {n: (t.weight, t.params) for n, t in uni.rewards.items() if n != "feet_air_time"}
+    assert "feet_contact" in {s.name for s in nohop.scene.sensors}
+    assert "foot_solref" in nohop.events
+
+
 def test_builder_adds_the_foot_sensor_for_step_softness():
     from quadruped_rl.envs.builder import make_env_cfg
 

@@ -3,7 +3,8 @@
 Ranges come from the robot YAML (domain_randomization). Physics parameters are
 sampled once per environment at startup; with thousands of environments, the policy
 trains across the whole range at once. Pushes happen at random intervals during
-episodes. Any key left out of the YAML is simply not randomized.
+episodes. Any key left out of the YAML (or set to null, which robots/config.py drops,
+so a child YAML can turn off its parent's entry) is simply not randomized.
 
 Keys beyond mjlab's own randomizers (all optional):
 

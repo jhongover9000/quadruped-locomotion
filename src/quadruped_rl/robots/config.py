@@ -215,7 +215,9 @@ def robot_from_dict(raw: dict) -> RobotConfig:
             efficiency=1.0 if act.get("efficiency") is None else float(act["efficiency"]),
             params=params,
         ),
-        domain_randomization=raw.get("domain_randomization") or {},
+        # a null entry turns that randomization off (e.g. foot_solref_* in a child YAML)
+        domain_randomization={k: v for k, v in (raw.get("domain_randomization") or {}).items()
+                              if v is not None},
         hardware=raw.get("hardware") or {},
     )
     cfg.validate()

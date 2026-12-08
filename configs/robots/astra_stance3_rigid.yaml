@@ -1,0 +1,11 @@
+# astra_stance3 with the ground-softness randomization off (preset astra_O3_rigid, 12-08,
+# docs/specs/o3_hopping.md). null drops a domain_randomization key (robots/config.py), so no
+# foot_solref event is made and the feet keep the builder's nominal contact solref
+# (0.01, 1): rigid ground, the contact sim2sim's rigid ground uses and the K and v1 policies
+# trained on. Every other randomization (friction, drop height, IMU bias, joint friction,
+# pushes, ...) is astra_stance3's.
+inherit: robots/astra_stance3.yaml
+domain_randomization:
+  foot_solref_timeconst: null
+  foot_solref_dampratio: null
+  foot_solref_foot_scale: null
