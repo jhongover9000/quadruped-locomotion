@@ -85,6 +85,7 @@ ACTION_SCALE: dict[str, float] = {
     "RL_hip_joint": 0.15, "RL_thigh_joint": 0.15, "RL_calf_joint": 0.09375,
 }  # rad per unit action, as in the velocity tasks
 ACTION_DELAY_SUBSTEPS: tuple[int, int] = (0, 4)  # physics substeps of command lag, drawn per episode
+SOFT_LIMIT_FACTOR = 0.846  # joint_limit penalty and reference clipping inside this fraction of the range
 
 
 def get_spec():
@@ -139,7 +140,7 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
         init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, STAND_Z + 0.01), joint_pos=dict(HOME), joint_vel={".*": 0.0}),
         collisions=(_collision_cfg(),),
         spec_fn=get_spec,
-        articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=1.0),
+        articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=SOFT_LIMIT_FACTOR),
     )
 
 
@@ -198,10 +199,13 @@ SPEC = RobotSpec(
         com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),
         action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # [yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input
         joint_friction=('.*_calf_joint', (1.5, 3.5)),  # [yaml] supermimic.joint_friction
+        kp_scale=(0.85, 1.1),  # [yaml] supermimic.kp_scale (unobserved)
+        kd_scale=(0.85, 1.15),  # [yaml] supermimic.kd_scale (unobserved)
+        armature_scale=(0.7, 1.4),  # [yaml] supermimic.armature_scale (unobserved)
         eval_friction=1.0,
     ),
     reset_noise=ResetNoise(  # [scaled]
-        pose_range={"x": (-0.0243, 0.0243), "y": (-0.0243, 0.0243), "z": (-0.0054, 0.0054), "roll": (-0.1, 0.1), "pitch": (-0.1, 0.1), "yaw": (-0.2, 0.2)},
+        pose_range={"x": (-0.0243, 0.0243), "y": (-0.0243, 0.0243), "z": (0.0, 0.01), "roll": (-0.1, 0.1), "pitch": (-0.1, 0.1), "yaw": (-0.2, 0.2)},
         velocity_range={"x": (-0.348, 0.348), "y": (-0.348, 0.348), "z": (-0.151, 0.151), "roll": (-0.52, 0.52), "pitch": (-0.52, 0.52), "yaw": (-0.78, 0.78)},
         joint_position_range=(-0.1, 0.1),
     ),

@@ -120,3 +120,12 @@ supermimic:
   # Knee frictionloss per knee and episode. PACE fit 2.3-3.0 N m per leg (stick-slip on small swings);
   # robot side measured 2-3 N m on 6 Dec and asks for 1.5-3.5.
   joint_friction: {joints: ".*_calf_joint", range: [1.5, 3.5]}
+  # Compliance under load (robot side, item 4): PACE was measured in the air; a rigid PD has no belt or
+  # reducer compliance. Unobserved per-episode scales of the PD gains and the armature.
+  kp_scale: [0.85, 1.1]
+  kd_scale: [0.85, 1.15]
+  armature_scale: [0.7, 1.4]
+  # Reset: the trunk dropped 0-10 mm above the reference (feet start up to 10 mm in the air).
+  reset_root_z: [0.0, 0.01]
+  # Joint-limit penalty and reference clipping inside 0.846 of the range: hips at +-22 deg of the +-26 deg stop.
+  soft_joint_limit_factor: 0.846

@@ -35,7 +35,8 @@ from quadruped_rl.utils.paths import REPO_ROOT
 LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
-DR_KEYS = ("action_delay_substeps", "joint_friction")  # SuperMimic-only randomisation, under supermimic:
+DR_KEYS = ("action_delay_substeps", "joint_friction", "kp_scale", "kd_scale", "armature_scale",
+           "reset_root_z", "soft_joint_limit_factor")  # SuperMimic-only randomisation, under supermimic:
 # Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
 ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
@@ -135,6 +136,9 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
     delay = tuple(int(x) for x in overrides.get("action_delay_substeps") or (0, 0))
     jf = overrides.get("joint_friction")
     joint_friction = None if not jf else (str(jf["joints"]), (float(jf["range"][0]), float(jf["range"][1])))
+    rng = lambda k: None if overrides.get(k) is None else (float(overrides[k][0]), float(overrides[k][1]))  # noqa: E731
+    gain_dr = {k: rng(k) for k in ("kp_scale", "kd_scale", "armature_scale")}
+    soft_factor = float(overrides.get("soft_joint_limit_factor") or 1.0)
     delay_note = ("[yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input"
                   if delay[1] > 0 else "off, as on the Go1 and the Rover")
     scales_note = ("measured (supermimic: in the robot YAML)" if len(measured) == 3 else
@@ -150,6 +154,8 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
         return "None" if values is None else table(values)
 
     pose = {"x": _r(0.018 * s), "y": _r(0.018 * s), "z": _r(0.004 * s)}
+    z_range = ((-pose["z"], pose["z"]) if overrides.get("reset_root_z") is None
+               else (float(overrides["reset_root_z"][0]), float(overrides["reset_root_z"][1])))
     vel = {"x": _r(0.3 * v), "y": _r(0.3 * v), "z": _r(0.13 * v)}
     return f'''"""{name} (12-DoF quadruped) spec.
 
@@ -198,6 +204,7 @@ FRICTIONLOSS: dict[str, float] | None = {optional(act.frictionloss)}
 VISCOUS_DAMPING: dict[str, float] | None = {optional(act.viscous_damping)}
 ACTION_SCALE: dict[str, float] = {table(action_scale)}  # rad per unit action, as in the velocity tasks
 ACTION_DELAY_SUBSTEPS: tuple[int, int] = {delay}  # physics substeps of command lag, drawn per episode
+SOFT_LIMIT_FACTOR = {soft_factor}  # joint_limit penalty and reference clipping inside this fraction of the range
 
 
 def get_spec():
@@ -252,7 +259,7 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
         init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, STAND_Z + 0.01), joint_pos=dict(HOME), joint_vel={{".*": 0.0}}),
         collisions=(_collision_cfg(),),
         spec_fn=get_spec,
-        articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=1.0),
+        articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=SOFT_LIMIT_FACTOR),
     )
 
 
@@ -311,10 +318,13 @@ SPEC = RobotSpec(
         com_offset=(({float(com[0])}, {float(com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])})),
         action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # {delay_note}
         joint_friction={joint_friction!r},  # [yaml] supermimic.joint_friction
+        kp_scale={gain_dr["kp_scale"]!r},  # [yaml] supermimic.kp_scale (unobserved)
+        kd_scale={gain_dr["kd_scale"]!r},  # [yaml] supermimic.kd_scale (unobserved)
+        armature_scale={gain_dr["armature_scale"]!r},  # [yaml] supermimic.armature_scale (unobserved)
         eval_friction=1.0,
     ),
     reset_noise=ResetNoise(  # [scaled]
-        pose_range={{"x": (-{pose["x"]}, {pose["x"]}), "y": (-{pose["y"]}, {pose["y"]}), "z": (-{pose["z"]}, {pose["z"]}), "roll": (-0.1, 0.1), "pitch": (-0.1, 0.1), "yaw": (-0.2, 0.2)}},
+        pose_range={{"x": (-{pose["x"]}, {pose["x"]}), "y": (-{pose["y"]}, {pose["y"]}), "z": {z_range}, "roll": (-0.1, 0.1), "pitch": (-0.1, 0.1), "yaw": (-0.2, 0.2)}},
         velocity_range={{"x": (-{vel["x"]}, {vel["x"]}), "y": (-{vel["y"]}, {vel["y"]}), "z": (-{vel["z"]}, {vel["z"]}), "roll": (-0.52, 0.52), "pitch": (-0.52, 0.52), "yaw": (-0.78, 0.78)}},
         joint_position_range=(-0.1, 0.1),
     ),

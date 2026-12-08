@@ -209,6 +209,18 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "shared_random": True,
             },
         )
+        if d.kp_scale is not None or d.kd_scale is not None:
+            events["pd_gains"] = EventTermCfg(
+                mode="reset",
+                func=dr.pd_gains,
+                params={"asset_cfg": SceneEntityCfg("robot"), "kp_range": d.kp_scale or (1.0, 1.0), "kd_range": d.kd_scale or (1.0, 1.0), "operation": "scale"},
+            )
+        if d.armature_scale is not None:
+            events["joint_armature"] = EventTermCfg(
+                mode="reset",
+                func=dr.joint_armature,
+                params={"asset_cfg": SceneEntityCfg("robot", joint_names=spec.joint_names), "operation": "scale", "ranges": d.armature_scale},
+            )
         if d.joint_friction is not None:
             # Joint frictionloss per joint and episode (xi entries); the actuator's own value is the nominal.
             events["joint_friction"] = EventTermCfg(

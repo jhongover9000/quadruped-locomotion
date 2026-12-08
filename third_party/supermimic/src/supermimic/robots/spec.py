@@ -74,6 +74,10 @@ class DomainRandomization:
     # (joint name regex, (lo, hi) N m): dof_frictionloss drawn per joint and episode; one xi entry per
     # matching joint. None = off.
     joint_friction: tuple[str, tuple[float, float]] | None = None
+    # Unobserved per-episode scales of the PD gains and joint armature (compliance / model error). None = off.
+    kp_scale: tuple[float, float] | None = None
+    kd_scale: tuple[float, float] | None = None
+    armature_scale: tuple[float, float] | None = None
     eval_friction: float = 1.0
 
 
