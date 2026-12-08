@@ -115,4 +115,37 @@ For every released checkpoint we will ship:
 
 ---
 
+---
+
+## 7. Sim-to-real status for the upcoming Astra-only retrain
+
+Fine-tune from 100k checkpoint, corrected hold_still, 50k iterations.
+
+| Item | Status | Value / Range | Notes |
+|---|---|---|---|
+| **Actuator model** | ❌ NOT READY | Rigid position actuator (`BuiltinPositionActuatorCfg`) | PACE fit / AstraSEA not integrated. `DomainRandomization` and `BuiltinPositionActuatorCfg` do not expose a torque-speed curve or power limit. Launching without it; plan a short fine-tune from this run once PACE/SEA code is ready. |
+| **Action delay** | ✅ ON | 0–20 ms uniform | `action_delay_substeps=(0,4)`, 5 ms/substep |
+| **Torque–speed 8S** | ❌ OFF | — | 250·(1−\|ω\|/26.4) Nm curve not modeled; needs actuator model |
+| **Power limit** | ❌ OFF | — | 0.85·500/500/900 W not modeled |
+| **Torque cap** | ✅ ON | 30 Nm | `effort_limit=30` all joints |
+| **Knee friction** | ❌ FIXED | 2.0 Nm (calf); 0.2 Nm (hip/thigh) | Range (1.5–3.5 Nm) not supported — `DomainRandomization` has no `frictionloss_range` field. Requires spec.py + env change. |
+| **Reset joint noise** | ✅ ON | ±0.1 rad all joints | `joint_position_range=(-0.1, 0.1)` |
+| **Foot height offset** | ❌ OFF | — | Per-foot height offset (0–10 mm) not supported in `ResetNoise`. Requires terrain or per-foot reset logic. |
+| **Start from real stance** | ❌ OFF | init_state uses SPEC HOME (thigh=45°, z=0.389m) | q0 must stay = HOME for interface compatibility. `init_state` could be updated to real stance (thigh=39°, z=0.442m) without breaking obs encoding; deferred to avoid destabilising the fine-tune. |
+| **Uneven foot load** | ❌ OFF | — | Not modeled |
+| **Ground friction** | ✅ ON | (0.3, 2.5) | `friction_range=(0.3, 2.5)` |
+| **contact_solref** | ✅ ON | (0.005, 0.08) | `contact_solref_range=(0.005, 0.08)` |
+| **Encoder bias** | ✅ ON | ±0.015 rad | `encoder_bias=0.015` |
+| **CoM offset** | ✅ ON | ±0.035/0.028/0.028 m | `com_offset` |
+| **Hip range penalty** | ✅ ON | `reward_w_joint_limit=-2.0` | Penalises joint limit violations; targets clamped at MJCF hard limits |
+| **Mass** | ❓ URDF value | Unknown exact value | Real mass not yet received. Send when weighed. |
+| **Obs noise** | ✅ ON | joint_pos ±0.01, joint_vel ±0.5, ang_vel ±0.2, gravity ±0.05 | Paper Table A.1 |
+
+**stand_006 excluded from this run.** `tencent_dog_stand_006_s0.npz` has STAND_JP hip values (FL mean −4.44°, RR mean +1.18°) — the same sign conflict as the old hold_still. Including it would reintroduce the bias. For the Astra-only retrain we use: 130 HW trot clips + corrected `synthetic_hold_still.npz` only. If you want a standing clip with real thigh/calf geometry in training, please provide an IK-generated standing clip at your real stance (hip=0°, thigh=0.680 rad, calf=−1.240 rad) with hips zeroed — analogous to what we did for hold_still.
+
+**Items planned for the next run (after PACE/SEA integration):**
+- PACE-fit actuator with torque-speed curve, power limit, knee friction range (1.5–3.5 Nm)
+- Foot height offset at reset (requires env change)
+- Possibly: init_state at real stance (thigh=0.680, calf=−1.240, z=0.442m)
+
 *Investigation by: Mohammed K. Imam / Claude Code · 2026-12-08*
