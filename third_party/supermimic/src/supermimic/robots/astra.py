@@ -127,7 +127,12 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
     )
     # Soft limit factor 1.0 as on the Rover: the clips are cut to the model's hard range.
     return EntityCfg(
-        init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, STAND_Z + 0.01), joint_pos=dict(HOME), joint_vel={".*": 0.0}),
+        init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, 0.452), joint_pos={
+            "FR_hip_joint": 0, "FR_thigh_joint": 0.680, "FR_calf_joint": -1.240,
+            "FL_hip_joint": 0, "FL_thigh_joint": 0.680, "FL_calf_joint": -1.240,
+            "RR_hip_joint": 0, "RR_thigh_joint": 0.680, "RR_calf_joint": -1.240,
+            "RL_hip_joint": 0, "RL_thigh_joint": 0.680, "RL_calf_joint": -1.240,
+        }, joint_vel={".*": 0.0}),
         collisions=(_collision_cfg(),),
         spec_fn=get_spec,
         articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=1.0),
