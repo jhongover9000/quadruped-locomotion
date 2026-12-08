@@ -2,6 +2,7 @@
 # BPTT through short imagined rollouts, on a motion-tracking task.
 # Runs the reference implementation (algorithms/supermimic/backend.py finds it); the
 # sections below set fields of its TrainConfig by name, so anything there can be tuned here.
+tf32: true                    # TF32 matmuls on RTX 4090 — requires triton-windows>=3.6
 name: supermimic
 default_task: motion_tracking
 
@@ -39,7 +40,6 @@ wm_trainer:
   window: 8                   # multi-step prediction loss horizon
   batch_size: null            # null: num_envs / 2
   batches_per_update: 10
-  compile: null               # null: disabled (no triton on Windows; aot_eager is slower than eager)
 policy:
   encoder_hidden: [2048, 1024, 512, 256]
   decoder_hidden: [2048, 1024, 512, 256]
@@ -51,7 +51,6 @@ policy_trainer:
   horizon: 32                 # imagined rollout length, control steps
   gamma: 0.99
   batch_size: null            # null: num_envs
-  compile: null               # null: disabled (no triton on Windows)
 schedule:
   updates_per_env_step: 0.4   # world-model + policy updates per iteration
   warmup_iterations: 40
