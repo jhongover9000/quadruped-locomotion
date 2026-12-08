@@ -7,7 +7,7 @@ swing_height, no gait clock), then courses and sim2sim tours, unattended.
      whatever runs exist), since a failing test means the new code may be wrong.
   2. Train astra_O4_trot (rigid ground, as astra_O3_rigid), 1500 iterations, seed 0, into
      outputs/ppo/rough_velocity/astra_O4_trot.
-  3. Ladders at 0.25 m/s into outputs/courses/O4_ladders: astra_O2_uniform, astra_O3_rigid
+  3. Ladders at 0.25 m/s into outputs/courses/O4_ladders: astra_O3_rigid
      (trained by hand, not by this queue) and astra_O4_trot, all at model_1500.pt. A run whose
      checkpoint does not exist is left out, with a SKIP line in the log.
   4. sim2sim, slow tour, at model_1500.pt of the same runs, on rigid ground and on uneven soft
@@ -66,7 +66,7 @@ NAME = "phaseO4"
 OUT = Path("outputs/queue")
 ROOT = Path("outputs/ppo/rough_velocity")
 PRESETS = ["astra_O4_trot"]                          # trained here
-COMPARED = ["astra_O2_uniform", "astra_O3_rigid"]    # trained elsewhere; O3_rigid by hand
+COMPARED = ["astra_O3_rigid"]    # trained by hand; O2_uniform dropped (user, 12-08)
                                                      # (astra_O3_rigid is a symlink to that run)
 ITERS = 1500
 CKPT = f"model_{ITERS}.pt"
