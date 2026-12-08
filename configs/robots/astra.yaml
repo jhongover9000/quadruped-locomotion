@@ -68,7 +68,7 @@ actuator:
 
 # Ranges for per-environment randomization: what the measurements leave uncertain.
 domain_randomization:
-  friction: [0.3, 1.0]                # [C7] foot sliding friction: TPU feet indoors, fitted mean 0.63
+  friction: [0.3, 2.5]                # [C7] foot sliding friction; TPU feet indoors fitted mean 0.63; widened 2026-12-08 to the robot side's 0.3-2.5 (soft / grippy ground)
   added_base_mass: [-1.36, 2.72]        # kg, point mass added at the trunk COM
   base_com_offset: [-0.035, 0.035]    # m, each axis
   kp_scale: [0.75, 1.1]               # [C5] stands in for the measured joint compliance: knees deflect
@@ -114,3 +114,9 @@ supermimic:
   err_scale: [0.007, 0.05, 0.08, 0.55, 0.04, 1.6]   # root pos, rotvec, lin vel, ang vel, q, qd
   out_scale: [0.08, 0.55, 1.6, 0.0006, 0.004, 0.012]  # dv_h, dw_b, dqd, dp_h, dth_b, dq
   in_scale: [0.4, 1.0, 0.33, 1.0, 0.95, 1.7]         # root_z, rot6d, lin_vel_h, ang_vel_b, q, qd
+  # Command lag 0-20 ms (0-4 physics steps of 5 ms), one per episode, seen by the world model. PACE saw ~0
+  # from command to motion; this covers the Pi's inference time (median 7.6 ms, p99 15 ms) and jitter.
+  action_delay_substeps: [0, 4]
+  # Knee frictionloss per knee and episode. PACE fit 2.3-3.0 N m per leg (stick-slip on small swings);
+  # robot side measured 2-3 N m on 6 Dec and asks for 1.5-3.5.
+  joint_friction: {joints: ".*_calf_joint", range: [1.5, 3.5]}

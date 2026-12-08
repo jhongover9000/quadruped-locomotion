@@ -75,6 +75,9 @@ class StateSpecCfg:
         nj = spec.nj
         xi_off = (s.xi_friction[0],) + (s.xi_bias[0],) * nj + (s.xi_com[0],) * 3
         xi_sc = (s.xi_friction[1],) + (s.xi_bias[1],) * nj + (s.xi_com[1],) * 3
+        k = len(spec.friction_joints)
+        xi_off += (s.xi_joint_friction[0],) * k
+        xi_sc += (s.xi_joint_friction[1],) * k
         if spec.has_action_delay:
             xi_off += (s.xi_delay[0],)
             xi_sc += (s.xi_delay[1],)

@@ -209,6 +209,13 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "shared_random": True,
             },
         )
+        if d.joint_friction is not None:
+            # Joint frictionloss per joint and episode (xi entries); the actuator's own value is the nominal.
+            events["joint_friction"] = EventTermCfg(
+                mode="reset",
+                func=dr.joint_friction,
+                params={"asset_cfg": SceneEntityCfg("robot", joint_names=spec.friction_joints), "operation": "abs", "ranges": d.joint_friction[1]},
+            )
         if d.action_delay_substeps[1] > 0:
             # One command lag per episode (xi entry); the actuator cfg holds it (delay_hold_prob=1.0).
             events["action_delay"] = EventTermCfg(mode="reset", func=sm_events.action_delay, params={"lag_range": d.action_delay_substeps})
@@ -281,6 +288,7 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "foot_geom_regex": spec.foot_geom_regex,
                 "com_body_name": spec.com_body,
                 "action_delay": spec.has_action_delay and a.domain_randomization,
+                "friction_joints": spec.friction_joints if a.domain_randomization else (),
             }
         )
 

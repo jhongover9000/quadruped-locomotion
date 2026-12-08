@@ -35,6 +35,7 @@ from quadruped_rl.utils.paths import REPO_ROOT
 LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
+DR_KEYS = ("action_delay_substeps", "joint_friction")  # SuperMimic-only randomisation, under supermimic:
 # Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
 ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
@@ -128,9 +129,14 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
         if len(overrides[k]) != 6:
             raise PortError(f"{name}: supermimic.{k} needs 6 values, got {len(overrides[k])}")
         scaled[k] = tuple(float(x) for x in overrides[k])
-    unknown = set(overrides) - set(SCALE_KEYS)
+    unknown = set(overrides) - set(SCALE_KEYS) - set(DR_KEYS)
     if unknown:
-        raise PortError(f"{name}: unknown keys under supermimic: {sorted(unknown)} (known: {list(SCALE_KEYS)})")
+        raise PortError(f"{name}: unknown keys under supermimic: {sorted(unknown)} (known: {list(SCALE_KEYS + DR_KEYS)})")
+    delay = tuple(int(x) for x in overrides.get("action_delay_substeps") or (0, 0))
+    jf = overrides.get("joint_friction")
+    joint_friction = None if not jf else (str(jf["joints"]), (float(jf["range"][0]), float(jf["range"][1])))
+    delay_note = ("[yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input"
+                  if delay[1] > 0 else "off, as on the Go1 and the Rover")
     scales_note = ("measured (supermimic: in the robot YAML)" if len(measured) == 3 else
                    "SCALED FROM THE GO1 BY STANDING HEIGHT, not measured: run scripts/calibrate_scales.py\n"
                    f"    # --robot {name} once the motion library is built and put the result under supermimic: in the robot YAML")
@@ -191,6 +197,7 @@ ARMATURE: dict[str, float] = {table(act.armature)}
 FRICTIONLOSS: dict[str, float] | None = {optional(act.frictionloss)}
 VISCOUS_DAMPING: dict[str, float] | None = {optional(act.viscous_damping)}
 ACTION_SCALE: dict[str, float] = {table(action_scale)}  # rad per unit action, as in the velocity tasks
+ACTION_DELAY_SUBSTEPS: tuple[int, int] = {delay}  # physics substeps of command lag, drawn per episode
 
 
 def get_spec():
@@ -222,7 +229,8 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
     from mjlab.actuator import BuiltinPositionActuatorCfg
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
-    del domain_randomization  # no action delay yet (spec.dr.action_delay_substeps)
+    # With randomisation on, the delay buffer holds one lag per episode (events.action_delay sets it).
+    lag = ACTION_DELAY_SUBSTEPS[1] if domain_randomization else 0
     k, d = stiffness_scale, stiffness_scale**0.5
     actuators = tuple(
         BuiltinPositionActuatorCfg(
@@ -233,6 +241,9 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
             armature=ARMATURE[j],
             frictionloss=None if FRICTIONLOSS is None else FRICTIONLOSS[j],
             viscous_damping=None if VISCOUS_DAMPING is None else VISCOUS_DAMPING[j],
+            delay_min_lag=0,
+            delay_max_lag=lag,
+            delay_hold_prob=1.0 if lag > 0 else 0.0,
         )
         for j in JOINT_NAMES
     )
@@ -289,6 +300,8 @@ SPEC = RobotSpec(
         xi_friction=({_r((fr[0] + fr[1]) / 2)}, {_r((fr[1] - fr[0]) / 2)}),  # centre / half-width of the friction range
         xi_bias=(0.0, {bias}),
         xi_com=(0.0, {_r(max(abs(com[0]), abs(com[1])))}),
+        xi_delay=({_r((delay[0] + delay[1]) / 2)}, {_r(max((delay[1] - delay[0]) / 2, 1.0))}),
+        xi_joint_friction={(0.0, 1.0) if joint_friction is None else (_r(sum(joint_friction[1]) / 2), _r(max((joint_friction[1][1] - joint_friction[1][0]) / 2, 1e-3)))},
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
     dr=DomainRandomization(
@@ -296,7 +309,8 @@ SPEC = RobotSpec(
         encoder_bias={bias},  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=(({float(com[0])}, {float(com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])})),
-        action_delay_substeps=(0, 0),  # off, as on the Go1 and the Rover
+        action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # {delay_note}
+        joint_friction={joint_friction!r},  # [yaml] supermimic.joint_friction
         eval_friction=1.0,
     ),
     reset_noise=ResetNoise(  # [scaled]

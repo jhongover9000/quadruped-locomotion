@@ -84,6 +84,7 @@ ACTION_SCALE: dict[str, float] = {
     "RR_hip_joint": 0.15, "RR_thigh_joint": 0.15, "RR_calf_joint": 0.09375,
     "RL_hip_joint": 0.15, "RL_thigh_joint": 0.15, "RL_calf_joint": 0.09375,
 }  # rad per unit action, as in the velocity tasks
+ACTION_DELAY_SUBSTEPS: tuple[int, int] = (0, 4)  # physics substeps of command lag, drawn per episode
 
 
 def get_spec():
@@ -115,7 +116,8 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
     from mjlab.actuator import BuiltinPositionActuatorCfg
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
-    del domain_randomization  # no action delay yet (spec.dr.action_delay_substeps)
+    # With randomisation on, the delay buffer holds one lag per episode (events.action_delay sets it).
+    lag = ACTION_DELAY_SUBSTEPS[1] if domain_randomization else 0
     k, d = stiffness_scale, stiffness_scale**0.5
     actuators = tuple(
         BuiltinPositionActuatorCfg(
@@ -126,6 +128,9 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
             armature=ARMATURE[j],
             frictionloss=None if FRICTIONLOSS is None else FRICTIONLOSS[j],
             viscous_damping=None if VISCOUS_DAMPING is None else VISCOUS_DAMPING[j],
+            delay_min_lag=0,
+            delay_max_lag=lag,
+            delay_hold_prob=1.0 if lag > 0 else 0.0,
         )
         for j in JOINT_NAMES
     )
@@ -179,17 +184,20 @@ SPEC = RobotSpec(
         err_scale=(0.007, 0.05, 0.08, 0.55, 0.04, 1.6),
         out_scale=(0.08, 0.55, 1.6, 0.0006, 0.004, 0.012),
         in_scale=(0.4, 1.0, 0.33, 1.0, 0.95, 1.7),
-        xi_friction=(0.65, 0.35),  # centre / half-width of the friction range
+        xi_friction=(1.4, 1.1),  # centre / half-width of the friction range
         xi_bias=(0.0, 0.02),
         xi_com=(0.0, 0.035),
+        xi_delay=(2.0, 2.0),
+        xi_joint_friction=(2.5, 1.0),
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
     dr=DomainRandomization(
-        friction_range=(0.3, 1.0),  # [yaml] domain_randomization.friction
+        friction_range=(0.3, 2.5),  # [yaml] domain_randomization.friction
         encoder_bias=0.02,  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),
-        action_delay_substeps=(0, 0),  # off, as on the Go1 and the Rover
+        action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # [yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input
+        joint_friction=('.*_calf_joint', (1.5, 3.5)),  # [yaml] supermimic.joint_friction
         eval_friction=1.0,
     ),
     reset_noise=ResetNoise(  # [scaled]

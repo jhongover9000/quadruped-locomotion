@@ -11,7 +11,7 @@ Derived layout (MuJoCo free-joint root + ``nj`` hinges):
     delta   [dv_h 3, dw_b 3, dqd nj, dp_h 3, dth_b 3, dq nj]                                  12 + 2nj
     obs     [q - q0 nj, qd nj, ang_vel_b 3, projected_gravity 3, prev_action nj]             3nj + 6
     goal    [q - q0 nj, qd nj, grav 3, ang_b 3, lin_h 3, height 1]  per future frame         2nj + 10
-    xi      [friction 1, encoder_bias nj, com_offset 3 (, action_delay 1)]                    nj + 4 (+1)
+    xi      [friction 1, encoder_bias nj, com_offset 3 (, joint friction k) (, action_delay 1)] nj + 4 (+k) (+1)
 """
 
 from __future__ import annotations
@@ -52,6 +52,7 @@ class StateScales:
     xi_bias: tuple[float, float]
     xi_com: tuple[float, float]
     xi_delay: tuple[float, float] = (0.0, 1.0)  # action delay in physics substeps (offset, scale)
+    xi_joint_friction: tuple[float, float] = (0.0, 1.0)  # randomised joint frictionloss, N m (offset, scale)
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,9 @@ class DomainRandomization:
     encoder_bias: float  # +- rad
     com_offset: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]  # x, y, z ranges (m)
     action_delay_substeps: tuple[int, int] = (0, 0)  # (min, max) physics substeps; (0, 0) = off
+    # (joint name regex, (lo, hi) N m): dof_frictionloss drawn per joint and episode; one xi entry per
+    # matching joint. None = off.
+    joint_friction: tuple[str, tuple[float, float]] | None = None
     eval_friction: float = 1.0
 
 
@@ -194,8 +198,18 @@ class RobotSpec:
         return self.dr.action_delay_substeps[1] > 0
 
     @property
+    def friction_joints(self) -> tuple[str, ...]:
+        """Joints whose friction is randomised (``dr.joint_friction``), in ``joint_names`` order."""
+        if self.dr.joint_friction is None:
+            return ()
+        import re
+
+        pat = re.compile(self.dr.joint_friction[0])
+        return tuple(j for j in self.joint_names if pat.fullmatch(j))
+
+    @property
     def xi_dim(self) -> int:
-        return 1 + self.nj + 3 + (1 if self.has_action_delay else 0)
+        return 1 + self.nj + 3 + len(self.friction_joints) + (1 if self.has_action_delay else 0)
 
     @property
     def obs_noise_half(self) -> tuple[float, ...]:

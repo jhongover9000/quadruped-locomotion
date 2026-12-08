@@ -14,7 +14,7 @@ XI_DIM = 33
 
 
 class SimContext:
-    def __init__(self, env, foot_geom_regex: str, com_body_name: str = "torso_link", entity_name: str = "robot", action_delay: bool = False):
+    def __init__(self, env, foot_geom_regex: str, com_body_name: str = "torso_link", entity_name: str = "robot", action_delay: bool = False, friction_joints: tuple[str, ...] = ()):
         self.env = env
         self.robot = env.scene[entity_name]
         local_ids, names = self.robot.find_geoms(foot_geom_regex)
@@ -27,7 +27,13 @@ class SimContext:
         )
         self.nj = int(self.robot.data.encoder_bias.shape[1])
         self.action_delay = bool(action_delay)
-        self.xi_dim = 1 + self.nj + 3 + (1 if self.action_delay else 0)
+        # Randomised joint frictionloss (spec.dr.joint_friction): one entry per joint, before the delay.
+        self.friction_v_adr = None
+        if friction_joints:
+            ids, _ = self.robot.find_joints(list(friction_joints), preserve_order=True)
+            self.friction_v_adr = self.robot.indexing.joint_v_adr[torch.as_tensor(ids, device=self.robot.indexing.joint_v_adr.device)]
+        k = 0 if self.friction_v_adr is None else int(self.friction_v_adr.numel())
+        self.xi_dim = 1 + self.nj + 3 + k + (1 if self.action_delay else 0)
         self._delay_buffer = None
         if self.action_delay:
             for act in self.robot.actuators:
@@ -53,6 +59,10 @@ class SimContext:
             com = (ipos[self.com_body_global] - self.com_nominal).expand(n, 3)
         bias = self.robot.data.encoder_bias
         parts = [friction.reshape(n, 1), bias, com]
+        if self.friction_v_adr is not None:
+            fl = model.dof_frictionloss
+            fl = fl[:, self.friction_v_adr] if fl.dim() == 2 else fl[self.friction_v_adr].expand(n, -1)
+            parts.append(fl.to(torch.float32))
         if self.action_delay:
             parts.append(self._delay_buffer.current_lags.to(torch.float32).reshape(n, 1))
         xi = torch.cat(parts, dim=-1)

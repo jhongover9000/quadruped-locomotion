@@ -47,7 +47,7 @@ def apply_robot_defaults(cfg: TrainConfig) -> None:
     if not spec.has_action_delay or not cfg.env.domain_randomization:
         # xi carries the action delay only when the actuators randomise it.
         s = cfg.world_model.state_spec
-        n = 1 + spec.nj + 3
+        n = 1 + spec.nj + 3 + (len(spec.friction_joints) if cfg.env.domain_randomization else 0)
         cfg.world_model.state_spec = StateSpecCfg(**{**asdict(s), "xi_offset": s.xi_offset[:n], "xi_scale": s.xi_scale[:n]})
 
 
