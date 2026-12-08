@@ -127,6 +127,9 @@ def build_train_config(robot_name: str, task_cfg: dict, algo_cfg: dict, run_dir:
     for section in SECTIONS:
         _set_fields(getattr(cfg, section), algo_cfg.get(section), section)
 
+    if "tf32" in algo_cfg:
+        cfg.tf32 = bool(algo_cfg["tf32"])
+
     # Task-level settings (what is tracked, when an episode ends, how clips are sampled).
     cfg.env.future_frames = int(motions.get("future_frames", cfg.env.future_frames))
     cfg.env.episode_length_s = float((task_cfg.get("sim") or {}).get("episode_length_s",
