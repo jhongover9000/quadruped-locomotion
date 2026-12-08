@@ -3,6 +3,8 @@
     python scripts/course.py <run> [<run> ...] --course gauntlet          # one lane per robot
     python scripts/course.py <run> --course beacon --seeds 1000 1001 1002  # walk to a beacon
     python scripts/course.py <run> --course gauntlet --video --robots 0 3  # + follow-camera videos
+    python scripts/course.py <run> --course gauntlet --plots --robots 0 3  # + diagnostic plots
+    python scripts/course.py --replot outputs/courses/<dir> [--robots 0 3] # plots of saved recordings
     python scripts/course.py <run> [<run> ...] --course ladders [--tracks stairs curb]   # one ladder at a time
     python scripts/course.py <run> --course gauntlet_directions             # sideways, backward, spin
     python scripts/course.py --robot astra_stance2 --course gauntlet --preview   # course PNGs only
@@ -40,8 +42,10 @@ Writes <out>/ (default outputs/courses/<time>_<course>/):
     summary.txt    aggregate tables per run, then a side-by-side comparison (ladders: the
                    capability profile first)
     meta.json      the resolved course, seeds, git hash, checkpoints, evaluation conditions
-    recordings/<run>/seed<k>/   with --video: rollout.npz, model.mjb.gz, meta.json
-                   (python scripts/replay.py <dir> works on it) and video_robot<r>.mp4
+    recordings/<run>/seed<k>/   with --video or --plots: rollout.npz, model.mjb.gz, meta.json
+                   (python scripts/replay.py <dir> works on it), with --video video_robot<r>.mp4,
+                   with --plots plots_robot<r>.png and plots_robot<r>_end.png
+                   (ladders: recordings/<run>/<ladder>/seed<k>/)
     *.png          with --preview: gauntlet_top/side.png, ladders_side.png or beacon_top.png
 
 Videos (--video) are rendered last, from the saved recordings, after results.csv,
@@ -51,6 +55,18 @@ default every 2nd control step is drawn (--video-stride 2: 25 frames/s of a 50 H
 played at real speed) at 960x540 (--video-size), without shadows (the shadow pass was 80% of
 the render time); re-render any recording at full rate, size and with shadows with
 scripts/replay.py <dir> --video.
+
+Plots (--plots) are the diagnostics scripts/record.py writes as plots.png: commanded vs actual
+velocity, joint angles, torques against the actuator limits (red dashed), actions, and a
+foot-contact gait diagram, falls as red lines. Gauntlet-type courses mark on the time axis
+when the robot entered each section (rough, stairs up, curb up, ...), up to its first fall;
+the beacon has no sections. A second figure, plots_robot<r>_end.png, shows the same panels
+from 5 s before the robot entered the last section it reached to 15 s after (the approach to
+where it stopped or fell; no sections: the last 20 s); --plot-window START END (s) sets that
+span instead. No rendering: they are drawn after the results, before any video.
+--replot <dir> draws them again for every recording under <dir> (a course output directory or
+one recording) without running anything; --robots picks the robots (default: those with a
+video_robot<r>.mp4 in the recording, else robot 0). --course is not needed with --replot.
 
 Crash tolerance. The work is split into units: one per run (and checkpoint) on a gauntlet-type
 course or the beacon, one per run and ladder on the ladders. Each finished unit is saved to
@@ -155,6 +171,46 @@ def render_videos(jobs: list[tuple[Path, list[int]]], args) -> list[str]:
     return failed
 
 
+def plot_recordings(jobs: list[tuple[Path, list[int]]],
+                    window: tuple[float, float] | None = None) -> list[str]:
+    """Write plots_robot<r>.png and plots_robot<r>_end.png (``window``, default around the
+    robot's last section) into each saved recording of ``jobs`` ([(dir, robots)]).
+    A failure is printed with its traceback and the next recording goes on. Returns the
+    plots that failed."""
+    import traceback
+
+    from quadruped_rl.evaluation.plots import plot_recording
+
+    failed = []
+    for rec, robots in jobs:
+        try:
+            for path in plot_recording(rec, robots, window):
+                print(f"  saved {path}", flush=True)
+        except Exception:  # noqa: BLE001 - keep going with the other recordings
+            print(f"ERROR: plots of {rec} failed\n{traceback.format_exc()}", file=sys.stderr,
+                  flush=True)
+            failed += [str(rec / f"plots_robot{r}{e}.png") for r in robots for e in ("", "_end")]
+    return failed
+
+
+def replot(root: Path, robots: list[int] | None, window: tuple[float, float] | None = None) -> int:
+    """--replot: plots of every recording under ``root`` (a course output directory or one
+    recording), for ``robots`` or, if None, the robots that have a video (else robot 0)."""
+    recs = sorted({p.parent for p in Path(root).rglob("rollout.npz")})
+    if not recs:
+        sys.exit(f"--replot: no recordings (rollout.npz) under {root}")
+    jobs = []
+    for rec in recs:
+        filmed = sorted(int(m.group(1)) for f in rec.glob("video_robot*.mp4")
+                        if (m := re.fullmatch(r"video_robot(\d+)\.mp4", f.name)))
+        jobs.append((rec, list(robots) if robots else (filmed or [0])))
+    print(f"Plotting {len(recs)} recording(s) under {root}")
+    failed = plot_recordings(jobs, window)
+    if failed:
+        print(f"\n{len(failed)} plots failed: {', '.join(failed)}")
+    return 1 if failed else 0
+
+
 def run_label(run_dir: Path | None, robot_name: str) -> str:
     return run_dir.name if run_dir else f"zero_actions_{robot_name}"
 
@@ -238,7 +294,7 @@ def write_part(out: Path, part: dict) -> dict:
 
 def load_part(out: Path, unit: dict, video: bool) -> dict | None:
     """The unit's saved part, or None if there is none, it is unreadable, its fingerprint
-    differs, or --video needs recordings it does not have."""
+    differs, or --video / --plots (``video``) needs recordings it does not have."""
     try:
         part = json.loads(part_path(out, unit["key"]).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -400,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("runs", nargs="*", type=Path, help="training run directories (none: zero actions)")
-    p.add_argument("--course", required=True,
+    p.add_argument("--course",
                    help=f"course name ({', '.join(available('courses'))}) or a YAML path")
     p.add_argument("--num-envs", type=int, default=16, help="robots (gauntlet: lanes)")
     p.add_argument("--seeds", type=int, nargs="+", help="default: the course's default_seeds")
@@ -414,7 +470,18 @@ def main(argv: list[str] | None = None) -> int:
                    help="without a run only: the task whose commands and observations to use")
     p.add_argument("--device", default=None)
     p.add_argument("--video", action="store_true", help="follow-camera videos of --robots")
-    p.add_argument("--robots", type=int, nargs="+", default=[0], help="robots to film")
+    p.add_argument("--plots", action="store_true",
+                   help="diagnostic plots (velocity, joints, torques vs limits, actions, foot "
+                        "contact) of --robots, plots_robot<r>.png next to each recording")
+    p.add_argument("--replot", type=Path, metavar="DIR",
+                   help="only draw the plots of the recordings already under DIR (a course "
+                        "output directory or one recording); runs no course")
+    p.add_argument("--plot-window", type=float, nargs=2, metavar=("START", "END"),
+                   help="s: time span of the plots_robot<r>_end.png plots (default: 5 s before "
+                        "the robot entered its last section to 15 s after; no sections: the "
+                        "last 20 s)")
+    p.add_argument("--robots", type=int, nargs="+",
+                   help="robots to film / plot (default 0; --replot: those with videos)")
     p.add_argument("--video-stride", type=int, default=2,
                    help="draw every N-th control step (playback stays real time)")
     p.add_argument("--video-size", type=video_size, default=(960, 540), metavar="WxH",
@@ -431,6 +498,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="ignore the parts saved in --out by an earlier call; rerun every unit")
     p.add_argument("--unit", help=argparse.SUPPRESS)  # child: run this unit, save its part
     args = p.parse_args(argv)
+    if args.plot_window is not None and not args.plot_window[0] < args.plot_window[1]:
+        p.error("--plot-window needs START < END")
+    if args.replot is not None:
+        return replot(args.replot, args.robots, args.plot_window)
+    if args.course is None:
+        p.error("--course is required (unless --replot)")
+    args.robots = args.robots or [0]
     if args.unit is not None:
         die_with_parent()
 
@@ -495,14 +569,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for unit in units:
             key = unit["key"]
-            part = None if args.fresh else load_part(out, unit, args.video)
+            part = None if args.fresh else load_part(out, unit, args.video or args.plots)
             if part is not None:
                 print(f"reusing {key}", flush=True)
                 parts[key] = part
             elif not isolate:
                 parts[key] = run_unit(args, course, unit, seeds, out)
             else:
-                part, reasons = run_isolated(argv, out, unit, args.video, args.unit_stall)
+                part, reasons = run_isolated(argv, out, unit, args.video or args.plots,
+                                             args.unit_stall)
                 if part is None:
                     failed[key] = reasons
                 else:
@@ -512,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(signal.SIGTERM, saved)
 
     out.mkdir(parents=True, exist_ok=True)
-    text, run_meta, videos = build_outputs(args, course, tracks, seeds, units, parts, failed, out)
+    text, run_meta, recs = build_outputs(args, course, tracks, seeds, units, parts, failed, out)
     meta = {"created": datetime.datetime.now().isoformat(timespec="seconds"), "git": git_hash(),
             "course_name": args.course, "course": course, "seeds": seeds, "num_envs": args.num_envs,
             "speed": args.speed, "time_limit_override_s": args.time_limit, "tracks": tracks,
@@ -524,10 +599,16 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         print(f"{len(failed)} of {len(units)} units not evaluated: {', '.join(failed)}")
 
-    if videos:                                        # last: a failure here keeps the results
-        print(f"\nRendering videos of robots {args.robots} for {len(videos)} recording(s)")
-        failed_videos = render_videos(videos, args)
-        n = len(videos) * len(args.robots)
+    if recs and args.plots:                           # after the results, before the videos
+        print(f"\nPlotting robots {args.robots} for {len(recs)} recording(s)")
+        failed_plots = plot_recordings(recs, args.plot_window)
+        if failed_plots:
+            print(f"\n{len(failed_plots)} of {2 * len(recs) * len(args.robots)} plots failed: "
+                  f"{', '.join(failed_plots)}")
+    if recs and args.video:                           # last: a failure here keeps the results
+        print(f"\nRendering videos of robots {args.robots} for {len(recs)} recording(s)")
+        failed_videos = render_videos(recs, args)
+        n = len(recs) * len(args.robots)
         if failed_videos:
             print(f"\n{len(failed_videos)} of {n} videos failed: {', '.join(failed_videos)}")
         else:
@@ -539,11 +620,11 @@ def build_outputs(args, course: dict, tracks: list[str] | None, seeds: list[int]
                   units: list[dict], parts: dict[str, dict], failed: dict[str, list[str]],
                   out: Path) -> tuple[str, list[dict], list[tuple[Path, list[int]]]]:
     """Write results.csv, summary.txt (ladders: also ladder_scores.csv, profile.png) from the
-    parts there are. Returns (summary text, run meta, video jobs)."""
+    parts there are. Returns (summary text, run meta, recording jobs for --video / --plots)."""
     kind = course["kind"]
     rows_all, per_run_rows, blocks, run_meta = [], {}, [], []
     scores_all, per_run_scores = [], {}
-    videos = []                                       # (recording dir, robots): rendered last
+    videos = []                                       # (recording dir, robots): drawn last
     for unit in units:
         part = parts.get(unit["key"])
         if part is None:
@@ -551,7 +632,7 @@ def build_outputs(args, course: dict, tracks: list[str] | None, seeds: list[int]
         label, name = part["label"], part["tag"]
         rows_u, robots_u = part["rows"], part["robots"]
         run_meta += part["run_meta"]
-        if args.video:
+        if args.video or args.plots:
             videos += [(Path(rec), list(args.robots)) for rec in part.get("recordings", [])]
         if kind == "ladders":                         # one pass per ladder, all robots on it
             rows_all += [{"run": label, "ladder": name, **r} for r in rows_u]
@@ -592,10 +673,12 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
                label: str, out: Path, run_meta: list, videos: list, tag: str | None = None
                ) -> tuple[list[dict], list[dict]]:
     """Run one gauntlet-kind course (a ladder: ``tag`` = its name) or the beacon field.
-    With --video, saves each seed's recording and adds it to ``videos`` for main to render."""
+    With --video or --plots, saves each seed's recording and adds it to ``videos`` for main
+    to render and plot."""
     import mujoco
 
     from quadruped_rl.evaluation import render
+    from quadruped_rl.evaluation.plots import model_torque_limits
     from quadruped_rl.evaluation.rollout import load_run, record_rollout
     from quadruped_rl.robots import load_robot
 
@@ -651,7 +734,7 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
             seed_rows = E.beacon_results(rollout, ctrl, fld, frame, mass, legs, continuous)
         rows += [{"seed": seed, **r} for r in seed_rows]
 
-        if args.video:
+        if args.video or args.plots:
             rec = out / "recordings" / label / (tag or "") / f"seed{seed}"
             meta = {"created": datetime.datetime.now().isoformat(timespec="seconds"),
                     "run_dir": str(run.run_dir) if run.run_dir else None, "run_name": label,
@@ -662,6 +745,7 @@ def run_course(args, course: dict, run_dir: Path | None, ckpt: str | None, seeds
                     "dt": dt, "num_envs": args.num_envs, "seed": seed, "root_body": root,
                     "mass": mass, "joint_names": list(run.robot.joint_names), "foot_names": legs,
                     "continuous_torque": continuous, "kind": run.kind,
+                    "torque_limits": model_torque_limits(model),
                     "goals_w": goals_w.tolist() if goals_w is not None else None,
                     "outcomes": [str(s) for s in ctrl.attempts.status]}
             if kind == "gauntlet":                    # for the HUD: section and mode

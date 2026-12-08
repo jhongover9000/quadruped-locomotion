@@ -129,9 +129,10 @@ def main() -> None:
     if args.summary:
         print(render.format_summary(render.summarize(rollout, meta), meta))
     elif args.plots:
-        from quadruped_rl.evaluation.plots import plot_rollout
+        from quadruped_rl.evaluation.plots import course_plot_meta, model_torque_limits, plot_rollout
 
         out = rec_dir / f"plots_robot{args.robot}.png"
+        meta = course_plot_meta(rollout, meta, args.robot, model_torque_limits(model))  # courses
         plot_rollout(rollout, meta, args.robot, out)
         print(f"Saved {out}")
     elif args.video:
