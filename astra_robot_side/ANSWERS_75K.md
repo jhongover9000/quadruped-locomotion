@@ -64,43 +64,54 @@ Yes — our torch evaluation reproduces your numbers exactly. The hip splay is i
 
 ## 5. Root cause and fix
 
-**Root cause: `synthetic_hold_still.npz` has wrong hip signs for FL and RR.**
+**Correction from Matteo (2026-12-08):** The hold_still hip values are NOT a sign error — they match the measured hardware standing pose (STAND_JP: hips −1.8/−4.4/+1.2/+3.6°, thighs 36–43°, knees −64…−75°, trunk 0.442 m). The conflict is a **pose mismatch**: the trot clips were generated from IK with hips ≈ 0°, while the hold_still used the measured robot stance where hips are non-zero. The optimizer cannot reconcile "stand still at hips ≈ ±4°" with "trot at hips ≈ 0°" and settles on a large standing bias.
 
-| Joint | hold_still (frame 0) | trot clips (mean) | Error |
-|---|---|---|---|
-| FR hip | -1.617° | -0.30° | Same sign (small offset, OK) |
-| **FL hip** | **-4.248°** | **+0.26°** | **Sign flipped + 16× amplitude** |
-| **RR hip** | **+1.101°** | **-0.40°** | **Sign flipped + 2.8× amplitude** |
-| RL hip | +3.211° | +0.36° | Same sign (large offset, suspicious) |
+A second finding from Matteo's probe: the splay is **in the weights, not only in the goal**. Zeroing hips in both obs and goal still produces 75k: FR+8.7°, FL−5.5°, RR+4.7°, RL−7.1° (50k within ±1.8°). This confirms 75k, 100k, and scratch-288 must not be used on hardware.
 
-The 130 trot clips consistently tell the policy "FL hip is positive, RR hip is negative." The hold_still clip tells the opposite. After 25k fine-tune iterations on 133 clips where 132 say FL>0 and 1 says FL=-4.25°, the policy cannot reconcile this contradiction and settles on a wrong, large-amplitude hip output.
+| Clip type | Hip range | Conflict |
+|---|---|---|
+| 130 HW trot clips | FR/RR ≈ −0.3°, FL/RL ≈ +0.3° (IK, hips ≈ 0) | — |
+| synthetic_hold_still (old) | FR −1.6°, FL −4.2°, RR +1.1°, RL +3.2° (measured stance) | ±4° offset vs. trot hips |
 
-This same `synthetic_hold_still.npz` is present (and identical) in all three libraries: `data/npz/astra/`, `data/npz/astra_full/`, `data/npz/astra_hw/`. The 50k training was less affected because the mocap clips have diverse, large hip excursions that diluted the bad signal; for the HW fine-tune with tight, consistent hip values across all trot clips, the 1 bad clip caused severe corruption.
+**Fix: regenerate hold_still at hips = 0°, real standing pose for thigh/calf.**
 
-**Fix:**
+The corrected file uses Matteo's real stance with hips zeroed so trot clips and hold_still agree:
+- hip = 0° (all legs)
+- thigh = 0.680 rad (39°)
+- calf = −1.240 rad (−71°)
+- trunk_z = 0.442 m, zero velocities, upright, 500 frames at 50 fps
 
-1. **Regenerate `synthetic_hold_still.npz` from the SPEC HOME pose.** All hips should be 0° (q = [0, 0.7854, -1.5708] per leg). This is the correct standing target for training. We will push the corrected file and use it for the retrain requested in `SUPERMIMIC_RETRAIN_REQUEST.md`.
+This is consistent with our STAND_JP thigh/calf geometry but removes the hip conflict. Matteo's server will switch its hold-still goal to exactly this pose for new networks.
 
-2. **Add a validation check in training** that raises if `mean |hip| of any clip > 5°` or if `joint_names` order differs from FR, FL, RR, RL. This check runs at dataset load time before training starts.
+**Additional fixes for the retrain:**
 
-3. **The 100k fine-tune checkpoint (currently running, ~1h out)** was trained from the same 75k base and the same library — it will have the same hip splay and should not be used on hardware.
+1. **Add a validation check in training** that raises if `mean |hip| of any clip > 5°` or if `joint_names` order differs from FR, FL, RR, RL.
 
-4. **For the new Astra-only retrain** (`SUPERMIMIC_RETRAIN_REQUEST.md`): corrected hold_still + your standing clips + the 130 trot clips, with the PACE actuator model and real mass once you send it.
+2. **The 100k fine-tune checkpoint** was trained from the same 75k base and library — same bias, not a hardware candidate.
+
+3. **Ablation:** run the same fine-tune without the hold_still clip to confirm it is the root cause.
+
+4. **For the new Astra-only retrain** (`SUPERMIMIC_RETRAIN_REQUEST.md`): corrected hold_still + 130 trot clips, with PACE actuator model and real mass once sent.
 
 ---
 
-## 6. Future checkpoints: delivery format
+## 6. Future checkpoints: delivery format and acceptance criteria
 
-Acknowledged. For every released checkpoint going forward we will ship:
-
+For every released checkpoint we will ship:
 - `policy.onnx` (opset 17, fp32)
 - `policy_spec.json` (joint order, action scale, kp/kd, dt, obs layout, q0_home)
 - 64 test vectors (`test_vectors.npz`: inputs + expected outputs, max abs error < 1e-5 vs torch reference)
-- Per-clip DR+delay eval: `eval_per_clip.csv` with max |hip| per leg (°), max foot lift (mm), peak torque (Nm), falls (bool), survival (%), tracking return
+- Per-clip eval: `eval_per_clip.csv` with max |hip| per leg (°), max foot lift (mm), peak torque (Nm), falls (bool), survival (%), tracking return
 
-We will run the per-clip eval using the astra_hw library (133 clips). Once your PACE actuator model is integrated, the eval will also cover the series-elastic condition.
+**Acceptance criteria for next checkpoint (will include in eval):**
 
-**Note:** the two current completed runs (scratch-288 at 67.9k iterations, fine-tune continuation at ~100k) will NOT be shipped as hardware candidates given the hold_still data bug. The 50k checkpoint (`policies/released/supermimic_astra_50k/`) remains the only validated hardware candidate until the corrected retrain completes.
+| Test | Threshold |
+|---|---|
+| Static probe (perfect stand at real stance, zero vel, hold goal) | \|hip action\| < 2° every leg |
+| Hold-still 10 s, DR + 20 ms delay | max foot lift < 10 mm; \|hip\| < 8° |
+| Per-clip eval, 130 trot clips | \|hip\| ≤ 22°; peak torque < 25 Nm; foot lift reported |
+
+**Note:** 75k, 100k fine-tune, and scratch-288 do not meet these criteria and will not be shipped as hardware candidates. The 50k checkpoint (`policies/released/supermimic_astra_50k/`) remains the only validated hardware candidate. The corrected retrain (astra_hw library, fixed hold_still) is the next candidate.
 
 ---
 
