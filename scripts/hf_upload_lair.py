@@ -56,9 +56,11 @@ RUNS = {
         start=56000,
         base="Sparterr/Astra_policies supermimic_astra_ED-step56000",
         delay_trained=True,
-        warning=("**Not yet screened for hardware.** Kamil's S_soft_d recipe from ED_56k plus standing-frame joint-pose (-10) "
-                 "and trunk-height (-30) terms; uploaded as soon as saved so the robot side can screen it."),
-        summary="ED_56k + S_soft_d recipe (real 0-40 ms delay, tilt -20) + standing joint-pose and trunk-height terms",
+        warning=("**Candidate, not yet cleared for hardware.** Our screen of step 72000: hold pose as good as ED_56k (end-of-hold "
+                 "joint error 8 deg, standing within 5 deg on every joint, height 43.8 of 44.1 cm, pitch 0.0 deg), 0 falls; "
+                 "but rear feet lift 2.3x the front, avanti_02466 travel 0.77 of the clip, 30 N m peaks, |hip| up to 20 deg "
+                 "on soft ground. Waiting for the robot side's screen. Intermediate steps are unscreened."),
+        summary="ED_56k + S_soft_d recipe + standing joint-pose and trunk-height terms; hold pose fixed (8 deg), rear lift 2.3x front",
     ),
 }
 

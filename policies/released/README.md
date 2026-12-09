@@ -36,6 +36,7 @@ public repo with the same layout: **https://huggingface.co/lair-nyu/Astra_polici
 
 | Hugging Face folder | Notes |
 |---|---|
+| `supermimic_astra_edpose-step60000` / `-step64000` / `-step68000` / `-step72000` | ED_56k + Kamil's S_soft_d recipe + standing joint-pose and trunk-height terms. **Candidate**: 72k holds the pose like ED_56k (8°) with a level trunk; rear feet lift 2.3× the front. Waiting for the robot-side screen |
 | `supermimic_astra_ssoftb2-step64000` / `-step68000` / `-step70000` | P_dtight 60k + PACE, real mass, soft contact, **real 0–40 ms delay** (the three sim fixes), standing-pitch penalty. **Not for hardware**: level, but stands 4.5 cm tall on straightened knees |
 | `supermimic_astra_ssoftb-step64000` / `-step68000` / `-step70000` | **Not for hardware**: trained without delay (bug), stands ~8° nose-down. Kept for the comparison |
 

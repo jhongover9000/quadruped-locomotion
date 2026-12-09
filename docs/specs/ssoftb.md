@@ -103,3 +103,42 @@ It also travels less on the trot clips (0.42 of 0.52 m, 0.28 on soft ground). **
 Next: hold the leg pose as well as the trunk on standing frames: a static-gated joint-position term (same gate),
 or a tighter `reward_std_joint_pos` there, plus a trunk-height term, keeping `base_stance_tilt`. The pass mark
 should then also check the joints (robot side: every joint within 5° of the hold pose).
+
+## edpose: S_soft_d from ED_56k + standing joint-pose and trunk-height terms
+
+ssoftb2 showed that the tilt penalty alone buys a level trunk with straightened knees, and the robot side found it inherits
+P_dtight's stance. edpose starts from **ED_56k** (the robot side's best hold) with Kamil's S_soft_d recipe
+(= ssoftb2 with foot swing −2) plus two terms on standing frames only (same gate as the tilt term):
+`reward_w_base_stance_pose −10` (per rad of mean joint error vs the clip) and `reward_w_base_stance_height −30`
+(per m of trunk height error). `configs/edpose_overrides.json`; ED_56k → 72k, 4096 envs, real 0–40 ms delay.
+So edpose vs S_soft_d is an A/B of the two terms.
+
+Standing 9 s on hold-still (stiff, 20 ms, 10 envs, `ssoftb_eval/posture_edpose.txt`):
+
+| | Trunk height (clip 44.1 cm) | Pitch | Worst joint error |
+|---|---|---|---|
+| **edpose 72k** | **43.8 cm** | **+0.0°** | **5°** (every joint within ±5°) |
+| ED_56k | 42.9 cm | +2.9° | 10° (FL knee) |
+| ssoftb2 70k | 48.3 cm | +0.2° | 56° (RR knee) |
+
+Screens (each cell edpose 72k / ssoftb2 70k / P_dtight 60k):
+
+| | Stiff, 20 ms | Soft ground, 20 ms | Stiff, 40 ms |
+|---|---|---|---|
+| Falls | 0 / 0 / 0 | 0 / 0 / 3 of 80 | 0 / 0 / 0 |
+| End-of-hold joint error (accept ≤ 10°) | **8** / 58–60 / 38–39° | **8–11** / 55–56 / 38–39° | – |
+| End-of-hold pitch | 0.1–0.2 / 0.1–0.2 / 1.5–1.7° | 0.3–0.4 / 0.3–0.4 / 1.9–2.8° | – |
+| Hold-still max \|pitch\| | 1.1 / 1.4 / 3.4° | 2.8 / 3.0 / 20.0° | 1.1 / 1.2 / 2.9° |
+| avanti_02466 travel (accept ≥ 0.8) | 0.77 / 0.83 / 1.08 | 0.69 / 0.72 / 0.90 | 0.87 / 0.97 / 1.15 |
+| Rear / front foot lift (accept ≥ 0.8) | **2.3** / 0.9 / 1.3 | 1.5 / 1.6 / 2.7 | 2.3 / 1.0 / 1.1 |
+| Peak force, longest > 27 N m | 30.0, 60 ms / 28.4, 60 / 27.8, 20 | 30.0, 200 / 30.0, 80 / 30.0, 120 | 29.8, 60 / 28.1, 40 / 29.5, 100 |
+| Max \|hip\| | 11.5 / 12.2 / 11.9° | **20.4** / 12.4 / 13.7° | 12.5 / 16.2 / 14.2° |
+
+`check_static_pitch.py` (now also end-of-hold joint error ≤ 10°): edpose passes everything on the stiff floor at
+20 and 40 ms; on soft ground one check fails (curva → hold ends 10.5° off). The strict "all joints ±5° within 2 s"
+recovery is met in 0–10 % of runs (ED_56k does not meet it either).
+
+**The stance is fixed: hold pose as good as ED_56k's, level trunk, right height.** Open: rear feet lift 2.3× the
+front (the overshoot that stopped S_soft_b, here with swing −2), avanti_02466 travel just under 0.8, 30 N m peaks
+(no checkpoint meets < 25 N m with real delay), and |hip| up to 20° on soft ground. Candidate for the robot side's
+screen; not yet cleared for hardware.
