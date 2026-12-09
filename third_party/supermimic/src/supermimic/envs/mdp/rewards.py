@@ -51,11 +51,32 @@ class TrackingRewardCfg:
     w_joint_limit: float = -2.0
     w_torque_headroom: float = 0.0  # optional: weight on sum_j relu(|tau_j| - threshold)^2; 0 = term off
     torque_threshold: float = 0.0  # N*m, the actuator's continuous rating
+    # Optional quadruped terms (0 = off): hip joint tracking, hip PD-target limit, foot stance match.
+    w_hip_pos: float = 0.0
+    std_hip_pos: float = 0.2
+    w_hip_target: float = 0.0
+    hip_target_limit: float = 0.384
+    w_foot_contact: float = 0.0
+    stance_height: float = 0.025
+    hip_idx: tuple[int, ...] = ()
+    hip_q0: tuple[float, ...] = ()
+    hip_scale: tuple[float, ...] = ()
+    foot_body_idx: tuple[int, ...] = ()  # tracked-body index of each foot's parent body
+    foot_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)  # foot geom position in that body
+    foot_radius: float = 0.0
     dt: float = 0.02
 
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
+        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact) else {}
         return TrackingRewardCfg(
+            w_hip_pos=spec.reward_w_hip_pos,
+            std_hip_pos=spec.reward_std_hip_pos,
+            w_hip_target=spec.reward_w_hip_target,
+            hip_target_limit=spec.hip_target_limit,
+            w_foot_contact=spec.reward_w_foot_contact,
+            stance_height=spec.foot_stance_height,
+            **geo,
             w_torque_headroom=spec.reward_w_torque_headroom,
             torque_threshold=spec.torque_threshold,
             std_body_pos=spec.reward_std_body_pos,
@@ -75,7 +96,7 @@ class TrackingRewardCfg:
 
     @property
     def max_step_reward(self) -> float:
-        return self.dt * (self.w_body_pos + self.w_body_ori + self.w_body_lin_vel + self.w_body_ang_vel + self.w_root_pos + self.w_root_ori + self.w_joint_pos + self.w_joint_vel)
+        return self.dt * (self.w_body_pos + self.w_body_ori + self.w_body_lin_vel + self.w_body_ang_vel + self.w_root_pos + self.w_root_ori + self.w_joint_pos + self.w_joint_vel + self.w_hip_pos)
 
     @property
     def term_names(self) -> tuple[str, ...]:
@@ -84,10 +105,68 @@ class TrackingRewardCfg:
             names.append("motion_joint_pos")
         if self.w_joint_vel != 0.0:
             names.append("motion_joint_vel")
+        if self.w_hip_pos != 0.0:
+            names.append("motion_hip_pos")
         names += ["action_rate_l2", "joint_limit"]
         if self.w_torque_headroom != 0.0:
             names.append("torque_headroom")
+        if self.w_hip_target != 0.0:
+            names.append("hip_target")
+        if self.w_foot_contact != 0.0:
+            names.append("foot_contact")
         return tuple(names)
+
+
+def _quadruped_geometry(spec) -> dict:
+    """Hip joint indices, their q0 and action scale, and each foot geom's parent body (as an index into
+    the tracked bodies) and offset, read from the spec and its MJCF."""
+    import re
+
+    import mujoco
+
+    hip_idx = tuple(i for i, n in enumerate(spec.joint_names) if "hip" in n)
+    scale = spec.action_scale_dict()
+    init = spec.entity_cfg_fn(False).init_state.joint_pos
+    q0 = [float(next((v for k, v in init.items() if re.fullmatch(k, n)), 0.0)) for n in spec.joint_names]
+    m = spec.load_model()
+    rx = re.compile(spec.foot_geom_regex)
+    feet = [g for g in range(m.ngeom) if rx.match(mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or "")]
+    parents = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(m.geom_bodyid[g])) for g in feet]
+    return dict(
+        hip_idx=hip_idx,
+        hip_q0=tuple(float(q0[i]) for i in hip_idx),
+        hip_scale=tuple(float(scale[spec.joint_names[i]]) for i in hip_idx),
+        foot_body_idx=tuple(spec.tracked_bodies.index(p) for p in parents),
+        foot_offset=tuple(float(x) for x in m.geom_pos[feet[0]]),
+        foot_radius=float(m.geom_size[feet[0], 0]),
+    )
+
+
+def foot_clearance(body_pos_w: torch.Tensor, body_quat_w: torch.Tensor, cfg: "TrackingRewardCfg") -> torch.Tensor:
+    """Height of each foot's lowest point above z = 0 (N, n_feet)."""
+    idx = list(cfg.foot_body_idx)
+    p, q = body_pos_w[..., idx, :], body_quat_w[..., idx, :]
+    off = torch.tensor(cfg.foot_offset, device=p.device, dtype=p.dtype).expand_as(p)
+    return (p + quat_apply(q, off))[..., 2] - cfg.foot_radius
+
+
+def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg: "TrackingRewardCfg") -> dict[str, torch.Tensor]:
+    """Unweighted hip-tracking kernel, hip-target excess cost and foot-stance mismatch cost (N,) each."""
+    out = {}
+    hip = list(cfg.hip_idx)
+    if cfg.w_hip_pos != 0.0:
+        e = ((ref_joint_pos[..., hip] - joint_pos[..., hip]) ** 2).mean(-1)
+        out["motion_hip_pos"] = torch.exp(-e / cfg.std_hip_pos**2)
+    if cfg.w_hip_target != 0.0:
+        q0 = torch.tensor(cfg.hip_q0, device=action.device, dtype=action.dtype)
+        sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
+        target = q0 + sc * action[..., hip]
+        out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
+    if cfg.w_foot_contact != 0.0:
+        stance = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).to(body_pos_w.dtype)
+        lift = (foot_clearance(body_pos_w, body_quat_w, cfg) - cfg.stance_height).clamp(min=0.0)
+        out["foot_contact"] = (stance * lift).sum(-1)
+    return out
 
 
 # ---------------------------------------------------------------- torque headroom (optional)
@@ -218,11 +297,18 @@ def tracking_reward_terms(
         assert ref_joint_vel is not None and joint_vel is not None, "joint-space reward needs the joint velocities"
         e_qd = ((ref_joint_vel - joint_vel) ** 2).mean(-1)
         terms["motion_joint_vel"] = dt * cfg.w_joint_vel * torch.exp(-e_qd / cfg.std_joint_vel**2)
+    quad = quadruped_terms(joint_pos, ref_joint_pos, action, robot_body_pos_w, robot_body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg)
+    if "motion_hip_pos" in quad:
+        terms["motion_hip_pos"] = dt * cfg.w_hip_pos * quad["motion_hip_pos"]
     terms["action_rate_l2"] = dt * cfg.w_action_rate * action_rate
     terms["joint_limit"] = dt * cfg.w_joint_limit * joint_limit
     if cfg.w_torque_headroom != 0.0:
         assert torque is not None, "torque_headroom reward needs the actuator torque"
         terms["torque_headroom"] = dt * cfg.w_torque_headroom * torque_headroom(torque, cfg.torque_threshold)
+    if "hip_target" in quad:
+        terms["hip_target"] = dt * cfg.w_hip_target * quad["hip_target"]
+    if "foot_contact" in quad:
+        terms["foot_contact"] = dt * cfg.w_foot_contact * quad["foot_contact"]
     total = terms["motion_global_root_pos"]
     for k, v in terms.items():
         if k != "motion_global_root_pos":
@@ -278,6 +364,14 @@ def motion_joint_pos_error_exp(env: "ManagerBasedRlEnv", command_name: str, std:
     cmd = env.command_manager.get_term(command_name)
     error = torch.square(cmd.joint_pos - cmd.robot_joint_pos)
     return torch.exp(-error.mean(dim=-1) / std**2)
+
+
+def quadruped_term(env: "ManagerBasedRlEnv", command_name: str, term: str, cfg: TrackingRewardCfg, action_name: str = "joint_pos") -> torch.Tensor:
+    """Simulator side of ``quadruped_terms`` (same function as the imagination side); ``term`` picks one."""
+    cmd = env.command_manager.get_term(command_name)
+    action = env.action_manager.get_term(action_name).raw_action
+    out = quadruped_terms(cmd.robot_joint_pos, cmd.joint_pos, action, cmd.robot_body_pos_w, cmd.robot_body_quat_w, cmd.body_pos_w, cmd.body_quat_w, cfg)
+    return out[term]
 
 
 def motion_joint_vel_error_exp(env: "ManagerBasedRlEnv", command_name: str, std: float) -> torch.Tensor:

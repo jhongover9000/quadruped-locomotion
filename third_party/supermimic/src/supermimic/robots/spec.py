@@ -133,6 +133,14 @@ class RobotSpec:
     reward_w_torque_headroom: float = 0.0
     torque_threshold: float = 0.0
     torque_model: TorqueModelSpec | None = None
+    # Quadruped terms (0 = off): hip joint tracking exp(-mean_sq/std^2); sum_hips relu(|PD target| - limit)^2;
+    # sum_feet of the height above ``foot_stance_height`` of a foot the clip has in stance (m).
+    reward_w_hip_pos: float = 0.0
+    reward_std_hip_pos: float = 0.2
+    reward_w_hip_target: float = 0.0
+    hip_target_limit: float = 0.384  # rad (22 deg)
+    reward_w_foot_contact: float = 0.0
+    foot_stance_height: float = 0.025  # m above the ground
     # Policy input scales: obs terms [q, qd, ang_vel, gravity, actions]; goal [q, qd, grav, ang_b, lin_h, height].
     obs_term_scale: tuple[float, float, float, float, float] = (1.0, 5.0, 2.0, 1.0, 1.0)
     goal_term_scale: tuple[float, float, float, float, float, float] = (1.0, 5.0, 1.0, 2.0, 1.0, 1.0)

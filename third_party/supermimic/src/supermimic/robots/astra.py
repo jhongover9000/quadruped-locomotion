@@ -127,12 +127,8 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
     )
     # Soft limit factor 1.0 as on the Rover: the clips are cut to the model's hard range.
     return EntityCfg(
-        init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, 0.452), joint_pos={
-            "FR_hip_joint": 0, "FR_thigh_joint": 0.680, "FR_calf_joint": -1.240,
-            "FL_hip_joint": 0, "FL_thigh_joint": 0.680, "FL_calf_joint": -1.240,
-            "RR_hip_joint": 0, "RR_thigh_joint": 0.680, "RR_calf_joint": -1.240,
-            "RL_hip_joint": 0, "RL_thigh_joint": 0.680, "RL_calf_joint": -1.240,
-        }, joint_vel={".*": 0.0}),
+        # joint_pos here is also q0 (obs / goal / action offset): keep HOME. Episodes start from the clip's frame.
+        init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, STAND_Z + 0.01), joint_pos=dict(HOME), joint_vel={".*": 0.0}),
         collisions=(_collision_cfg(),),
         spec_fn=get_spec,
         articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=1.0),
@@ -209,6 +205,16 @@ SPEC = RobotSpec(
     reward_std_root_ori=0.4,
     reward_w_action_rate=-0.1,
     reward_w_joint_limit=-2.0,
+    # Against the 3-leg / hip-splay gait: hips track the clip (std 0.2 rad), PD targets past +-22 deg cost
+    # 100 x excess^2 per hip (a 5 deg excess ~ 0.13 of a full step reward), and a foot more than 25 mm up
+    # while the clip has it in stance costs 10 per metre (a 150 mm lift ~ 0.2 of a full step reward).
+    # 25 mm, not 15: FL rests ~10 mm higher than the other feet in the hardware clips.
+    reward_w_hip_pos=1.0,
+    reward_std_hip_pos=0.2,
+    reward_w_hip_target=-100.0,
+    hip_target_limit=0.384,
+    reward_w_foot_contact=-10.0,
+    foot_stance_height=0.025,
     obs_term_scale=(1.0, 5.0, 2.0, 1.0, 1.0),
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.6),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
@@ -232,7 +238,14 @@ def astra_spec(stiffness: float | None = None) -> RobotSpec:
     from dataclasses import replace
     from functools import partial
 
+    import json
+    import os
+
     spec = replace(SPEC, mirror_body_map=_mirror_body_map())
+    # Per-run reward overrides for ablation queues, e.g. SM_SPEC_OVERRIDES='{"reward_w_foot_contact": 0.0}'.
+    overrides = json.loads(os.environ.get("SM_SPEC_OVERRIDES", "{}"))
+    if overrides:
+        spec = replace(spec, **overrides)
     if stiffness is not None:
         scale = float(stiffness) / KP["FR_hip_joint"]
         spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale))

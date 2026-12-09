@@ -1,0 +1,135 @@
+"""Closed-loop rollout screen of a checkpoint, the way the Astra team judges it before hardware.
+
+DR on (friction, contact softness, encoder bias, CoM), a fixed action delay, observation noise on;
+no reset kick and no action noise, so every episode starts still at the clip's first frame. One env
+per seed. Per clip: falls, actual hip angle range (deg), max foot clearance per leg above the ground
+(mm, after the first ``--skip-s``), max tilt (deg), peak simulated actuator force (N m, sampled at the
+control rate: the last physics substep of each step), and root travel against the clip's.
+
+  python scripts/eval_rollout.py --ckpt <ckpt.pt> --npz <clip.npz> ... --out eval.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+HIP = [0, 3, 6, 9]
+LEGS = ["FR", "FL", "RR", "RL"]
+
+
+@torch.no_grad()
+def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot: str = "astra", skip_steps: int = 25) -> dict:
+    import mujoco
+
+    import supermimic.robots as R
+    from supermimic.envs import SuperMimicEnvCfgArgs, make_env
+    from supermimic.robots import get_robot_spec
+
+    spec = get_robot_spec(robot)
+    R._CACHE[robot] = replace(spec, dr=replace(spec.dr, action_delay_substeps=(delay_substeps, delay_substeps)))
+    try:
+        env = make_env(SuperMimicEnvCfgArgs(
+            npz_files=[str(npz)], robot=robot, num_envs=n_envs, future_frames=10, episode_length_s=1.0e5,
+            action_noise_std=0.0, obs_noise=True, reset_noise=False, domain_randomization=True,
+            sampling_mode="start", record_transitions=False, seed=0,
+        ), device=device)
+    finally:
+        R._CACHE.pop(robot, None)
+
+    try:
+        cmd = env.command_manager.get_term("motion")
+        lib = cmd.library
+        ent = env.scene["robot"]
+        ids, names = ent.find_geoms(r"^(FR|FL|RR|RL)_foot_collision$")
+        foot_ids = [ids[names.index(f"{leg}_foot_collision")] for leg in LEGS]
+        mjm = mujoco.MjModel.from_xml_path(str(spec.xml_path))
+        foot_r = float(mjm.geom_size[mujoco.mj_name2id(mjm, mujoco.mjtObj.mjOBJ_GEOM, "FR_foot_collision"), 0])
+
+        cmd.forced_frame[:] = lib.clip_start[0]
+        obs, _ = env.reset()
+        cmd.forced_frame[:] = lib.clip_start[0]
+        d = ent.data
+        root0, ref0 = d.root_link_pos_w[:, :2].clone(), cmd.root_pos_w[:, :2].clone()
+
+        n = n_envs
+        alive = torch.ones(n, dtype=torch.bool, device=device)
+        fell = torch.zeros(n, dtype=torch.bool, device=device)
+        hip_min = torch.full((n, 4), 1e9, device=device)
+        hip_max = torch.full((n, 4), -1e9, device=device)
+        foot_max = torch.full((n, 4), -1e9, device=device)
+        tilt_max = torch.zeros(n, device=device)
+        tau_max = torch.zeros(n, 12, device=device)
+        root_end, ref_end = root0.clone(), ref0.clone()
+        steps = torch.zeros(n, device=device)
+
+        while alive.any():
+            obs, _, term, tout, _ = env.step(policy(obs["policy"], obs["goal"]))
+            done = (term | tout) & alive
+            upd = alive & ~done & (steps >= skip_steps)
+            steps += (alive & ~done).float()
+            m = upd.unsqueeze(-1)
+            hip = d.joint_pos[:, HIP] * 180 / math.pi
+            g = d.projected_gravity_b
+            tilt = torch.rad2deg(torch.acos((-g[:, 2]).clamp(-1, 1)))
+            hip_min = torch.where(m, torch.minimum(hip_min, hip), hip_min)
+            hip_max = torch.where(m, torch.maximum(hip_max, hip), hip_max)
+            foot_max = torch.where(m, torch.maximum(foot_max, d.geom_pos_w[:, foot_ids, 2]), foot_max)
+            tau_max = torch.where(m, torch.maximum(tau_max, d.actuator_force.abs()), tau_max)
+            tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
+            root_end = torch.where(m, d.root_link_pos_w[:, :2], root_end)
+            ref_end = torch.where(m, cmd.root_pos_w[:, :2], ref_end)
+            fell |= term & alive
+            alive &= ~done
+
+        lift = ((foot_max - foot_r).clamp(min=0) * 1000)
+        return dict(
+            clip=Path(npz).stem, frames=int(lib.clips[0].length), envs=n,
+            falls=int(fell.sum()),
+            hip_min_deg=hip_min.min(0).values.tolist(), hip_max_deg=hip_max.max(0).values.tolist(),
+            max_abs_hip_deg=float(torch.maximum(hip_max.abs(), hip_min.abs()).max()),
+            foot_lift_mm_max=lift.max(0).values.tolist(), foot_lift_mm_median=lift.median(0).values.tolist(),
+            tilt_max_deg=float(tilt_max.max()),
+            peak_actuator_force_Nm=float(tau_max.max()), peak_actuator_force_by_joint=tau_max.max(0).values.tolist(),
+            travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
+        )
+    finally:
+        env.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--ckpt", required=True)
+    p.add_argument("--npz", nargs="+", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--envs", type=int, default=10)
+    p.add_argument("--delay-ms", type=float, default=20.0)
+    p.add_argument("--skip-s", type=float, default=0.5)
+    p.add_argument("--device", default="cuda:0")
+    a = p.parse_args()
+
+    from supermimic.eval.benchmark import load_policy_from_checkpoint
+
+    policy, _ = load_policy_from_checkpoint(a.ckpt, device=a.device)
+    policy.eval()
+    res = []
+    for npz in a.npz:
+        r = eval_clip(policy, npz, a.envs, int(round(a.delay_ms / 5.0)), a.device, skip_steps=int(round(a.skip_s / 0.02)))
+        res.append(r)
+        print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
+              f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
+              f"force {r['peak_actuator_force_Nm']:4.1f}  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m", flush=True)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(dict(ckpt=str(a.ckpt), delay_ms=a.delay_ms, envs=a.envs, results=res), indent=2))
+
+
+if __name__ == "__main__":
+    main()
