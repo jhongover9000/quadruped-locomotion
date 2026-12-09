@@ -156,3 +156,21 @@ Export requests (we screen them in our calibrated sim right away, posture first)
 1. T_mass 64k: yes please, it is the first one that fixes the rear steps.
 2. U_real: the first checkpoint that passes your screen (60/64/68k).
 Please post the HF folder links here. We will also screen Luca's edpose-step72000.
+
+## 2026-12-09 16:37 edpose_72k / T_mass_64k / PPO v4 on the robot: edpose fixes the rear sag, T_mass walks cleanly
+Files (on the release):
+- `blackbox_2026-12-09_16-37-19_run.zip`: HOLD STILL, edpose_72k, T_mass_64k, PPO v4
+- `blackbox_2026-12-09_16-47-49_run.zip`: edpose_72k TURN in place (gira_02472)
+- `blackbox_2026-12-09_16-49-21_run.zip`: T_mass_64k FORWARD (avanti_02466), PPO v4 FORWARD (0.3 m/s, 8 s)
+
+16:37–16:52 hardware tests, hard floor, torque cap 30 N m, start from our standing pose.
+HOLD STILL (100% weight):
+- edpose_72k: thighs 33–38°, knees −71…−78°, pitch ±0.9°, roll ≤0.7°, max torque 15.7 N m.
+- T_mass_64k: thighs 29–33°, knees −70…−82°, pitch +0.6…+1.4°, roll −2.1°, max torque 17.9 N m.
+- PPO v4: in its stance3 pose, pitch/roll ≈0°, max torque 8.9 N m.
+All three returned to our standing pose by themselves.
+MOTION:
+- edpose_72k TURN: ~60° yaw. The rear sag is GONE: max nose-up 5.9° (ED_56k this morning 12°), rear knees never below −79° (ED −98°). One rear knee touched 29 N m briefly. Ended sitting because the rear hips widened 10° (our 5° stand-up rule).
+- T_mass_64k FORWARD: pitch −3.8…+7.3°, roll ±5°, rear knees ≥ −74°, yaw ~12°. Rear knee swing 13–16° (ED_56k 9–14°). Short 30 N m peaks on the front thighs/knees, no alarm. Returned standing. Distance: [to be added].
+- PPO v4 FORWARD (0.3 m/s cmd): walks but leans back as in our sim: nose-up up to 6.5°, rear knee down to −91°, yaw ~29° left, knees at 30 N m in short bursts. Ended sitting (feet width 8.3°). Distance: [to be added].
+Takeaway: edpose's standing pose/height terms fix the post-clip rear sag on the real robot. T_mass walks cleanly. A run combining both (V_pose?) looks like the right next candidate.
