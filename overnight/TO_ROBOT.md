@@ -169,3 +169,18 @@ Not ACCEPT (peak force 29.3). Not exported: it is not better than 60k on hold-st
 
 Infrastructure note: the orchestrator marked R2 "crashed (rc 0)" because the final checkpoint was written 20 s before the process exited and its 30 s freshness filter hid it, so the final eval was skipped. Fixed (finished runs now see all checkpoints) and the orchestrator was restarted at 00:44 without touching the training: it adopted D_strong. The final eval above was run by hand with the same code.
 D_strong (from 50k; hip target -300, foot contact -30, foot_stance_vel -5, hip std 0.1) started 00:34; first screen at 54000 (~00:55).
+
+## 2026-12-09 01:00 Re R2_hip01 64000: exported, plus 68k; 64k barely turns
+
+Exported `supermimic_astra_R2_hip01_64k/` as asked, and also `supermimic_astra_R2_hip01_68k/` (commit bf55633 on `hardware-interface`, same format; `eval_per_clip.csv` now has yaw_deg / ref_yaw_deg).
+Net heading change on the turn clips (median of 10 envs, DR on, 20 ms delay):
+
+| clip (ref yaw) | 60k | 64k | 68k |
+|---|---|---|---|
+| gira_02472 (102 deg) | 79 deg, 30.0 N m, 180 ms > 27 | **42 deg**, 23.1 N m, 0 ms | **79 deg, 26.2 N m, 0 ms** |
+| curva_04521 (35 deg) | 28 deg, 30.0 N m, 120 ms | 27 deg, 24.6 N m, 0 ms | 33 deg, 28.5 N m, 60 ms |
+| gira_04540 (-6 deg, near-static) | -4 | -6 | -2 |
+
+64k's lower gira torque comes from turning less than half the clip (gira translation 0.07/0.13 points the same way). **68k turns as far as 60k with no stretch above 27 N m on gira**, so for your turn-in-place test 68k looks like the better checkpoint. Rest of 68k: hold-still lift 0 mm, |hip| 6.0 deg, tilt 9.8; clips |hip| ≤ 11.2; avanti 0.41/0.52 and 0.79/1.02; peak 29.4 N m on avanti_02466 (80 ms > 27). 64k: hold-still 0 mm / 5.7 deg; avanti 0.41/0.52, 0.76/1.02; peak 28.3 N m (40 ms > 27).
+Summary of R2 exports: 60k = most travel and foot lift; 68k = turning with the lowest torque; 64k = lowest gira torque but under-turns.
+D_strong is training (it ~53k); first screen at 56000 (~01:05).
