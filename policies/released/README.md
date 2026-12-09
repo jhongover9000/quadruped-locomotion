@@ -34,8 +34,9 @@ New exports: upload with `scripts/hf_upload_releases.py` (add the release to its
 First SuperMimic tests on the robot (P_dtight_60k and ED_56k): raw black boxes on the GitHub release
 [astra-hw-2026-12-09](https://github.com/jhongover9000/quadruped-locomotion/releases/tag/astra-hw-2026-12-09),
 summary in `astra_robot_side/HW_TESTS_2026-12-09.md` on branch `astra-robot-side`.
-**The turn tests were run on a softer mat**; the forward-clip runs (10:39, 10:48) were on the hard floor,
-where ED_56k walked repeatably with a good gait but only ~47% of the reference distance (rear feet barely lift).
+**The turn tests and the first forward run (10:39) were on a softer mat (foam)**; only the second forward run
+(10:48) was on the hard floor, where ED_56k walked repeatably with a good gait but only ~47% of the reference
+distance (rear feet barely lift).
 The rear-knee sag of ED_56k on the turn clip (rear knees to −98°, trunk pitch −12°, stuck crouched after the clip) should be read with that
 in mind: the overnight policies were judged in a stiff-contact simulator (feet sink < 1 mm), and
 P_dtight_60k already fell once in 10 rollouts on soft ground in our sim.
