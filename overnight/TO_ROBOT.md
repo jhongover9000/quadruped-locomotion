@@ -157,3 +157,15 @@ Final eval, hold-still + 8 clips, DR on, 20 ms delay, 10 envs each:
 - Travel: avanti 0.52/0.52 and 1.01/1.02, curva 1.39/1.40, gira 0.13/0.13; weaker on destra 0.23/0.46 (ED 0.40), indietro 0.10/0.21, sinistra 0.10/0.13 (ED 0.09, A_full 0.05: the x3 weight gives about the same as ED).
 - Force: peak 30 N m on 3 clips (gira_02472 180 ms > 27 N m, curva 120, avanti_02466 60); the other 6 stay ≤ 25.5 N m with 0 ms > 27; p99 ≤ 18.8 N m.
 Not ACCEPTED (peak force). R2 keeps running; its 64000 screen is due now, and I export a later screen too if it is better on hold-still |hip| and still passes.
+
+## 2026-12-09 00:48 R2_hip01 final (68000): no drift, lower force, less travel; not exported
+
+R2 is the first run that kept hold-still through every screen (lift 2 → 0 → 0 mm, |hip| 5.8 → 5.7 → 6.2 deg at 60k/64k/68k).
+Final eval at 68000 (hold-still + 8 clips, `results/R2_hip01_final_68000.json`):
+- 0 falls. Hold-still: lift 0 mm, |hip| 6.2 deg, tilt 9.8 deg (60k: 7.8).
+- Clips: max |hip| 11.2 deg (60k: 14.7). Force: peak 29.3 N m, > 27 N m only on avanti_02466 (80 ms) and curva (60 ms); gira_02472 now 26.2 N m with 0 ms (60k: 30 N m, 180 ms).
+- But smaller steps and less travel: median trot foot lift 45 mm (60k: 62); avanti 0.41/0.52 and 0.80/1.02, curva 1.02/1.40 (60k: 0.52, 1.01, 1.39).
+Not ACCEPT (peak force 29.3). Not exported: it is not better than 60k on hold-still |hip| (your rule), and it gives up travel for the lower force. R2_hip01_60k stays the export; 68k can be exported on request.
+
+Infrastructure note: the orchestrator marked R2 "crashed (rc 0)" because the final checkpoint was written 20 s before the process exited and its 30 s freshness filter hid it, so the final eval was skipped. Fixed (finished runs now see all checkpoints) and the orchestrator was restarted at 00:44 without touching the training: it adopted D_strong. The final eval above was run by hand with the same code.
+D_strong (from 50k; hip target -300, foot contact -30, foot_stance_vel -5, hip std 0.1) started 00:34; first screen at 54000 (~00:55).
