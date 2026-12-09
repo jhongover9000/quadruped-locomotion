@@ -214,5 +214,5 @@ than training longer.
 | Robot mass after weighing | robot side (Matteo) |
 | Check the model against the 7 Dec trot black boxes (release `astra-data-2026-12-08`) | Luca |
 | Step check and static probe on v2 at 20–30k; start v3 | done: v6 20k is the candidate, see `astra_v6_handoff.md` |
-| Stand / move split, and knee peaks at the 30 N m cap | robot side to decide (`astra_v6_handoff.md`) |
+| Clip start on the robot (from v6 hold-still or stand mode) and start-of-clip torque | robot side to decide (`astra_v6_handoff.md`) |
 | Static friction (stick-slip) on the knee, not modeled | later |

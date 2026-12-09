@@ -47,6 +47,11 @@ Outputs, next to the checkpoint (suffix `_dr` with `--dr`):
 - `step_check_<ckpt>.txt`: the summary printed on screen;
 - `eval_per_clip_<ckpt>.csv`: one row per clip.
 
+Since 9 Dec (`68b2a92`), the summary and the per-clip table also give foot lift, peak torque, and the share of
+steps above 25 N·m from 0.5 s onward (`*_after_0p5s*` columns). The first 0.5 s is the response to the start:
+reset noise, or a clip whose first frame is mid-motion. Results from before `68b2a92` with delay include a
+start-up leg kick from a simulator bug (see `astra_v6_handoff.md`) and should be re-run.
+
 ## What it measures
 
 Every clip is played from its first frame until it ends or the episode terminates (the training
