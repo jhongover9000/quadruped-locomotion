@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 03:22. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 03:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -12,7 +12,9 @@ Updated 2026-12-09 03:22. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | R2_hip01 | R_refine56k + hip tracking std 0.1 rad (R_refine60k stood still by splaying hips ~10 deg) | done (below accept) | 68000 | 0 | 6.2 | 11.2 | 29.3 | 45 | 0.79 |  |
 | D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | done (below accept) | 70000 | 0 | 4.3 | 10.8 | 30.0 | 37 | 0.94 |  |
 | A_tight_b | A_tight resumed from its own it 54400 checkpoint | + foot_stance_vel -5 (tonight's fix; hip std stays 0.05) | done (below accept) | 70000 | 0 | 1.9 | 10.2 | 30.0 | 29 | 0.80 |  |
-| G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | running |  |  |  |  |  |  |  |  |
+| G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | cancelled |  |  |  |  |  |  |  |  |
+| D_tight | D_strong with hip tracking std 0.05 (robot side request 03:35) | pending |  |  |  |  |  |  |  |  |
+| G_data_only_b | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
