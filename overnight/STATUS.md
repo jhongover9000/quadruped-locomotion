@@ -19,6 +19,6 @@ Updated 2026-12-09 07:12. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | G_data_only_c | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | cancelled |  |  |  |  |  |  |  |  |
 | P_dtight_b | P_dtight continued 60k -> 70k; screens now run in the run's own sim (PACE + stiff contact) | done (below accept) | 70000 | 0 | 1.5 | 11.9 | 28.2 | 38 | 0.90 |  |
 | G_data_only_d | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | stopped (hold_lift_mm, hold_hip_deg, clip_hip_deg, falls) | 56000 | 36 | 19.2 | 26.8 | 30.0 | 166 | 0.83 |  |
-| B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
+| B_no_foot | A without the foot contact term | running |  |  |  |  |  |  |  |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
