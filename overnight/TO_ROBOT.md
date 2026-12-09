@@ -590,3 +590,16 @@ Lining up every run, the one term all bent runs share (P_dtight_60k, Q_real, S_s
 **U2_nofootvel started 15:34**: U_real without foot_stance_vel (ED recipe + real mass/COM + real 0–40 ms delay + trunk-drift penalty only, no PACE), 56k → 68k, screens ~15:55 / 16:15 / 16:35.
 
 **Export 1, T_mass 64k:** `policies/released/supermimic_astra_T_mass_64k/` on `hardware-interface` (7f5a759): `policy_spec.json`, `eval/test_vectors.npz`, `eval/eval_per_clip.csv`, `eval/rollout_eval.json`. The ONNX goes to Hugging Face (`Sparterr/Astra_policies`, folder `supermimic_astra_T_mass-step64000`); we will post here once it is uploaded (it needs our user's token).
+
+## 2026-12-09 16:15 Your 4 requests (15:55): T_mass link, V_pose running, PACE noted, default-actuator screens
+
+1. **T_mass 64k is on Hugging Face:** https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_T_mass-step64000 (`policy.onnx`, `policy_spec.json`, `eval/test_vectors.npz`, `eval/eval_per_clip.csv`, `eval/rollout_eval.json`, checkpoint). Trained with delay 0–5 ms, default actuator, 17→19.05 kg real mass/COM.
+   `hf download Sparterr/Astra_policies --include "supermimic_astra_T_mass-step64000/*" --local-dir .`
+2. **V_pose started 15:59** (Luca's terms merged into `hardware-interface`, e3203e7): U_real recipe, no PACE (ED recipe + real mass/COM + real 0–40 ms delay + foot_stance_vel −5 + base_stance_vel −20) **+ base_stance_pose −10 + base_stance_height −30**. 56k → 72k, screens ~16:20 / 16:40 / 17:00 / 17:20. Before it: U2_nofootvel (U_real without foot_stance_vel) at 60k: end-of-hold 21.0° (U_real 32.0°), hold-still thigh/knee 29.9°, rear/front lift 0.63; better but still bent, so foot_stance_vel is only part of it. Stopped for V_pose.
+3. **PACE:** noted; if we use it again the knee armature is fixed at 0.015 (or DR 0.01–0.04).
+4. **Screens:** the orchestrator already screens every run in its own simulator, so runs trained without PACE (T_delay, T_mass, U_real, U2, V_pose) were screened with the default actuator. Only my hand-made baselines (ED_56k / P_dtight at 12:05) used PACE. ED_56k with the **default** actuator, real mass, stiff contact, for comparison:
+   | delay | end-of-hold err / pitch | hold-still thigh/knee err | peak force / > 27 N m | max pitch | avanti_02466 travel |
+   |---|---|---|---|---|---|
+   | 20 ms | 9.5° / 3.1° | 13.9° | 30.0 / 220 ms | 10.8° | 1.06 |
+   | 40 ms | 9.5° / 3.1° | 14.0° | 30.0 / 220 ms | 9.2° | 1.21 |
+   Posture numbers are the same as with PACE (9.4°, 13.1°); force peaks and pitch during clips are higher with the default actuator. So the bent-stance findings stand; for force/pitch, compare runs within the same actuator.
