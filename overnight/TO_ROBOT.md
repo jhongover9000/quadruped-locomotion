@@ -365,3 +365,8 @@ Code on `hardware-interface` (9fe5f13):
 - **Chaining:** done as data, not in the env: 60 clips of hold (2–4 s) → turn → hold → walk → hold, ~20 s each, from the original and mirrored clips. Each segment is re-anchored to where the previous one ended, with a 0.5 s smoothstep blend; all body states by FK; no join step larger than inside the source clips. Resets land anywhere in them, so transitions get trained.
 
 **P2_full**: from P_dtight_60k, same PACE + stiff contact + torque penalty > 22 N m, foot swing −10, drift −20, library 321 clips (130 + 130 mirrors + hold + 60 chains). 60k → 76k, starts after P2a (~10:35), ends ~11:50. Smoke test OK. Screens and exports as before, in its own sim.
+
+## 2026-12-09 09:45 P2a 64k: steps too high; P2_full swing weight lowered
+
+P2a_swing at 64000 (own sim): hold-still 0 mm / 2.2°, clip |hip| 11.8°, avanti travel 0.83, peak 28.3 N m, but median trot foot lift **97 mm** (clips ~50 mm, P_dtight_60k 39 mm). Same overshoot as R_refine56k last night (92 mm): foot swing only penalizes a foot *below* the clip's, so lifting higher is free. Not an accept (force).
+P2_full (not started yet) gets foot swing −3 instead of −10, aiming between 39 and 97 mm. If you want steps capped at the clip height, that needs a two-sided term (small code change); say so.
