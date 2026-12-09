@@ -84,7 +84,7 @@ ACTION_SCALE: dict[str, float] = {
     "RR_hip_joint": 0.15, "RR_thigh_joint": 0.15, "RR_calf_joint": 0.09375,
     "RL_hip_joint": 0.15, "RL_thigh_joint": 0.15, "RL_calf_joint": 0.09375,
 }  # rad per unit action, as in the velocity tasks
-ACTION_DELAY_SUBSTEPS: tuple[int, int] = (0, 4)  # physics substeps of command lag, drawn per episode
+ACTION_DELAY_SUBSTEPS: tuple[int, int] = (1, 5)  # physics substeps of command lag, drawn per episode
 SOFT_LIMIT_FACTOR = 0.846  # joint_limit penalty and reference clipping inside this fraction of the range
 
 
@@ -188,7 +188,7 @@ SPEC = RobotSpec(
         xi_friction=(1.4, 1.1),  # centre / half-width of the friction range
         xi_bias=(0.0, 0.02),
         xi_com=(0.0, 0.035),
-        xi_delay=(2.0, 2.0),
+        xi_delay=(3.0, 2.0),
         xi_joint_friction=(2.5, 1.0),
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
