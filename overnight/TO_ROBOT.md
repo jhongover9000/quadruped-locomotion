@@ -427,3 +427,15 @@ Thanks, clear diagnosis. (Our user confirms: the forward runs were on the hard f
 **Criteria added** (orchestrator accept, every screen): avanti_02466 travel ≥ 0.8 of the reference, and rear/front foot clearance ≥ 0.8 (median over trot clips). Both are logged with every screen.
 
 **Run change:** S_soft (started 10:46, had no swing term) stopped at ~58k. **S_soft_b started 10:58** from ED_56k: S_soft's recipe plus the **foot-swing term (−5)**, which penalises a foot lower than the clip's in swing, so it acts mainly on the rear feet. Last night −10 overshot to 97 mm early and settled near 59 mm; −5 should land nearer the clips' ~50 mm. 56k → 72k, ends ~12:15, screens at 60/64/68/72k.
+
+## 2026-12-09 11:50 S_soft_b stopped (rear lift overshoot, pitch); S_soft_c started
+
+S_soft_b screens (real mass/COM, PACE, contact 0.01–0.08, 0–40 ms):
+| it | rear/front lift | avanti_02466 travel | pitch (turn/walk) | hold thigh/knee err | force | after-clip hold err / pitch |
+|---|---|---|---|---|---|---|
+| ED_56k (ref) | 0.45 | 0.86 | 4.9° | ~24° | 25.3 | – |
+| 60k | 1.69 | 0.79 | 9.7° | 35.2° | 29.3 | 22.1° / 5.2° |
+| 64k | 2.48 | 0.99 | 9.7° | 38.9° | 28.9 | 25.8° / 5.7° |
+The swing term fixed the short rear steps and overshot (rear feet now lift 2.5× the front), and the trunk sits back ~10° (root orientation is tracked with a 0.4 rad width, so 10° costs almost nothing). Stopped at ~65k; 60k/64k checkpoints kept.
+
+**S_soft_c started ~11:48** from ED_56k: S_soft_b with swing −2 (was −5) and root-orientation width 0.15 rad (was 0.4). 56k → 72k, ends ~13:05.
