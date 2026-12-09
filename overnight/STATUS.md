@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 12:43. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 13:08. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -28,6 +28,6 @@ Updated 2026-12-09 12:43. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | S_soft_b | S_soft + foot swing -5 (robot: ED_56k rear feet barely lift, 47% of avanti_02466 on hard floor); cancelled 11:45 at ~65k: pitch 9.7, rear/front lift 2.48, hold qerr 38.9 | stopped (cancelled for S_soft_c) | 64000 | 0 | 3.0 | 11.9 | 28.9 | 43 | 0.92 |  |
 | S_soft_c | S_soft_b with swing -2 (rear lift overshot 2.5x front) + root orientation width 0.4->0.15 rad (pitch 9.7 deg) | stopped (no delay: reset bug; replaced by S_soft_d) |  |  |  |  |  |  |  |  |
 | S_soft_d | S_soft_c + standing tilt -20, WITH the delay fixes (first run that really trains with 0-40 ms delay); cancelled 12:45 at ~65k: end-of-hold error 39 deg (ED 9.4), hold qerr 50 | stopped (bent hold stance; replaced by S_soft_e) | 64000 | 0 | 4.6 | 13.4 | 27.9 | 36 | 0.71 |  |
-| S_soft_e | S_soft_d without the torque penalty (P_dtight, ssoftb2 and S_soft_d all drift to a bent hold stance; ED_56k never had it) + joint tracking std 0.3->0.15 rad | running |  |  |  |  |  |  |  |  |
+| S_soft_e | S_soft_d without the torque penalty (P_dtight, ssoftb2 and S_soft_d all drift to a bent hold stance; ED_56k never had it) + joint tracking std 0.3->0.15 rad | running | 60000 | 0 | 7.7 | 13.8 | 30.0 | 30 | 0.68 |  |
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
