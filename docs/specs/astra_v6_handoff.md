@@ -86,6 +86,10 @@ peaks at the 30 N·m cap acceptable, given the plan's "knee torque ≤ 20–25 N
 | `astra_v7_s0` | v6, plus a knee-torque penalty above 25 N·m (`supermimic.torque_penalty`), plus hold-still sampled 50× more often (`manifest_v7.csv`: the same manifest with weight 50 on `synthetic_hold_still`) | `python scripts/train.py --algo supermimic --robot astra --num-envs 4096 --max-iterations 50000 --run-dir outputs/supermimic/motion_tracking/astra_v7_s0 --set motions.manifest=<abs path>/manifest_v7.csv` |
 | `astra_stand_s0` | Standing only: the hold-still clip, with full randomization and 5–25 ms delay (and the torque penalty) | `... --max-iterations 20000 --run-dir outputs/supermimic/motion_tracking/astra_stand_s0 --set "motions.clips=[synthetic_hold_still]"` |
 
+The first attempts at both runs died with "CUDA error: illegal memory access" after 400–3000 iterations. The new
+analytic torque function was inside the compiled imagination step, so it is now excluded from `torch.compile`.
+v7 continued from iteration 3100 without errors.
+
 Note: `--set` keys are relative to the task config (`motions.clips`, not `task.motions.clips`).
 
 ## Suggested first hardware clips
