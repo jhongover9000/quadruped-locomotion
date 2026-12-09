@@ -27,7 +27,7 @@ LEGS = ["FR", "FL", "RR", "RL"]
 
 
 @torch.no_grad()
-def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot: str = "astra", skip_steps: int = 25) -> dict:
+def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot: str = "astra", skip_steps: int = 25, dr: bool = True) -> dict:
     import mujoco
 
     import supermimic.robots as R
@@ -39,7 +39,7 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
     try:
         env = make_env(SuperMimicEnvCfgArgs(
             npz_files=[str(npz)], robot=robot, num_envs=n_envs, future_frames=10, episode_length_s=1.0e5,
-            action_noise_std=0.0, obs_noise=True, reset_noise=False, domain_randomization=True,
+            action_noise_std=0.0, obs_noise=dr, reset_noise=False, domain_randomization=dr,
             sampling_mode="start", record_transitions=False, seed=0,
         ), device=device)
     finally:
@@ -125,6 +125,7 @@ def main():
     p.add_argument("--delay-ms", type=float, default=20.0)
     p.add_argument("--skip-s", type=float, default=0.5)
     p.add_argument("--device", default="cuda:0")
+    p.add_argument("--no-dr", action="store_true", help="diagnostics: no domain randomisation and no observation noise")
     a = p.parse_args()
 
     from supermimic.eval.benchmark import load_policy_from_checkpoint
@@ -133,7 +134,7 @@ def main():
     policy.eval()
     res = []
     for npz in a.npz:
-        r = eval_clip(policy, npz, a.envs, int(round(a.delay_ms / 5.0)), a.device, skip_steps=int(round(a.skip_s / 0.02)))
+        r = eval_clip(policy, npz, a.envs, int(round(a.delay_ms / 5.0)), a.device, skip_steps=int(round(a.skip_s / 0.02)), dr=not a.no_dr)
         res.append(r)
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "

@@ -142,6 +142,8 @@ class RobotSpec:
     reward_w_foot_contact: float = 0.0
     foot_stance_height: float = 0.025  # m above the ground
     reward_w_foot_swing: float = 0.0  # per metre a swing foot is below the clip's foot (0 = off)
+    foot_contact_margin: float = -1.0  # >= 0: stance-foot lift measured from the lowest foot + clip offset + margin (m)
+    reward_w_foot_stance_vel: float = 0.0  # per m/s of foot speed while the clip has the foot in stance (0 = off)
     # Policy input scales: obs terms [q, qd, ang_vel, gravity, actions]; goal [q, qd, grav, ang_b, lin_h, height].
     obs_term_scale: tuple[float, float, float, float, float] = (1.0, 5.0, 2.0, 1.0, 1.0)
     goal_term_scale: tuple[float, float, float, float, float, float] = (1.0, 5.0, 1.0, 2.0, 1.0, 1.0)

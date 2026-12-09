@@ -59,6 +59,11 @@ class TrackingRewardCfg:
     w_foot_contact: float = 0.0
     stance_height: float = 0.025
     w_foot_swing: float = 0.0  # per metre a foot is below the clip's foot while the clip has it in swing
+    # < 0: a stance foot costs its height above ``stance_height`` (the first version). >= 0: it costs its height
+    # above the robot's lowest foot, plus the clip's offset of that foot above the clip's lowest foot, plus this
+    # margin (m): no free zone, and independent of how far the feet sink into a soft contact.
+    foot_contact_margin: float = -1.0
+    w_foot_stance_vel: float = 0.0  # per m/s of summed foot speed while the clip stands still (sinking-proof)
     hip_idx: tuple[int, ...] = ()
     hip_q0: tuple[float, ...] = ()
     hip_scale: tuple[float, ...] = ()
@@ -69,9 +74,11 @@ class TrackingRewardCfg:
 
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
-        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing) else {}
+        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel) else {}
         return TrackingRewardCfg(
             w_foot_swing=spec.reward_w_foot_swing,
+            foot_contact_margin=spec.foot_contact_margin,
+            w_foot_stance_vel=spec.reward_w_foot_stance_vel,
             w_hip_pos=spec.reward_w_hip_pos,
             std_hip_pos=spec.reward_std_hip_pos,
             w_hip_target=spec.reward_w_hip_target,
@@ -118,6 +125,8 @@ class TrackingRewardCfg:
             names.append("foot_contact")
         if self.w_foot_swing != 0.0:
             names.append("foot_swing")
+        if self.w_foot_stance_vel != 0.0:
+            names.append("foot_stance_vel")
         return tuple(names)
 
 
@@ -154,8 +163,18 @@ def foot_clearance(body_pos_w: torch.Tensor, body_quat_w: torch.Tensor, cfg: "Tr
     return (p + quat_apply(q, off))[..., 2] - cfg.foot_radius
 
 
-def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg: "TrackingRewardCfg") -> dict[str, torch.Tensor]:
-    """Unweighted hip-tracking kernel, hip-target excess cost and foot-stance mismatch cost (N,) each."""
+def foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg: "TrackingRewardCfg") -> torch.Tensor:
+    """World velocity of each foot sphere's centre (N, n_feet, 3): v_body + w x r."""
+    idx = list(cfg.foot_body_idx)
+    q = body_quat_w[..., idx, :]
+    off = torch.tensor(cfg.foot_offset, device=q.device, dtype=q.dtype).expand(*q.shape[:-1], 3)
+    r = quat_apply(q, off)
+    return body_lin_vel_w[..., idx, :] + torch.cross(body_ang_vel_w[..., idx, :], r, dim=-1)
+
+
+def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg: "TrackingRewardCfg",
+                    body_lin_vel_w=None, body_ang_vel_w=None, ref_joint_vel=None) -> dict[str, torch.Tensor]:
+    """Unweighted hip-tracking kernel, hip-target excess cost and foot-stance mismatch costs (N,) each."""
     out = {}
     hip = list(cfg.hip_idx)
     if cfg.w_hip_pos != 0.0:
@@ -166,12 +185,26 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
         target = q0 + sc * action[..., hip]
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
+    if cfg.w_foot_stance_vel != 0.0:
+        # Only while the clip stands still (all feet down, every reference joint slower than 0.2 rad/s):
+        # hold-still and the standing ends of the trot clips. Foot speed is unaffected by soft-contact sinking.
+        all_down = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).all(-1)
+        static = all_down & (ref_joint_vel.abs().amax(-1) < 0.2)
+        v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)
+        out["foot_stance_vel"] = static.to(v.dtype) * v.norm(dim=-1).sum(-1)
     if cfg.w_foot_contact != 0.0 or cfg.w_foot_swing != 0.0:
         ref_c = foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg)
         rob_c = foot_clearance(body_pos_w, body_quat_w, cfg)
         stance = (ref_c < cfg.stance_height).to(body_pos_w.dtype)
         if cfg.w_foot_contact != 0.0:
-            out["foot_contact"] = (stance * (rob_c - cfg.stance_height).clamp(min=0.0)).sum(-1)
+            if cfg.foot_contact_margin >= 0.0:
+                # Relative to the robot's lowest foot (cancels sinking into soft contacts, 10-25 mm under the
+                # contact randomisation) plus the clip's own offset of this foot above its lowest foot.
+                ref_rel = ref_c - ref_c.amin(-1, keepdim=True)
+                allowed = rob_c.amin(-1, keepdim=True) + ref_rel + cfg.foot_contact_margin
+            else:
+                allowed = torch.full_like(rob_c, cfg.stance_height)
+            out["foot_contact"] = (stance * (rob_c - allowed).clamp(min=0.0)).sum(-1)
         if cfg.w_foot_swing != 0.0:
             out["foot_swing"] = ((1.0 - stance) * (ref_c - rob_c).clamp(min=0.0)).sum(-1)
     return out
@@ -305,7 +338,8 @@ def tracking_reward_terms(
         assert ref_joint_vel is not None and joint_vel is not None, "joint-space reward needs the joint velocities"
         e_qd = ((ref_joint_vel - joint_vel) ** 2).mean(-1)
         terms["motion_joint_vel"] = dt * cfg.w_joint_vel * torch.exp(-e_qd / cfg.std_joint_vel**2)
-    quad = quadruped_terms(joint_pos, ref_joint_pos, action, robot_body_pos_w, robot_body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg)
+    quad = quadruped_terms(joint_pos, ref_joint_pos, action, robot_body_pos_w, robot_body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg,
+                           robot_body_lin_vel_w, robot_body_ang_vel_w, ref_joint_vel)
     if "motion_hip_pos" in quad:
         terms["motion_hip_pos"] = dt * cfg.w_hip_pos * quad["motion_hip_pos"]
     terms["action_rate_l2"] = dt * cfg.w_action_rate * action_rate
@@ -319,6 +353,8 @@ def tracking_reward_terms(
         terms["foot_contact"] = dt * cfg.w_foot_contact * quad["foot_contact"]
     if "foot_swing" in quad:
         terms["foot_swing"] = dt * cfg.w_foot_swing * quad["foot_swing"]
+    if "foot_stance_vel" in quad:
+        terms["foot_stance_vel"] = dt * cfg.w_foot_stance_vel * quad["foot_stance_vel"]
     total = terms["motion_global_root_pos"]
     for k, v in terms.items():
         if k != "motion_global_root_pos":
@@ -380,7 +416,8 @@ def quadruped_term(env: "ManagerBasedRlEnv", command_name: str, term: str, cfg: 
     """Simulator side of ``quadruped_terms`` (same function as the imagination side); ``term`` picks one."""
     cmd = env.command_manager.get_term(command_name)
     action = env.action_manager.get_term(action_name).raw_action
-    out = quadruped_terms(cmd.robot_joint_pos, cmd.joint_pos, action, cmd.robot_body_pos_w, cmd.robot_body_quat_w, cmd.body_pos_w, cmd.body_quat_w, cfg)
+    out = quadruped_terms(cmd.robot_joint_pos, cmd.joint_pos, action, cmd.robot_body_pos_w, cmd.robot_body_quat_w, cmd.body_pos_w, cmd.body_quat_w, cfg,
+                          cmd.robot_body_lin_vel_w, cmd.robot_body_ang_vel_w, cmd.joint_vel)
     return out[term]
 
 
