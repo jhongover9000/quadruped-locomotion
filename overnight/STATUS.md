@@ -6,7 +6,7 @@ Updated 2026-12-08 20:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 |---|---|---|---|---|---|---|---|---|---|---|
 | A_full | hip track std 0.2 (w 1), hip target -100, foot contact -10 (25 mm) | stopped (hold_lift_mm) | 60000 | 79 | 4.7 | 14.2 | 30.0 | 29 | 1.12 |  |
 | A_tight | A with hip track std 0.05 (Matteo's width) | cancelled |  |  |  |  |  |  |  |  |
-| E_alljoint | A + all-12-joint tracking (w 0.5, std 0.3) | pending |  |  |  |  |  |  |  |  |
+| E_alljoint | A + all-12-joint tracking (w 0.5, std 0.3) | running |  |  |  |  |  |  |  |  |
 | D_strong | A with hip target -300, foot contact -30 | pending |  |  |  |  |  |  |  |  |
 | G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
