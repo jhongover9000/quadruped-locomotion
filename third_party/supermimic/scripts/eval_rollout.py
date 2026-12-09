@@ -70,6 +70,9 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         tau_max = torch.zeros(n, 12, device=device)
         root_end, ref_end = root0.clone(), ref0.clone()
         steps = torch.zeros(n, device=device)
+        over_run = torch.zeros(n, 12, device=device)  # current run of control steps with |force| > 27 N m
+        over_max = torch.zeros(n, 12, device=device)
+        force_samples = []
 
         while alive.any():
             obs, _, term, tout, _ = env.step(policy(obs["policy"], obs["goal"]))
@@ -83,7 +86,12 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             hip_min = torch.where(m, torch.minimum(hip_min, hip), hip_min)
             hip_max = torch.where(m, torch.maximum(hip_max, hip), hip_max)
             foot_max = torch.where(m, torch.maximum(foot_max, d.geom_pos_w[:, foot_ids, 2]), foot_max)
-            tau_max = torch.where(m, torch.maximum(tau_max, d.actuator_force.abs()), tau_max)
+            f_abs = d.actuator_force.abs()
+            tau_max = torch.where(m, torch.maximum(tau_max, f_abs), tau_max)
+            over_run = torch.where(m & (f_abs > 27.0), over_run + 1, torch.zeros_like(over_run))
+            over_max = torch.maximum(over_max, over_run)
+            if upd.any():
+                force_samples.append(f_abs[upd].flatten())
             tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
             root_end = torch.where(m, d.root_link_pos_w[:, :2], root_end)
             ref_end = torch.where(m, cmd.root_pos_w[:, :2], ref_end)
@@ -99,6 +107,9 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             foot_lift_mm_max=lift.max(0).values.tolist(), foot_lift_mm_median=lift.median(0).values.tolist(),
             tilt_max_deg=float(tilt_max.max()),
             peak_actuator_force_Nm=float(tau_max.max()), peak_actuator_force_by_joint=tau_max.max(0).values.tolist(),
+            p99_actuator_force_Nm=float(torch.quantile(torch.cat(force_samples), 0.99)) if force_samples else 0.0,
+            max_over27_ms=float(over_max.max() * 20.0),  # longest continuous stretch any joint stays > 27 N m
+            max_over27_ms_by_joint=(over_max.max(0).values * 20.0).tolist(),
             travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
         )
     finally:
@@ -126,7 +137,7 @@ def main():
         res.append(r)
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
-              f"force {r['peak_actuator_force_Nm']:4.1f}  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m", flush=True)
+              f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m", flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(dict(ckpt=str(a.ckpt), delay_ms=a.delay_ms, envs=a.envs, results=res), indent=2))
 
