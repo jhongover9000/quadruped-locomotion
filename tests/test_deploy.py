@@ -529,6 +529,9 @@ def test_sim2sim_course_run_respawns_past_a_failure():
         {"type": "curb", "length_m": 1.0, "height_m": 0.5, "label": "wall"},
         {"type": "flat", "length_m": 2.5, "label": "finish"}]
     course["outcome"] = {"stuck_window_s": 2.0, "stuck_progress_m": 0.3}
+    # the speed this test was written for: the course default is 0.25 m/s since 12-08, at
+    # which v1 does not make 0.3 m in 2 s on the flat start
+    course["controller"]["speed"] = 0.8
     inputs = script.load_inputs(argparse.Namespace(release=RELEASE))
     result = script.run_course(inputs, course, progress=False)
     rows = {r["label"]: r for r in result["sections"]}

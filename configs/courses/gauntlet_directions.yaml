@@ -21,14 +21,20 @@ border_width_m: 10.0
 time_limit_factor: 3.0     # time limit = factor x (sum of section length / speed + spin time)
 default_seeds: [1000]      # sim seeds; disjoint from training run seeds (0..99)
 
+# Speed caps (12-08): the team's requested speed, R3 in
+# assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md (good tracking at 0.05-0.25 m/s
+# forward, small lateral, 0.1-0.5 rad/s turning, a 0.3 m/s cap is fine). --speed still overrides
+# the forward speed. Results before 12-08 used speed 0.8 m/s (backward and diagonals 0.5, left /
+# right 0.35), vy_max 0.3 and wz_max 1.0 rad/s: old summaries are not comparable without
+# --speed 0.8 (and the old mode speeds and caps).
 controller:                # v_w = (speed, -k_y lateral); wz = k_yaw wrap(mode yaw - yaw); (vx, vy) = R(-yaw) v_w
-  speed: 0.8               # m/s, forward (and after a spin); --speed overrides it
-  mode_speeds: {backward: 0.5, left: 0.35, right: 0.35,
-                diag_fl: 0.5, diag_fr: 0.5, diag_bl: 0.5, diag_br: 0.5}
+  speed: 0.25              # m/s, forward (and after a spin); --speed overrides it; team's R3 (was 0.8)
+  mode_speeds: {backward: 0.2, left: 0.15, right: 0.15,      # team's R3 (was 0.5, 0.35, 0.35, 0.5)
+                diag_fl: 0.2, diag_fr: 0.2, diag_bl: 0.2, diag_br: 0.2}
   k_y: 1.0                 # 1/s
-  vy_max: 0.3              # m/s, world-frame lateral correction
+  vy_max: 0.15             # m/s, world-frame lateral correction; team's R3 (was 0.3)
   k_yaw: 1.5               # 1/s
-  wz_max: 1.0              # rad/s; also the spin rate
+  wz_max: 0.5              # rad/s; also the spin rate; team's R3 (was 1.0)
   transition_deg: 15.0     # while the yaw error exceeds this, travel speed x transition_speed_factor
   transition_speed_factor: 0.3
 

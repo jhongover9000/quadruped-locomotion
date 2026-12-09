@@ -1,0 +1,470 @@
+{
+  "format": "quadruped_rl.policy_spec/1",
+  "robot": "astra_stance3",
+  "source": {
+    "run_dir": "/home/aimlab/code/quadruped-locomotion/outputs/ppo/rough_velocity/astra_O4_trot",
+    "checkpoint": "/home/aimlab/code/quadruped-locomotion/outputs/ppo/rough_velocity/astra_O4_trot/checkpoints/model_1500.pt",
+    "iteration": 1500,
+    "algo": "ppo",
+    "task": "rough_velocity",
+    "preset": "astra_O4_trot",
+    "seed": 0,
+    "overrides": [],
+    "export_git_commit": "e001887d3be9db0073f368aed623105609362655-dirty",
+    "training_git_commit": "not recorded in the run config",
+    "exported_at": "2026-12-09T10:49:04",
+    "release": "ppo_rough_astra_v4"
+  },
+  "onnx": {
+    "file": "policy.onnx",
+    "opset": 17,
+    "input": {
+      "name": "obs",
+      "shape": [
+        "batch",
+        45
+      ],
+      "dtype": "float32"
+    },
+    "output": {
+      "name": "action",
+      "shape": [
+        "batch",
+        12
+      ],
+      "dtype": "float32"
+    },
+    "normalization": "baked in: the graph computes MLP((obs - mean) / (sqrt(var) + eps)) with the checkpoint's running statistics; feed raw observations",
+    "deterministic": "the Gaussian policy's mean action (no sampling)",
+    "verification": {
+      "tol": 1e-05,
+      "num_obs": 45,
+      "num_actions": 12,
+      "max_abs_diff_random": 2.86102294921875e-06,
+      "n_random": 2000
+    },
+    "test_vectors": {
+      "file": "test_vectors.json",
+      "n": 64,
+      "tolerance_max_abs": 0.0001
+    }
+  },
+  "observation": {
+    "dim": 45,
+    "terms": [
+      {
+        "name": "base_ang_vel",
+        "dim": 3,
+        "start": 0,
+        "end": 3,
+        "scale": 1.0,
+        "units": "rad/s",
+        "frame": "body (trunk) frame: x forward, y left, z up",
+        "description": "angular velocity of the trunk",
+        "hardware_source": "IMU gyro, rotated into the trunk frame",
+        "training_noise_uniform_halfwidth": 0.2
+      },
+      {
+        "name": "projected_gravity",
+        "dim": 3,
+        "start": 3,
+        "end": 6,
+        "scale": 1.0,
+        "units": "unit vector (dimensionless)",
+        "frame": "body (trunk) frame",
+        "description": "R^T [0, 0, -1]: gravity direction seen from the trunk; [0, 0, -1] when level",
+        "hardware_source": "IMU attitude (quaternion) or accelerometer low-pass, normalized",
+        "training_noise_uniform_halfwidth": 0.05
+      },
+      {
+        "name": "velocity_command",
+        "dim": 3,
+        "start": 6,
+        "end": 9,
+        "scale": 1.0,
+        "units": "m/s, m/s, rad/s",
+        "frame": "body (trunk) frame, (vx, vy, wz)",
+        "description": "commanded planar velocity and yaw rate",
+        "hardware_source": "joystick / planner",
+        "training_noise_uniform_halfwidth": null
+      },
+      {
+        "name": "joint_pos_rel",
+        "dim": 12,
+        "start": 9,
+        "end": 21,
+        "scale": 1.0,
+        "units": "rad",
+        "frame": "joint space, joint_names order, this project's convention",
+        "description": "q - default_joint_pos",
+        "hardware_source": "encoders, converted with hardware.sign/offset",
+        "training_noise_uniform_halfwidth": 0.01
+      },
+      {
+        "name": "joint_vel",
+        "dim": 12,
+        "start": 21,
+        "end": 33,
+        "scale": 1.0,
+        "units": "rad/s",
+        "frame": "joint space, joint_names order, this project's convention",
+        "description": "dq",
+        "hardware_source": "encoder velocity, multiplied by hardware.sign",
+        "training_noise_uniform_halfwidth": 1.5
+      },
+      {
+        "name": "last_action",
+        "dim": 12,
+        "start": 33,
+        "end": 45,
+        "scale": 1.0,
+        "units": "dimensionless (raw policy output)",
+        "frame": "joint space, joint_names order",
+        "description": "the previous step's ONNX output, before scaling (zeros at start)",
+        "hardware_source": "kept by the policy runner",
+        "training_noise_uniform_halfwidth": null
+      }
+    ],
+    "gravity_reference_world": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "noise": "none at deployment (training added the uniform noise listed per term)",
+    "clip": null
+  },
+  "joints": {
+    "names": [
+      "FR_hip_joint",
+      "FR_thigh_joint",
+      "FR_calf_joint",
+      "FL_hip_joint",
+      "FL_thigh_joint",
+      "FL_calf_joint",
+      "RR_hip_joint",
+      "RR_thigh_joint",
+      "RR_calf_joint",
+      "RL_hip_joint",
+      "RL_thigh_joint",
+      "RL_calf_joint"
+    ],
+    "default_joint_pos": [
+      0.0,
+      0.7679,
+      -1.2566,
+      0.0,
+      0.7679,
+      -1.2566,
+      0.0,
+      0.7679,
+      -1.2566,
+      0.0,
+      0.7679,
+      -1.2566
+    ],
+    "position_limits": [
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ]
+    ],
+    "convention": "this project's: hip 0 = leg vertical, thigh 0 = straight down, calf 0 = in line with the thigh; positive about the joint axes of the MJCF model"
+  },
+  "action": {
+    "dim": 12,
+    "type": "joint_position_residual",
+    "scale_mode": "absolute",
+    "scale": 0.25,
+    "scale_per_joint": [
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ],
+    "formula": "q_target = default_joint_pos + scale_per_joint * action",
+    "clip": null,
+    "last_action": "the raw action (ONNX output before scaling) goes back into the next observation"
+  },
+  "actuator": {
+    "model": "dc_motor",
+    "kp": [
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0
+    ],
+    "kd": [
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2
+    ],
+    "torque_limit": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "continuous_torque": [
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0
+    ],
+    "velocity_limit": [
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0
+    ],
+    "armature": [
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015,
+      0.015
+    ],
+    "frictionloss": [
+      0.5,
+      0.2,
+      2.0,
+      0.5,
+      0.2,
+      2.0,
+      0.5,
+      0.2,
+      2.0,
+      0.5,
+      0.2,
+      2.0
+    ],
+    "params": {
+      "saturation_effort": [
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0,
+        250.0
+      ],
+      "no_load_speed": [
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4,
+        26.4
+      ]
+    },
+    "power_limit_w": [
+      500.0,
+      500.0,
+      900.0,
+      500.0,
+      500.0,
+      900.0,
+      500.0,
+      500.0,
+      900.0,
+      500.0,
+      500.0,
+      900.0
+    ],
+    "efficiency": 0.85,
+    "pd_law": "tau = kp * (q_target - q) - kd * dq, clipped to +-torque_limit and to the torque-speed line saturation_effort * (1 -+ dq / no_load_speed), then, while motoring (tau * dq > 0), to |tau| <= efficiency * power_limit_w / |dq|; evaluated at the motor driver's rate (training: every physics step)",
+    "units": {
+      "kp": "N m/rad",
+      "kd": "N m s/rad",
+      "torque": "N m",
+      "velocity": "rad/s",
+      "armature": "kg m^2",
+      "power": "W"
+    }
+  },
+  "timing": {
+    "physics_dt": 0.005,
+    "decimation": 4,
+    "control_dt": 0.02,
+    "control_hz": 50.0,
+    "action_delay_steps_in_training": [
+      0,
+      1
+    ]
+  },
+  "commands": {
+    "lin_vel_x": [
+      -0.2,
+      0.3
+    ],
+    "lin_vel_y": [
+      -0.15,
+      0.15
+    ],
+    "ang_vel_z": [
+      -0.5,
+      0.5
+    ],
+    "units": "m/s, m/s, rad/s",
+    "frame": "body (trunk) frame",
+    "heading_fraction_in_training": 0.7,
+    "note": "heading commands were a training-only aid: on the robot, command wz directly"
+  },
+  "hardware": {
+    "urdf_joint_names": [
+      "FR_j1",
+      "FR_j2",
+      "FR_j3",
+      "FL_j1",
+      "FL_j2",
+      "FL_j3",
+      "RR_j1",
+      "RR_j2",
+      "RR_j3",
+      "RL_j1",
+      "RL_j2",
+      "RL_j3"
+    ],
+    "sign": [
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1
+    ],
+    "offset": [
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927
+    ],
+    "to_motor": "q_motor = offset + sign * q_policy;  dq_motor = sign * dq_policy",
+    "from_motor": "q_policy = sign * (q_motor - offset);  dq_policy = sign * dq_motor",
+    "note": "motor = the URDF's zero and direction; true for the motors only if the firmware uses the URDF's zero. Verify on the bench."
+  }
+}

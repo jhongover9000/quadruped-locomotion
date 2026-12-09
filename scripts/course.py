@@ -470,9 +470,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="without a run only: the task whose commands and observations to use")
     p.add_argument("--device", default=None)
     p.add_argument("--video", action="store_true", help="follow-camera videos of --robots")
-    p.add_argument("--plots", action="store_true",
+    p.add_argument("--plots", action=argparse.BooleanOptionalAction, default=True,
                    help="diagnostic plots (velocity, joints, torques vs limits, actions, foot "
-                        "contact) of --robots, plots_robot<r>.png next to each recording")
+                        "contact) of --robots, plots_robot<r>.png next to each recording "
+                        "(default on; --no-plots skips them and the recordings they need)")
     p.add_argument("--replot", type=Path, metavar="DIR",
                    help="only draw the plots of the recordings already under DIR (a course "
                         "output directory or one recording); runs no course")

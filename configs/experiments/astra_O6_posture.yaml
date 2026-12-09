@@ -1,0 +1,36 @@
+# astra_O6_posture: astra_O5_tall with a stance knee over-bend cost, a stronger tilt cost, the
+# stumble cost and half of the training commands at the team's speed (12-08,
+# docs/specs/o6_posture.md).
+#
+# Why. O5 finishes the gauntlet 15/16 at 0.5-0.7 m/s, but its front legs are bent and catch at
+# the rough-to-stairs edge (user, video, 12-08). Gauntlet recording (outputs/courses/O5_gauntlet),
+# flat start: trunk ~7 deg nose-down (O4 -2, K +1.5), shins 53 / 47 deg from vertical front /
+# hind (K 38 / 32, O4 32 / 24), front calf -1.66 rad against a default -1.10: the knee sits
+# ~20 cm ahead of the foot and reaches a riser before the foot clears it. At 0.25 m/s
+# (outputs/courses/O5_ladders) O5 gets stuck at the first stairs, curb and blocks level and
+# lifts its feet 4.3 cm per step (O4 7.4). Nothing discourages the posture: flat_orientation
+# is -0.2 (~0.003 per step at 7 deg), knee_bend only penalizes a straight knee, feet_stumble
+# is 0.
+#   - knee_overbend -0.5, knee_max_bend 1.35 (default 1.10 + 0.25): sum over feet in contact of
+#     max(0, |q_calf| - 1.35); swing legs never pay. O5's front stance at -1.66 costs ~0.15 per
+#     step, ~10% of tracking; O4 and K pass.
+#   - flat_orientation -2.5 (Isaac Lab's flat-ground weight; O5 and J have -0.2), not ramped.
+#   - feet_stumble -0.5 (stumble_force_ratio stays 2.0).
+#   - knee_overbend and feet_stumble ramped in as O4's penalties (0.25x until 2400 steps, full
+#     at 12000).
+#   - commands: at every resample half of the envs draw from the team's slow range (O_hw's,
+#     the team's R3: vx [-0.2, 0.3], vy [-0.15, 0.15], wz [-0.5, 0.5]) instead of O5's full
+#     range (vx [-0.3, 0.6], vy [-0.25, 0.25], wz [-0.8, 0.8], kept): train matched to the
+#     slower speed, keep the higher maximum (user, 12-08).
+# Everything else is O5's.
+#   python scripts/train.py --algo ppo --preset astra_O6_posture
+inherit: experiments/astra_O5_tall.yaml
+task:
+  rewards.knee_overbend: -0.5
+  reward_params.knee_max_bend: 1.35       # rad, default calf 1.10 + 0.25
+  rewards.flat_orientation: -2.5
+  rewards.feet_stumble: -0.5
+  reward_ramps.knee_overbend: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  reward_ramps.feet_stumble: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  commands.slow_fraction: 0.5
+  commands.slow_ranges: {lin_vel_x: [-0.2, 0.3], lin_vel_y: [-0.15, 0.15], ang_vel_z: [-0.5, 0.5]}

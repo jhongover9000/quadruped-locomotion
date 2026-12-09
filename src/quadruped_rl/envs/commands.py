@@ -17,6 +17,13 @@ by at most ramp_lin_acc * dt on the planar (vx, vy) vector and ramp_ang_acc * dt
 env step, starting from zero at every episode start. The target stays in mjlab's
 ``vel_command_b``. Evaluation turns the ramp off too (``eval_task``), because the scripted
 schedules write ``vel_command_b`` directly.
+
+Slow command mix (``slow_fraction`` in [0, 1], default 0: off; ``slow_ranges``: {lin_vel_x,
+lin_vel_y, ang_vel_z}, each [low, high] inside the full range): at every resample each env
+independently, with probability slow_fraction, draws its (vx*, vy*, wz*) from slow_ranges
+instead of the full ranges, so a share of training happens at deployment speeds while the
+maximum stays. Standing envs still stand and heading envs still get their wz* from the
+heading controller (clipped to the full ang_vel_z range). Works with or without the ramp.
 """
 
 from __future__ import annotations
@@ -30,6 +37,7 @@ from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand
 
 COMMAND_NAME = "twist"
 RAMP_KEYS = ("ramp_lin_acc", "ramp_ang_acc")
+SLOW_AXES = ("lin_vel_x", "lin_vel_y", "ang_vel_z")
 
 
 def ramp_step(current: torch.Tensor, target: torch.Tensor, max_lin, max_ang) -> torch.Tensor:
@@ -51,8 +59,44 @@ def ramp_step(current: torch.Tensor, target: torch.Tensor, max_lin, max_ang) -> 
     return out
 
 
-class RampedVelocityCommand(UniformVelocityCommand):
-    """UniformVelocityCommand whose observed command is rate-limited towards the target."""
+class MixedVelocityCommand(UniformVelocityCommand):
+    """UniformVelocityCommand where a share of each resample is drawn from slower ranges."""
+
+    cfg: MixedVelocityCommandCfg
+
+    def _resample_command(self, env_ids: torch.Tensor) -> None:
+        # mjlab draws the full-range command and the standing / heading / world / forward
+        # flags; the standing and heading behaviour is applied per step in _update_command,
+        # on top of whatever vel_command_b holds, so it carries over to the slow draws.
+        super()._resample_command(env_ids)
+        if self.cfg.slow_fraction <= 0.0 or len(env_ids) == 0:
+            return
+        r = torch.empty(len(env_ids), device=self.device)
+        slow = r.uniform_(0.0, 1.0) < self.cfg.slow_fraction
+        slow &= ~self.is_forward_env[env_ids]          # forward-only envs keep mjlab's rule
+        slow_ids = env_ids[slow]
+        if len(slow_ids) == 0:
+            return
+        s = torch.empty(len(slow_ids), device=self.device)
+        for axis, key in enumerate(SLOW_AXES):
+            self.vel_command_b[slow_ids, axis] = s.uniform_(*self.cfg.slow_ranges[key])
+        self.vel_command_w[slow_ids] = self.vel_command_b[slow_ids]
+
+
+@dataclass(kw_only=True)
+class MixedVelocityCommandCfg(UniformVelocityCommandCfg):
+    slow_fraction: float = 0.0
+    """Probability that an env's resample draws from slow_ranges; 0: off."""
+    slow_ranges: dict | None = None
+    """{lin_vel_x, lin_vel_y, ang_vel_z}: (low, high) for the slow draws."""
+
+    def build(self, env) -> MixedVelocityCommand:
+        return MixedVelocityCommand(self, env)
+
+
+class RampedVelocityCommand(MixedVelocityCommand):
+    """UniformVelocityCommand whose observed command is rate-limited towards the target
+    (and, with slow_fraction > 0, the slow command mix of MixedVelocityCommand)."""
 
     cfg: RampedVelocityCommandCfg
 
@@ -91,7 +135,7 @@ class RampedVelocityCommand(UniformVelocityCommand):
 
 
 @dataclass(kw_only=True)
-class RampedVelocityCommandCfg(UniformVelocityCommandCfg):
+class RampedVelocityCommandCfg(MixedVelocityCommandCfg):
     ramp_lin_acc: float | None = None
     """m/s^2 on the planar command vector; None: no ramp."""
     ramp_ang_acc: float | None = None
@@ -110,6 +154,37 @@ def _ramp_value(cmd_cfg: dict, key: str) -> float | None:
     return float(value)
 
 
+def _slow_mix(cmd_cfg: dict) -> dict:
+    """{} when slow_fraction is 0 / absent, else the validated slow_fraction and slow_ranges."""
+    fraction = float(cmd_cfg.get("slow_fraction") or 0.0)
+    if not 0.0 <= fraction <= 1.0:
+        raise ValueError(f"commands.slow_fraction must be in [0, 1], got {fraction}")
+    if fraction == 0.0:
+        return {}
+    given = cmd_cfg.get("slow_ranges")
+    if given is None:
+        raise ValueError("commands.slow_ranges {lin_vel_x, lin_vel_y, ang_vel_z} is required "
+                         "when slow_fraction > 0")
+    if not isinstance(given, dict):
+        raise TypeError(f"commands.slow_ranges must map lin_vel_x, lin_vel_y, ang_vel_z to "
+                        f"[low, high], got {given!r}")
+    ranges = {}
+    for key in SLOW_AXES:
+        value = given.get(key)
+        if value is None or len(value) != 2:
+            raise ValueError(f"commands.slow_ranges.{key} must be [low, high], got {value!r}")
+        low, high = float(value[0]), float(value[1])
+        full_low, full_high = (float(v) for v in cmd_cfg[key])
+        if not (full_low <= low <= high <= full_high):
+            raise ValueError(f"commands.slow_ranges.{key} {[low, high]} must be an ordered range "
+                             f"inside commands.{key} {[full_low, full_high]}")
+        ranges[key] = (low, high)
+    unknown = set(given) - set(SLOW_AXES)
+    if unknown:
+        raise ValueError(f"commands.slow_ranges: unknown keys {sorted(unknown)}")
+    return {"slow_fraction": fraction, "slow_ranges": ranges}
+
+
 def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
     interval = float(cmd_cfg.get("resample_interval_s", 10.0))
     heading_fraction = float(cmd_cfg.get("heading_fraction", 0.0))
@@ -120,7 +195,11 @@ def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
         heading = {"heading_command": False, "rel_heading_envs": 0.0}
     ramp = {k: _ramp_value(cmd_cfg, k) for k in RAMP_KEYS}
     ramped = any(v is not None for v in ramp.values())
-    cls = RampedVelocityCommandCfg if ramped else UniformVelocityCommandCfg
+    slow = _slow_mix(cmd_cfg)
+    if ramped:
+        cls = RampedVelocityCommandCfg
+    else:
+        cls = MixedVelocityCommandCfg if slow else UniformVelocityCommandCfg
     return cls(
         entity_name="robot",
         resampling_time_range=(interval, interval),
@@ -134,4 +213,5 @@ def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
         ),
         **heading,
         **(ramp if ramped else {}),
+        **slow,
     )

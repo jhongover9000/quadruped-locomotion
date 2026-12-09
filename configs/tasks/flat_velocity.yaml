@@ -25,6 +25,11 @@ commands:
   # one at most this fast, from zero at each episode start; null: steps. Evaluation turns it off.
   ramp_lin_acc: null          # m/s^2, on the planar (vx, vy) vector
   ramp_ang_acc: null          # rad/s^2, on wz (heading-derived wz too)
+  # Slow command mix: at each resample this share of envs draws (vx, vy, wz) from slow_ranges
+  # ({lin_vel_x, lin_vel_y, ang_vel_z}, each inside the range above) instead; standing and
+  # heading envs keep their behaviour. 0: off (slow_ranges unused).
+  slow_fraction: 0.0
+  slow_ranges: null
 
 observations:
   # Actor: only what the real robot can measure. Terms live in envs/observations.py.
@@ -62,6 +67,8 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
   feet_stumble: 0.0           # - : 1 if a foot's horizontal force > stumble_force_ratio x vertical
   base_height_band: 0.0       # - : squared distance of the height above the feet outside the band
   knee_bend: 0.0              # - : sum of max(0, knee_min_bend - |q_calf|) (rad)
+  knee_overbend: 0.0          # - : sum over feet in contact of max(0, |q_calf| - knee_max_bend) (rad), that
+                              #     leg's calf; swing legs never pay (standing counts too)
   torques_rated: 0.0          # - : sum of (tau / continuous_torque)^2, torque_limit if no rating
   torque_rate: 0.0            # - : sum of ((tau_t - tau_t-1) / continuous_torque)^2 (as torques_rated)
   feet_impact: 0.0            # - : sum of (max(0, |F_z| - impact_force_k * m g / 4) / (m g))^2
@@ -93,6 +100,7 @@ reward_params:
   stumble_force_ratio: 2.0    # |F_xy| / |F_z| above which a foot contact counts as a stumble
   base_height_band: null      # [low, high] m, trunk height above the feet in contact
   knee_min_bend: 0.9          # rad, |q_calf| below this is penalized (Astra)
+  knee_max_bend: 1.35         # rad, knee_overbend: a stance calf bent past this is penalized (Astra default 1.10 + 0.25)
   impact_force_k: 1.5         # feet_impact: vertical foot force above k x a quarter of the weight
   torques_rated_ref: null     # N m per joint for torques_rated only: [hip, thigh, calf] (tiled over the legs)
                               # or 12 values; null: continuous_torque, else torque_limit (torque_rate keeps those)

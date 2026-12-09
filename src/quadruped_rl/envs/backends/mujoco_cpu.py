@@ -5,7 +5,8 @@ onboard code (deploy/policy_runner.py) runs on it unchanged. Used by scripts/sim
 The model. ``build_mj_model`` compiles the same mjlab scene the training builds (envs/builder.py
 with a flat terrain), on the CPU and without MuJoCo Warp: same MJCF, collision settings,
 joint armature and friction, actuators and solver options (``MujocoCfg.apply``). No domain
-randomization: nominal masses, gains, friction, and no action delay. With ``course`` the
+randomization: nominal masses, gains, friction, and no action delay (unless asked for, see
+``MujocoCpuBackend``'s ``delay_substeps``). With ``course`` the
 terrain is one lane of an evaluation course (envs/courses.py through mjlab's terrain
 generator, as scripts/course.py builds it) instead of the plane; the builder then uses its
 generator-terrain solver settings (ccd_iterations 500, as in the rough-terrain training).
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import copy
 import math
+from collections import deque
 
 import mujoco
 import numpy as np
@@ -120,14 +122,21 @@ class MujocoCpuBackend:
     foot-ground contact's. It is written into ``model`` (also a model passed in).
     ``course`` (a gauntlet course dict) builds the model on that course instead of the flat
     plane; ``reset(pos, quat)`` then places the robot (scripts/sim2sim.py --course).
+    ``delay_substeps`` (physics steps, >= 0) delays every command (targets and gains, one
+    packet) by that many physics steps, fixed: the target sent before physics step t is
+    applied from step t + delay_substeps on (training's actuator delay, at one lag). After a
+    reset the pending commands are the spawn pose's.
     """
 
     def __init__(self, robot, task: dict, model: mujoco.MjModel | None = None,
                  convention: str = "motor", foot_timeconst: float | None = None,
-                 course: dict | None = None):
+                 course: dict | None = None, delay_substeps: int = 0):
         self.robot = robot
         self.task = task
         self.course = course
+        self.delay_substeps = int(delay_substeps)
+        if self.delay_substeps < 0:
+            raise ValueError(f"delay_substeps must be >= 0, got {delay_substeps}")
         self.model = model if model is not None else build_mj_model(robot, task, course)
         self.foot_geom_ids = [self.model.geom(_geom_name(self.model, g)).id for g in robot.foot_geoms]
         if foot_timeconst is not None:
@@ -194,6 +203,8 @@ class MujocoCpuBackend:
         mujoco.mj_forward(self.model, d)
         self.q_target = np.asarray(self.robot.default_joint_pos, dtype=np.float64)
         self.kp, self.kd = self.kp_model.copy(), self.kd_model.copy()
+        # commands in flight (delay_substeps): the oldest is applied at the next physics step
+        self.pending = deque([(self.q_target, self.kp, self.kd)] * self.delay_substeps)
         self.torque_log: list[np.ndarray] = []     # applied joint torques, every physics step
 
     def set_state(self, qpos: np.ndarray, qvel: np.ndarray) -> None:
@@ -228,14 +239,18 @@ class MujocoCpuBackend:
     def physics_step(self) -> None:
         d = self.data
         q, dq = d.qpos[self.qadr], d.qvel[self.vadr]
+        q_target, kp, kd = self.q_target, self.kp, self.kd
+        if self.delay_substeps:
+            self.pending.append((q_target.copy(), kp.copy(), kd.copy()))
+            q_target, kp, kd = self.pending.popleft()
         if self.explicit:
-            tau = self.kp * (self.q_target - q) - self.kd * dq
+            tau = kp * (q_target - q) - kd * dq
             tau = dc_motor_clip(tau, dq, self.torque_limit, self.sat, self.v0,
                                 self.power_limit, self.efficiency)
             d.ctrl[self.ctrl_idx] = tau
         else:
-            damping = self.kp == 0.0
-            d.ctrl[self.ctrl_idx] = np.where(damping, q, self.q_target)
+            damping = kp == 0.0
+            d.ctrl[self.ctrl_idx] = np.where(damping, q, q_target)
         mujoco.mj_step(self.model, d)
         self.torque_log.append(d.actuator_force[self.ctrl_idx].copy())
 

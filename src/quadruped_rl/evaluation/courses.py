@@ -67,12 +67,25 @@ def action_delay_steps(robot) -> int:
     return (int(lo) + int(hi)) // 2
 
 
+def action_delay_substeps(robot) -> int | None:
+    """With domain_randomization.action_delay_substeps (physics steps): the middle of its
+    range, rounded down, as action_delay_steps does for control steps; else None."""
+    if "action_delay_substeps" not in robot.domain_randomization:
+        return None
+    lo, hi = robot.domain_randomization["action_delay_substeps"]
+    return (int(lo) + int(hi)) // 2
+
+
 def eval_robot(robot):
     """The robot config with every domain randomization removed (friction, mass, CoM,
     gains, motor strength, joint friction, armature, encoder bias, pushes) and the
-    action delay fixed at ``action_delay_steps``."""
-    delay = action_delay_steps(robot)
-    dr = {"action_delay_steps": [delay, delay]} if delay else {}
+    action delay fixed at ``action_delay_steps`` (or ``action_delay_substeps``)."""
+    sub = action_delay_substeps(robot)
+    if sub is not None:
+        dr = {"action_delay_substeps": [sub, sub]} if sub else {}
+    else:
+        delay = action_delay_steps(robot)
+        dr = {"action_delay_steps": [delay, delay]} if delay else {}
     return dataclasses.replace(robot, domain_randomization=dr)
 
 
@@ -93,6 +106,8 @@ def eval_conditions(robot) -> dict:
     return {"domain_randomization": "none", "observation_noise": "none",
             "actions": "deterministic", "pushes": "none",
             "action_delay_steps": action_delay_steps(robot),
+            **({} if action_delay_substeps(robot) is None
+               else {"action_delay_substeps": action_delay_substeps(robot)}),
             "reset": "exact start pose, default joint pose",
             "falls": "an attempt ends at its first reset; later steps are masked out"}
 

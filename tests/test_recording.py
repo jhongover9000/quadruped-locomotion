@@ -53,6 +53,7 @@ def test_fixed_command_task_pins_the_sampler():
     out = fixed_command_task(task, [0.8, 0.0, -0.2])
     assert out["commands"]["lin_vel_x"] == [0.8, 0.8] and out["commands"]["ang_vel_z"] == [-0.2, -0.2]
     assert out["commands"]["standing_fraction"] == 0.0
+    assert out["commands"]["slow_fraction"] == 0.0        # no slow command mix either
     assert task["commands"]["lin_vel_x"] == [-1, 1]       # input left alone
 
 

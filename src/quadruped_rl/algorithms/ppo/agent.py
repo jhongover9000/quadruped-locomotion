@@ -26,7 +26,7 @@ hooks. The hooks do nothing here.
 from __future__ import annotations
 
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from pathlib import Path
 
 import torch
@@ -39,9 +39,58 @@ CSV_COLUMNS = ["iteration", "env_steps", "mean_return", "mean_episode_length", "
                "value_loss", "entropy", "learning_rate", "action_std", "steps_per_s"]
 
 
+class ClippedStop:
+    """Zero-reward stop (algo config key ``clipped_stop``; null or absent: off).
+
+        clipped_stop: {threshold: 0.35, window: 50, after: 300}
+
+    Ends training once the mean of Train/clipped_fraction (the share of env steps whose total
+    reward clip_reward_at_zero clips to 0) over the last ``window`` iterations exceeds
+    ``threshold``, but not before ``after`` iterations of this run (counted from the resumed
+    iteration on --resume / --continue-run): the reward ramps start the run with a high share.
+    Long runs that collapse show this share climbing first (astra_O6, 12-09). Without the
+    metric (clip_reward_at_zero off) the rule warns once and does nothing.
+    """
+
+    def __init__(self, cfg: dict | None, start_iteration: int):
+        from quadruped_rl.envs.base import CLIPPED_FRACTION_KEY
+
+        self.key = CLIPPED_FRACTION_KEY
+        self.enabled = bool(cfg)
+        self.start = int(start_iteration)
+        self.warned = False
+        if self.enabled:
+            self.threshold = float(cfg["threshold"])
+            self.window = int(cfg["window"])
+            self.after = int(cfg.get("after") or 0)
+            if self.window < 1:
+                raise ValueError(f"clipped_stop.window must be >= 1, got {self.window}")
+            self.values: deque[float] = deque(maxlen=self.window)
+
+    def update(self, iteration: int, scalars: dict) -> str | None:
+        """Feed one iteration's logged scalars; returns the stop reason when the rule fires."""
+        if not self.enabled:
+            return None
+        value = scalars.get(self.key)
+        if value is None:
+            if not self.warned:
+                print(f"WARNING: clipped_stop is set but the run logs no {self.key} "
+                      "(clip_reward_at_zero off?): the zero-reward stop is inactive", flush=True)
+                self.warned = True
+            return None
+        self.values.append(float(value))
+        if iteration - self.start < self.after or len(self.values) < self.window:
+            return None
+        mean = sum(self.values) / len(self.values)
+        if mean > self.threshold:
+            return f"clipped_fraction {mean:.3f} > {self.threshold:g} at iteration {iteration}"
+        return None
+
+
 class PPOAgent(Agent):
     model: ActorCritic | None = None
     checkpoint_kind = "ppo"         # the format name in algorithms/checkpoints.py
+    stopped: str | None = None      # set when the zero-reward stop (clipped_stop) ended learn()
 
     # ---- setup ----------------------------------------------------------------------
 
@@ -101,6 +150,8 @@ class PPOAgent(Agent):
         save_interval = int(c.get("save_interval", 100))
         end = self.iteration + max_iterations
         max_hours, t_begin = c.get("max_hours"), time.perf_counter()
+        stop_rule = ClippedStop(c.get("clipped_stop"), self.iteration)
+        self.stopped = None
         self._on_learn_start(env)
 
         while self.iteration < end:
@@ -174,8 +225,14 @@ class PPOAgent(Agent):
             logger.log(self.iteration, scalars)
             self._print(scalars, end)
 
-            if self.iteration % save_interval == 0 or self.iteration == end:
+            stop = stop_rule.update(self.iteration, scalars)
+            if stop or self.iteration % save_interval == 0 or self.iteration == end:
                 self.save(self.run_dir / "checkpoints" / f"model_{self.iteration}.pt")
+            if stop:
+                print(f"Zero-reward stop: {stop} (mean of the last {stop_rule.window} "
+                      f"iterations); saved model_{self.iteration}.pt, ending training", flush=True)
+                self.stopped = stop
+                break
             if max_hours is not None and (time.perf_counter() - t_begin) / 3600.0 > float(max_hours):
                 print(f"max_hours ({max_hours}) reached at iteration {self.iteration}: stopping")
                 self.save(self.run_dir / "checkpoints" / f"model_{self.iteration}.pt")

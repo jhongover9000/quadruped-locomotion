@@ -64,11 +64,12 @@ def make_schedule(scenario: str = "tour", command: list[float] | None = None,
 
 
 def fixed_command_task(task: dict, command: list[float]) -> dict:
-    """Task config whose command generator always samples ``command`` and never stands."""
+    """Task config whose command generator always samples ``command`` and never stands (the
+    slow command mix of envs/commands.py off too)."""
     task = copy.deepcopy(task)
     vx, vy, wz = (float(c) for c in command)
     task["commands"].update(lin_vel_x=[vx, vx], lin_vel_y=[vy, vy], ang_vel_z=[wz, wz],
-                            standing_fraction=0.0)
+                            standing_fraction=0.0, slow_fraction=0.0)
     return task
 
 

@@ -1,0 +1,35 @@
+# astra_O4_v8soft: astra_O4_trot fine-tuned on the measured robot and soft ground, resumed from
+# its model_1500.pt for up to 1500 more iterations, with the zero-reward stop (12-09,
+# docs/specs/o4_soft_finetune.md rev 2).
+#
+# Why. O4 (model_1500, released as policies/released/ppo_rough_astra_v4) is the policy proposed
+# for the team's flat-floor tests. It trained on the old robot model (17.0 kg, whole-body COM
+# ~-13 mm, delay 0-20 ms) on rigid ground. The team has since weighed and fitted the robot
+# (19.05 kg, COM ~-40 mm, PACE actuator fit) and saw the rear sag on the mat, reproduced in their
+# sim only with COM -40 mm and 40 ms delay. The fine-tune trains O4's gait on that robot AND on
+# soft ground (O2 trained soft ground from scratch and learned to hop; starting from O4's gait
+# should be safer).
+#   - robot astra_stance3_v8: astra_stance3 (O4's pose, ground softness on: foot solref
+#     timeconst 0.01-0.08 s log-uniform, dampratio 0.8-2.0, foot_scale [1, 1]) with 2.05 kg
+#     added to the trunk and its COM moved -60 mm (nominal), the PACE actuator values, DR mass
+#     +-1.905 kg, trunk COM x +-66 mm, friction 0.3-2.5, kp/kd/armature scales as v8, and a
+#     command delay of 0-8 physics steps (0-40 ms). Sources in the robot YAML.
+#   - max_iterations 1500 more on top of the checkpoint (--resume records the end, 3000).
+#   - save_interval 50.
+#   - clipped_stop: O6 collapsed into a spin after ~2000 iterations, with Train/clipped_fraction
+#     climbing from 0.22 to >0.5 first. Training ends when its mean over 50 iterations exceeds
+#     0.35, not before 300 iterations of this run.
+#   - reward ramps unchanged: --resume puts the env step counter at the checkpoint's iteration
+#     x steps_per_env (1500 x 24 = 36000), past every ramp's end_steps (at most 24000,
+#     torques_rated), so O4's weights apply at full strength from the first env reset on.
+# Rewards are O4's (its swing_height already applies to all four feet), as are the task and
+# commands. Terrain levels restart from the initial levels (the curriculum state is not in the
+# checkpoint); the policy, its action std, normalizers, the critic, Adam state and the adaptive
+# learning rate come from the checkpoint.
+#   python scripts/train.py --algo ppo --preset astra_O4_v8soft --resume outputs/ppo/rough_velocity/astra_O4_trot/checkpoints/model_1500.pt --run-dir outputs/ppo/rough_velocity/astra_O4_v8soft
+inherit: experiments/astra_O4_trot.yaml
+robot: astra_stance3_v8
+algo_set:
+  max_iterations: 1500
+  save_interval: 50
+  clipped_stop: {threshold: 0.35, window: 50, after: 300}

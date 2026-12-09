@@ -51,6 +51,12 @@ Answered by Joseph on 2026-11-16:
    under Phase 2. The first full PPO run walks: 0.97 m/s when commanded 1.0 m/s, no falls.
    The open problem is joint torque against the 5 N m continuous rating.
 
+10. PPO decisions (user, 12-08 / 12-09): no gait clock in PPO (keeps the SuperMimic
+    comparison clean and the 45-term observation unchanged); train with a higher maximum
+    speed and command slower at deployment; every course defaults to the team's speed
+    (0.25 m/s forward, 0.15 lateral, 0.5 rad/s; R3), `--speed 0.8` for older comparisons;
+    O4 model_1500 is the flat-floor hardware test candidate (v4).
+
 Still open:
 
 6. **Go1 hip stance.** `configs/robots/go1.yaml` stands with hips at ±0.1 rad and the
@@ -67,6 +73,67 @@ Still open:
 State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The rest of
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
+
+### O3 to O6, phase P and the O4 soft fine-tune (12-08 to 12-09)
+
+State 12-09 ~11:00. Commits on `ppo-tuning` (user pushes): 80987b4 O3, 348ca63 course plots,
+ef033cb O4, 4b04204, 5c85b7d O5, merge e001887. Committed 12-09: O6 (command mix,
+knee_overbend, course speeds 0.25), phase P, O4 v8 fine-tune, release v4 (O4). v3 (O5) is
+the user's, uncommitted. Specs: docs/specs/o3_hopping.md, o4_trot.md, o5_tall.md,
+o6_posture.md, p_stance_ablation.md, o4_soft_finetune.md.
+
+Results, model_1500 unless noted (gauntlet = outputs/courses/*gauntlet*, ladders at 0.25 m/s):
+- **O2_uniform / O2_step**: hop at 0.1-0.3 m/s (two legs up, jump). Dropped.
+- **O3_nohop** diverged: an unramped fewer-than-3-feet penalty pushed every step below 0,
+  clip_reward_at_zero gave return 0, action std 1 -> 48. **O3_rigid** (O2_uniform, no
+  ground softness): clean trot, no hopping, but 1.8-3.3 cm swings; stuck at the
+  rough-to-stairs edge.
+- **O4_trot** (O3_rigid + gait_sync, air_time_variance, long_swing, low_support,
+  swing_height 8 cm, air-time bonus capped at 0): first O through rough, stairs and the
+  20 deg incline (1 fall, time-outs at blocks, ~0.26 m/s). Ladders: stairs 2 (6 cm),
+  curb 1, blocks 3. Slow tour: 0.15 -> 0.08, 0.25 -> 0.20 m/s, 7.4 cm swings, 0 falls on
+  soft uneven ground. Calf hits 30 N m in 28% of stances (J 8%), walks crouched (calf
+  -1.34). **Hardware test candidate** (team's own default pose): released as
+  policies/released/ppo_rough_astra_v4 (12-09; sim2sim step of the export not done, WSL).
+- **O5_tall** (O4 + astra_stance4: hip 0, thigh 0.65, calf -1.10; torques_rated_ref
+  [5,5,5]; band [0.4392, 0.4742]; vx -0.3..0.6): gauntlet 15/16 finished at 0.5-0.7 m/s
+  (K 16/16), but front-crouched (front calf -1.66, nose down 7 deg), calf at 30 N m in 62%
+  of stances, and at 0.25 m/s worse than O4 on stairs/curb/blocks. Released by the user as
+  ppo_rough_astra_v3.
+- **O6_posture** (O5 + knee_overbend -0.5 at 1.35 rad in stance, flat_orientation -2.5,
+  feet_stumble -0.5, slow_fraction 0.5 from the team's ranges): trained to 4400. model_1500
+  tracks 0.25-1.0 m/s, 0 falls, but freezes for minutes on stairs and the 20 deg decline at
+  0.25 m/s (suspect: tilt vs knee costs on descents). From ~2000 it collapses: clipped
+  fraction 0.22 -> 0.55, action std up, knee RMS 9 -> 25 N m, and it spins at ~-2 rad/s
+  whatever the command; every ladder at model_3000 ended "stuck".
+
+Lessons: with clip_reward_at_zero, many costs and long runs, watch Train/clipped_fraction;
+1500 iterations is the limit for O-style runs; standing at a slow command still earns a lot
+of tracking reward (exp(-v^2/0.05): 82% at 0.1 m/s), so slow-speed training can stall.
+
+Next (implemented 12-09, reviewed; for the user's GPU, one queue at a time, O4v8 first):
+- **astra_O4_v8soft** (spec o4_soft_finetune.md rev 2): O4 model_1500 resumed for up to 1500
+  more on robots/astra_stance3_v8 (the team's measured robot: 19.05 kg via new robot keys
+  trunk_mass_add 2.05 / trunk_com_dx -0.060, whole-body COM x -41.3 mm; PACE armature,
+  frictionloss, damping; delay 0-40 ms as new DR key action_delay_substeps [0, 8]; foot
+  friction 0.3-2.5) and soft ground, with the new PPO `clipped_stop` (windowed
+  clipped_fraction > 0.35 after 300 iterations: save, finish, status.json "stopped").
+  sim2sim gained --action-delay-ms; --robot-config keeps the policy's pose and joint order.
+  Queue scripts/dev/queue_phaseO4v8.py: first O4 tours on the measured robot at 0/20/40 ms,
+  rigid and uneven soft (CPU), then train, then tours and gauntlets every 250 iterations.
+  Already seen (implementer, v4 at 40 ms, rigid): 0 falls, but 0.25 -> 0.13 m/s and the knee
+  peak at 30 N m in every segment. Watch: the 6-iteration smoke run started at clipped
+  fraction 0.895; if the stop fires at ~300 the measured robot makes O4's reward mostly
+  negative. --resume carries LR (at its 1e-5 floor), Adam state, action std and normalizers;
+  ramps are past their ends; terrain levels restart. The rev-1 astra_O4_soft preset and
+  queue were deleted (superseded).
+- **Phase P** (spec p_stance_ablation.md): P1 = J with only stance4's pose (J's saved robot
+  config, astra_stance4_j), P2 = + team robot model and randomization (astra_stance4,
+  torques_rated_ref [5,5,5]), P3 = + tracking_sigma 0.05, min_command 0.03, standing terms,
+  slow mix. Queue scripts/dev/queue_phaseP.py (dry run OK): gauntlet at 0.8 (J@1500,
+  P1-P3) and 0.25 (P2, P3), sim2sim tours.
+Tests 12-09: full suite 378 passed (71 s). An earlier full run hung in collection while
+course tests ran in parallel: never run two python test jobs at once.
 
 ### astra_O2_uniform / astra_O2_step (12-07): next runs, 1500 iterations each, not yet trained
 
@@ -864,6 +931,11 @@ Each gets a spec from the main session, then an implementer, then a diff review.
 
 ## Log
 
+- 2026-12-08 / 12-09 (`731acc6a`): O3, O4, O5 trained and evaluated, O6 trained to 4400
+  (collapse past ~2000), courses moved to 0.25 m/s, phase P and the O4 soft fine-tune
+  specified. WSL hung twice on 12-09 (load ~140 at 10:00; D-state python processes again
+  ~5 min after the 10:47 restart, while an export, a sim2sim and two implementers' test
+  runs started together). See "O3 to O6, phase P and the O4 soft fine-tune".
 - 2026-11-16: file created from transcripts `9bb2888a`, `725cf83d`, `eab039e1`,
   `cd72618b`, `178fed15` and a repo survey. Not independently verified: everything in
   "Work in flight", the run folder name in P0.8, and the checkpoint note in P0.10.
@@ -966,3 +1038,10 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   time than s0, ties on ladders). B1 DeepMimic Go1 check passed: return -0.41 to 5.37,
   episode length 36 to 91, root_height terminations 2.31 to 0.04, no NaN
   (`outputs/debug/p5/deepmimic_learn`). Queue logs `outputs/queue/phaseA6_2026120{2,3}_*.log`.
+- 2026-12-09: O4 fine-tune rev 2 (measured robot astra_stance3_v8 + soft ground +
+  clipped_stop, preset astra_O4_v8soft, queue queue_phaseO4v8.py, tests/test_o4_v8.py) and
+  phase P implemented and reviewed; the rev-1 astra_O4_soft preset and queue were deleted
+  (superseded by rev 2). Full suite 378 passed; train and both queue dry runs OK; the stop
+  rule's smoke run ended at 1502 with status "stopped". Known gap: robots/supermimic_port.py
+  reads base_com_offset as one pair, so v8's per-axis form would need a change there before
+  a SuperMimic port.

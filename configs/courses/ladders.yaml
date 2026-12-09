@@ -24,12 +24,17 @@ border_width_m: 10.0
 time_limit_factor: 3.0     # per ladder: factor x ladder length / speed
 default_seeds: [1000]      # sim seeds; disjoint from training run seeds (0..99)
 
+# Speed caps (12-08): the team's requested speed, R3 in
+# assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md (good tracking at 0.05-0.25 m/s
+# forward, small lateral, 0.1-0.5 rad/s turning, a 0.3 m/s cap is fine). --speed still overrides
+# the speed. Results before 12-08 used speed 0.8 m/s, vy_max 0.3, wz_max 0.8: old summaries are
+# not comparable without --speed 0.8 (and the old caps).
 controller:                # lane following, as on the gauntlet
-  speed: 0.8               # m/s (--speed)
+  speed: 0.25              # m/s (--speed), team's R3 (was 0.8)
   k_y: 1.0
-  vy_max: 0.3
+  vy_max: 0.15             # m/s, team's R3 (was 0.3)
   k_yaw: 1.5
-  wz_max: 0.8
+  wz_max: 0.5              # rad/s, team's R3 (was 0.8)
 
 outcome:                   # stuck: the furthest x reached grows less than this in the window
   stuck_window_s: 10.0

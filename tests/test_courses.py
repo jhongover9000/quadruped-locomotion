@@ -340,7 +340,7 @@ def _beacon_ctrl(n=3, limit=None):
 
 def test_beacon_outcomes_and_fall_masking():
     ctrl = _beacon_ctrl(3)
-    assert ctrl.time_limit_s == pytest.approx(3 * 20 / 0.8 + 10)
+    assert ctrl.time_limit_s == pytest.approx(3 * 20 / 0.25 + 10)   # v_max 0.25 (team's R3)
     z = np.zeros(3, bool)
     pos = np.zeros((3, 3))
     for t in range(1100):
@@ -365,7 +365,7 @@ def test_gauntlet_outcomes_and_results():
     ctrl = E.GauntletController(course, 2, RANGES, dt=0.02, time_limit_s=200.0)
     assert ctrl.time_limit_s == 200.0
     default = E.GauntletController(course, 2, RANGES, dt=0.02)
-    assert default.time_limit_s == pytest.approx(3 * C.course_length(course) / 0.8)
+    assert default.time_limit_s == pytest.approx(3 * C.course_length(course) / 0.25)   # team's R3
     T, dt = 3000, 0.02
     sections = C.gauntlet_sections(course)
     fall_x = sections[2].x0 + 1.0                  # robot 1 falls 1 m into "incline 10"
@@ -697,34 +697,35 @@ def test_directional_controller_spin_and_modes():
     assert by["diag rough"].mode == "diag_fr" and by["spin"].params["spin_deg"] == 360
     dt = 0.02
     ctrl = E.GauntletController(course, 1, RANGES, dt=dt)
-    assert ctrl.directional and ctrl.speeds[by["left"].index] == 0.35
-    assert ctrl.speeds[by["backward"].index] == 0.5 and ctrl.speeds[by["start"].index] == 0.8
-    travel = sum(s.length / v for s, v in zip(sections, ctrl.speeds)) + 2 * math.pi / 1.0
+    # the team's R3 speeds (12-08): forward 0.25, left 0.15, backward 0.2; spin at wz_max 0.5
+    assert ctrl.directional and ctrl.speeds[by["left"].index] == 0.15
+    assert ctrl.speeds[by["backward"].index] == 0.2 and ctrl.speeds[by["start"].index] == 0.25
+    travel = sum(s.length / v for s, v in zip(sections, ctrl.speeds)) + 2 * math.pi / 0.5
     assert ctrl.time_limit_s == pytest.approx(3.0 * travel)
     # in "left", already facing -90 deg: walks sideways
     pos = np.array([[ctrl.x0 + by["left"].x0 + 1.0, ctrl.lane_y[0], 0.0]])
     cmd = ctrl.command(pos, np.array([-math.pi / 2]))[0]
-    assert cmd[1] == pytest.approx(0.35) and abs(cmd[0]) < 1e-9
+    assert cmd[1] == pytest.approx(0.15) and abs(cmd[0]) < 1e-9
     # spin: speed 0 and wz = wz_max until 360 deg are turned (unwrapped), then forward
     pos = np.array([[ctrl.x0 + by["spin"].x0 + 0.05, ctrl.lane_y[0], 0.0]])
     yaw, steps = 0.0, 0
     while True:
         cmd = ctrl.command(pos, np.array([E.wrap_pi(yaw)]))[0]
-        if cmd[2] != pytest.approx(1.0) or abs(cmd[0]) > 1e-9:
+        if cmd[2] != pytest.approx(0.5) or abs(cmd[0]) > 1e-9:
             break
         assert cmd[0] == 0.0 and cmd[1] == 0.0
         yaw += cmd[2] * dt
         pos[0, 0] += 0.0005                          # a little drift
         steps += 1
         assert steps < 1000
-    assert steps == pytest.approx(2 * math.pi / dt, abs=2)
-    assert cmd[0] == pytest.approx(0.8, abs=1e-3)    # forward again after the spin
+    assert steps == pytest.approx(2 * math.pi / (0.5 * dt), abs=2)    # at wz_max 0.5
+    assert cmd[0] == pytest.approx(0.25, abs=1e-3)   # forward again after the spin
     st = ctrl.spin[by["spin"].index]
     assert st["end"][0] - st["start"][0] == steps
     assert np.linalg.norm(st["end_xy"][0] - st["start_xy"][0]) == pytest.approx(steps * 0.0005)
     # still in the spin section afterwards: no second spin
     cmd = ctrl.command(pos, np.array([E.wrap_pi(yaw)]))[0]
-    assert cmd[0] == pytest.approx(0.8, abs=1e-3)
+    assert cmd[0] == pytest.approx(0.25, abs=1e-3)
 
 
 def test_directional_results_metrics():

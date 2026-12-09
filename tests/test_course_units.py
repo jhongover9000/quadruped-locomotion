@@ -98,7 +98,7 @@ def calls(fake_dir: Path) -> list[str]:
 
 def gauntlet_args(runs: Path, names, out: Path, *extra) -> list[str]:
     return [*(str(runs / n) for n in names), "--course", "gauntlet", "--num-envs", "2",
-            "--seeds", "1000", "--out", str(out), *extra]
+            "--seeds", "1000", "--out", str(out), "--no-plots", *extra]   # units, not recordings
 
 
 def csv_runs(path: Path) -> set[str]:
@@ -210,7 +210,7 @@ def test_ladders_units_are_per_track(env, tmp_path):
     plan(fake_dir, zero_actions_go1__curb=["crash", "crash"])
     out = tmp_path / "out"
     code = cs.main(["--course", "ladders", "--tracks", "friction", "curb", "--num-envs", "2",
-                    "--seeds", "1000", "--out", str(out)])   # 2 units: isolated by default
+                    "--seeds", "1000", "--out", str(out), "--no-plots"])   # 2 units: isolated by default
     assert code == 1
     assert calls(fake_dir) == ["zero_actions_go1__friction", "zero_actions_go1__curb",
                                "zero_actions_go1__curb"]

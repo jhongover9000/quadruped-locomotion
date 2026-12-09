@@ -54,6 +54,12 @@ class RobotConfig:
     base_height_nominal: float
     mass_nominal: float
     actuator: ActuatorSpec
+    # Measured mass and COM, built into the model (envs/builder.py robot_spec) for training,
+    # evaluation and sim2sim alike, nominal (not randomized): kg added to base_body, its
+    # inertia scaled in proportion (the added mass distributed like the body's own), and m
+    # moved along x of base_body's COM. 0: the model file as delivered.
+    trunk_mass_add: float = 0.0
+    trunk_com_dx: float = 0.0
     domain_randomization: dict = field(default_factory=dict)
     # Imported robots: how joint angles map to the URDF's, q_urdf = offset + sign * q_sim
     # (scripts/import_robot.py); empty when the model already is the hardware convention.
@@ -118,6 +124,8 @@ class RobotConfig:
             raise ValueError(f"{self.name}: every actuator.power_limit_w must be positive")
         if not 0 < self.actuator.efficiency <= 1:
             raise ValueError(f"{self.name}: actuator.efficiency must be in (0, 1]")
+        if self.trunk_mass_add < 0:
+            raise ValueError(f"{self.name}: trunk_mass_add must be >= 0 (kg added to {self.base_body})")
         rand = self.domain_randomization
         for key in ("frictionloss_scale", "armature_scale", "reset_drop_height"):
             if key in rand:
@@ -143,6 +151,16 @@ class RobotConfig:
             frictionloss_ranges(rand["frictionloss_range"], n, self.name)   # checks the shape
         if float(rand.get("imu_attitude_bias_deg", 0.0)) < 0:
             raise ValueError(f"{self.name}: domain_randomization.imu_attitude_bias_deg must be >= 0")
+        for key in ("action_delay_steps", "action_delay_substeps"):
+            if key in rand:
+                lo, hi = rand[key]
+                if not 0 <= int(lo) <= int(hi):
+                    raise ValueError(f"{self.name}: domain_randomization.{key} needs 0 <= lo <= hi")
+        if "action_delay_steps" in rand and "action_delay_substeps" in rand:
+            raise ValueError(f"{self.name}: domain_randomization.action_delay_steps (control steps) and "
+                             "action_delay_substeps (physics steps) are mutually exclusive; keep one")
+        if "base_com_offset" in rand:
+            base_com_ranges(rand["base_com_offset"], self.name)    # checks the shape
 
 
 def frictionloss_ranges(value, n: int, name: str = "robot") -> list[tuple[float, float]]:
@@ -159,6 +177,19 @@ def frictionloss_ranges(value, n: int, name: str = "robot") -> list[tuple[float,
             raise ValueError(f"{name}: domain_randomization.frictionloss_range needs 0 <= lo <= hi, "
                              f"got [{lo}, {hi}]")
     return pairs
+
+
+def base_com_ranges(value, name: str = "robot") -> dict[int, tuple[float, float]]:
+    """domain_randomization.base_com_offset as {axis: (lo, hi)} (m, x y z = 0 1 2): one
+    [lo, hi] for every axis, or three, [[x], [y], [z]]."""
+    if len(value) == 2 and all(isinstance(v, (int, float)) for v in value):
+        pairs = [tuple(float(v) for v in value)] * 3
+    else:
+        pairs = [tuple(float(v) for v in pair) for pair in value]
+    if len(pairs) != 3 or any(len(p) != 2 or p[0] > p[1] for p in pairs):
+        raise ValueError(f"{name}: domain_randomization.base_com_offset needs [lo, hi] or three "
+                         f"[lo, hi] pairs (x, y, z), got {value}")
+    return dict(enumerate(pairs))
 
 
 def _per_joint(value, n: int) -> list[float]:
@@ -215,6 +246,8 @@ def robot_from_dict(raw: dict) -> RobotConfig:
             efficiency=1.0 if act.get("efficiency") is None else float(act["efficiency"]),
             params=params,
         ),
+        trunk_mass_add=float(raw.get("trunk_mass_add") or 0.0),
+        trunk_com_dx=float(raw.get("trunk_com_dx") or 0.0),
         # a null entry turns that randomization off (e.g. foot_solref_* in a child YAML)
         domain_randomization={k: v for k, v in (raw.get("domain_randomization") or {}).items()
                               if v is not None},

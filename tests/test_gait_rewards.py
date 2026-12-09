@@ -49,6 +49,57 @@ def test_knee_bend_hinge():
     assert torch.allclose(out, torch.tensor([0.0, 1.6, 0.9 + 0.0 + 0.6 + 0.0]))
 
 
+def test_knee_overbend_kernel():
+    q = torch.tensor([[-1.1, -1.35, -1.66, -2.0], [-1.66, -1.66, -1.66, -1.66]])
+    contact = torch.tensor([[1.0, 1.0, 1.0, 1.0], [0.0, 1.0, 0.0, 0.0]])
+    out = R.knee_overbend_kernel(q, contact, 1.35)
+    torch.testing.assert_close(out, torch.tensor([0.31 + 0.65, 0.31]))
+
+
+def test_calf_joint_ids_by_leg():
+    names = load_robot("astra_stance4").joint_names               # FR, FL, RR, RL
+    assert R.calf_joint_ids_by_leg(names) == [5, 2, 11, 8]        # FL FR RL RR
+    shuffled = ["RL_calf_joint", "FR_hip_joint", "FL_calf_joint", "RR_calf_joint", "FR_calf_joint"]
+    assert R.calf_joint_ids_by_leg(shuffled) == [2, 4, 0, 3]
+    with pytest.raises(ValueError, match="FL"):
+        R.calf_joint_ids_by_leg(["FR_calf_joint", "RR_calf_joint", "RL_calf_joint", "left_calf_joint"])
+
+
+def _overbend_env(q, found, joint_names, foot_names):
+    sensor = SimpleNamespace(data=SimpleNamespace(found=found), primary_names=foot_names)
+    return SimpleNamespace(device="cpu", scene={
+        "robot": SimpleNamespace(data=SimpleNamespace(joint_pos=q)), "feet_contact": sensor})
+
+
+@pytest.mark.parametrize("foot_names", [
+    ["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
+    ["robot/RR_foot", "robot/FL_foot", "robot/RL_foot", "robot/FR_foot"],
+])
+def test_knee_overbend_maps_calves_to_feet_by_leg(foot_names):
+    # joints in the astra order FR FL RR RL; calf bend per leg (rad), only FL past 1.35
+    joint_names = load_robot("astra_stance4").joint_names
+    bend = {"FL": 1.66, "FR": 1.20, "RL": 1.30, "RR": 1.50}
+    q = torch.zeros(3, 12)
+    for leg, b in bend.items():
+        q[:, joint_names.index(f"{leg}_calf_joint")] = -b
+    q[:, [0, 1, 3, 4]] = -3.0                                   # other joints are ignored
+
+    def found(*legs):                                           # contact mask in the sensor's order
+        return torch.tensor([[1 if any(leg in n for leg in legs) else 0 for n in foot_names]])
+
+    ids = R.calf_joint_ids_by_leg(joint_names)
+    cases = [(found("FL", "FR", "RL", "RR"), 0.31 + 0.15),      # all four down
+             (found("FL"), 0.31),                               # only the bent front-left in stance
+             (found("FR", "RL"), 0.0),                          # both under the limit
+             (found("RR"), 0.15),
+             (found(), 0.0)]                                    # all in swing: never charged
+    for mask, expected in cases:
+        env = _overbend_env(q[:1], mask, joint_names, foot_names)
+        out = R.knee_overbend(env, ids, 1.35)
+        assert out.shape == (1,) and out.item() == pytest.approx(expected, abs=1e-5), (mask, expected)
+    assert R.NEEDS_SENSOR["knee_overbend"] == "feet_contact"
+
+
 def test_band_penalty():
     h = torch.tensor([0.40, 0.43, 0.45, 0.47, 0.50])
     out = R.band_penalty(h, 0.43, 0.47)
@@ -479,23 +530,26 @@ def test_new_terms_run_in_simulation():
 
     task = apply_dotted(load_group("tasks", "flat_velocity"), load_preset("astra_E")["task"])
     task["rewards"]["feet_stumble"] = -0.1
+    task["rewards"]["knee_overbend"] = -0.1
     env = make_env(load_robot("astra_stance2"), task, num_envs=4, device="cpu")
     try:
         env.reset()
         active = set(env.reward_manager.active_terms)
         assert {"foot_clearance", "feet_slip", "feet_stumble", "base_height_band", "knee_bend",
-                "torques_rated"} <= active
+                "torques_rated", "knee_overbend"} <= active
         assert "ramp_torques_rated" in env.curriculum_manager.active_terms
         assert env.reward_manager.get_term_cfg("torques_rated").weight == 0.0   # ramp at step 0
         for _ in range(10):
             env.step(torch.zeros(4, 12))
-        for name in ("foot_clearance", "feet_slip", "base_height_band", "knee_bend"):
+        for name in ("foot_clearance", "feet_slip", "base_height_band", "knee_bend", "knee_overbend"):
             term = env.reward_manager.get_term_cfg(name)
             value = term.func(env, **term.params)
             assert value.shape == (4,) and torch.isfinite(value).all(), name
         # standing at the default pose: knees bent 1.1 > 0.9, trunk ~0.48 above the feet
         knee = env.reward_manager.get_term_cfg("knee_bend")
         assert torch.allclose(knee.func(env, **knee.params), torch.zeros(4), atol=1e-3)
+        over = env.reward_manager.get_term_cfg("knee_overbend")        # 1.1 < 1.35: no cost
+        assert torch.allclose(over.func(env, **over.params), torch.zeros(4), atol=1e-3)
     finally:
         env.close()
 

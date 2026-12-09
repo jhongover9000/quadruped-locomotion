@@ -1,0 +1,53 @@
+Course: gauntlet (gauntlet)   seeds: [1000]   robots per seed: 16
+Conditions: no domain randomization, no observation noise, deterministic actions, exact start poses; an attempt ends at its first fall.
+
+Run: astra_O4_trot
+16 attempts; finished 0; median time - s; falls 1
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.8   0.26   0.41      0    0
+low friction         0.35       16    16   100%      15.6   0.26   0.39      0    0
+incline 10           1.00       16    16   100%      32.9   0.12   0.88      0    0
+top 10               1.00       16    16   100%       6.9   0.22   0.47      0    0
+decline 10           1.00       16    16   100%      11.2   0.36   0.45      0    0
+rough                1.00       16    16   100%      19.6   0.25   0.61      0    0
+stairs up            1.00       16    16   100%      13.6   0.11   1.12      0    0
+stairs landing       1.00       16    16   100%       5.8   0.25   0.48      0    0
+stairs down          1.00       16    16   100%       6.4   0.23   0.69      0    0
+incline 20           1.00       16    15    94%      28.0   0.10   1.17      0    1
+top 20               1.00       15    15   100%       6.8   0.22   0.53      0    0
+decline 20           1.00       15    13    87%       9.4   0.34   0.76      0    2
+blocks               1.00       13     9    69%      18.5   0.17   0.71      1    3
+curb up              1.00        9     6    67%       4.1   0.08   1.04      0    3
+curb top             1.00        6     6   100%       7.6   0.26   0.44      0    0
+curb down            1.00        6     6   100%       1.9   0.27   0.65      0    0
+approach 10          1.00        6     0     0%         -   0.12      -      0    6
+slippery decline     0.40        0     0      -         -      -      -      0    0
+wave                 1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Comparison: completion rate / median seconds per section
+section                astra_O4_trot
+start                     100% / 7.8
+low friction             100% / 15.6
+incline 10               100% / 32.9
+top 10                    100% / 6.9
+decline 10               100% / 11.2
+rough                    100% / 19.6
+stairs up                100% / 13.6
+stairs landing            100% / 5.8
+stairs down               100% / 6.4
+incline 20                94% / 28.0
+top 20                    100% / 6.8
+decline 20                 87% / 9.4
+blocks                    69% / 18.5
+curb up                    67% / 4.1
+curb top                  100% / 7.6
+curb down                 100% / 1.9
+approach 10                   0% / -
+slippery decline               - / -
+wave                           - / -
+finish                         - / -

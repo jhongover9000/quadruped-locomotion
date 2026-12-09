@@ -19,3 +19,7 @@ actor_hidden: [512, 256, 128]
 critic_hidden: [512, 256, 128]
 activation: elu
 save_interval: 100
+# Zero-reward stop (docs/specs/o4_soft_finetune.md): end training once the mean of
+# Train/clipped_fraction over the last `window` iterations exceeds `threshold`, not before
+# `after` iterations of this run. null: off. Example: {threshold: 0.35, window: 50, after: 300}
+clipped_stop: null

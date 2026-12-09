@@ -6,6 +6,8 @@ If it fails here, it has overfit to simulator quirks and will not survive hardwa
     python scripts/sim2sim.py <run> --check-obs        # observation self-check only
     python scripts/sim2sim.py --release policies/released/<name>/ --tour slow \
         --robot-config configs/robots/astra_stance2.yaml --foot-timeconst 0.1 --out <dir>
+    python scripts/sim2sim.py --release <dir> --tour slow \
+        --robot-config configs/robots/astra_stance3_v8.yaml --action-delay-ms 40
     python scripts/sim2sim.py --release <dir> --course gauntlet          # rough terrain
     python scripts/sim2sim.py --release <dir> --course ladders --ladder stairs [--speed 0.6]
 
@@ -18,7 +20,12 @@ convention through hardware.sign/offset).
 A scripted tour (stand, forward 0.5 and 1.0 m/s, backward 0.5, sideways +-0.4, turn +-1.0,
 stand; ``--tour slow``: stand 3 s, forward 0.05, 0.15, 0.25 m/s, stop, sideways +-0.1, turn
 +-0.3 rad/s, stop, 4 s each). ``--robot-config`` simulates another robot YAML instead of the
-run's (or release's) robot section, e.g. the current configs/robots/<name>.yaml.
+run's (or release's) robot section, e.g. the current configs/robots/<name>.yaml: its model,
+mass and COM (trunk_mass_add, trunk_com_dx), actuator and joint values; the policy's joint
+order must match it, and the policy's default pose and spawn height are kept.
+``--action-delay-ms`` (tour only) delays every command by that many ms, a whole number of
+physics steps (5 ms), fixed: the target sent at a control step reaches the PD law that much
+later (training randomizes this delay; sim2sim has none without the flag).
 ``--foot-timeconst`` softens the ground: the foot contact solref timeconst in seconds (the
 training scene's 0.01 is rigid). Per segment: falls (a trunk geom touching the ground), safety trips, tracking RMSE
 (planar velocity and yaw rate, trunk frame, excluding each segment's first second and the
@@ -128,7 +135,7 @@ def load_inputs(args) -> dict:
 
 
 def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
-             foot_timeconst: float | list[float] | None = None) -> dict:
+             foot_timeconst: float | list[float] | None = None, delay_substeps: int = 0) -> dict:
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
@@ -138,7 +145,7 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
     spec, config = inputs["spec"], inputs["config"]
     robot = robot_from_dict(config["robot"])
     backend = MujocoCpuBackend(robot, config["task"], convention="motor",
-                               foot_timeconst=foot_timeconst)
+                               foot_timeconst=foot_timeconst, delay_substeps=delay_substeps)
     safety = SafetyLayer(spec)
     runner = PolicyRunner(inputs["onnx"], spec, backend, safety)
     dt = runner.dt
@@ -308,8 +315,12 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
              f"ONNX: {meta['onnx']}   checkpoint: {meta.get('checkpoint')}",
              f"Robot: {meta['robot']}"
              + (f" (from {meta['robot_config']})" if meta.get("robot_config") else "")
+             + (f", trunk {meta['trunk_mass_add']:+g} kg, trunk COM x {meta['trunk_com_dx']:+g} m"
+                if meta.get("trunk_mass_add") or meta.get("trunk_com_dx") else "")
              + f"   plain MuJoCo {meta['mujoco']} (CPU mj_step), {ground}, "
-             f"nominal model, no randomization, no delay",
+             f"nominal model, no randomization, "
+             + (f"command delay {meta['action_delay_ms']:g} ms ({meta['action_delay_substeps']} "
+                "physics steps)" if meta.get("action_delay_substeps") else "no delay"),
              f"Tour: {meta.get('tour', 'default')}",
              f"Control {meta['control_hz']:.0f} Hz, physics {meta['physics_dt']} s, actuator "
              f"{meta['actuator']} (PD + torque-speed clip"
@@ -716,6 +727,32 @@ def course_main(inputs: dict, course: dict, course_label: str, speed: float | No
     return 1 if failed else 0
 
 
+def delay_ms_to_substeps(ms: float, physics_dt: float) -> int:
+    """--action-delay-ms as a whole number of physics steps (ValueError otherwise)."""
+    n = ms / (1e3 * physics_dt)
+    if ms < 0 or abs(n - round(n)) > 1e-6:
+        raise ValueError(f"--action-delay-ms {ms:g}: needs a multiple of the physics step "
+                         f"({1e3 * physics_dt:g} ms), >= 0")
+    return int(round(n))
+
+
+def keep_policy_pose(robot_raw: dict, policy_robot: dict, spec: dict) -> dict:
+    """--robot-config: the new robot section, with the policy's default pose and spawn
+    height (default_joint_pos, base_height_nominal from the run's robot section). Its joint
+    order must be the policy's (ValueError otherwise): the actions and observations follow it."""
+    names = list(spec["joints"]["names"])
+    if list(robot_raw["joint_names"]) != names:
+        raise ValueError(f"--robot-config: joint_names {robot_raw['joint_names']} differ from the "
+                         f"policy's {names}")
+    out = dict(robot_raw)
+    for key in ("default_joint_pos", "base_height_nominal"):
+        if out.get(key) != policy_robot.get(key):
+            print(f"--robot-config: {key} kept from the policy ({policy_robot.get(key)}; the "
+                  f"robot YAML has {out.get(key)})", flush=True)
+            out[key] = policy_robot[key]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("run_dir", nargs="?", type=Path, help="training run directory")
@@ -733,6 +770,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--foot-timeconst", type=float, nargs="+", metavar="S",
                    help="soft ground: foot contact solref timeconst, s (0.01 = the training's "
                         "rigid); one value, or four (FR FL RR RL) for uneven ground")
+    p.add_argument("--action-delay-ms", type=float, metavar="MS",
+                   help="tour: fixed command delay, ms, a multiple of the physics step (5 ms)")
     p.add_argument("--course", help="instead of the flat tour, drive along an evaluation course: "
                    "configs/courses/<name>.yaml (gauntlet, gauntlet_graded, ...) or a YAML path")
     p.add_argument("--ladder", help="with a ladders course: which ladder")
@@ -748,6 +787,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("give a run directory or --release DIR (one of them)")
     if (args.ladder or args.speed is not None) and not args.course:
         p.error("--ladder and --speed go with --course")
+    if args.action_delay_ms is not None and args.course:
+        p.error("--action-delay-ms goes with the tour, not --course")
     course = course_label = None
     if args.course and not args.check_obs:
         try:
@@ -767,8 +808,20 @@ def main(argv: list[str] | None = None) -> int:
         from quadruped_rl.utils.config import load_config, load_group
 
         rc = args.robot_config
+        policy_robot = config["robot"]
         config["robot"] = load_config(rc.resolve()) if rc.exists() else load_group("robots", str(rc))
+        try:
+            config["robot"] = keep_policy_pose(config["robot"], policy_robot, spec)
+        except ValueError as e:
+            p.error(str(e))
     robot = robot_from_dict(config["robot"])
+    delay_substeps = 0
+    if args.action_delay_ms is not None:
+        try:
+            delay_substeps = delay_ms_to_substeps(args.action_delay_ms,
+                                                  float(config["task"]["sim"]["physics_dt"]))
+        except ValueError as e:
+            p.error(str(e))
     tour = TOURS[args.tour]
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     suffix = ("_check_obs" if args.check_obs else
@@ -798,7 +851,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Tour '{args.tour}' in plain MuJoCo ({sum(t[0] for t in tour):.0f} s"
           + ("" if args.foot_timeconst is None else f", foot timeconst {_fmt_tc(args.foot_timeconst)} s")
           + ") ...", flush=True)
-    result = run_tour(inputs, tour=tour, foot_timeconst=args.foot_timeconst)
+    if delay_substeps:
+        print(f"  command delay {args.action_delay_ms:g} ms = {delay_substeps} physics steps", flush=True)
+    result = run_tour(inputs, tour=tour, foot_timeconst=args.foot_timeconst,
+                      delay_substeps=delay_substeps)
     segments = result["segments"]
     onnx_vs_torch = None
     if inputs["checkpoint"] is not None:
@@ -816,6 +872,8 @@ def main(argv: list[str] | None = None) -> int:
             "robot": robot.name, "mujoco": mujoco.__version__,
             "robot_config": None if args.robot_config is None else str(args.robot_config),
             "tour": args.tour, "foot_timeconst": args.foot_timeconst,
+            "action_delay_ms": args.action_delay_ms or 0.0, "action_delay_substeps": delay_substeps,
+            "trunk_mass_add": robot.trunk_mass_add, "trunk_com_dx": robot.trunk_com_dx,
             "control_hz": spec["timing"]["control_hz"], "physics_dt": spec["timing"]["physics_dt"],
             "actuator": robot.actuator.model, "power_limit_w": robot.actuator.power_limit_w,
             "check_obs": check_text,

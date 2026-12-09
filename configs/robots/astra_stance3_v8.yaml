@@ -1,0 +1,47 @@
+# astra_stance3_v8: astra_stance3 (O4's default pose and the ground-softness randomizers: foot
+# solref timeconst 0.01-0.08 s log-uniform, dampratio 0.8-2.0, foot_scale [1, 1]) on the robot
+# as the team measured it (12-09, docs/specs/o4_soft_finetune.md item 1). For preset
+# astra_O4_v8soft and the measured-robot sim2sim of O4 (scripts/dev/queue_phaseO4v8.py).
+# Values are read from the team's branches (read only, not merged, no code copied):
+#   [v8]   origin/supermimic-astra-pace configs/robots/astra.yaml ("Astra v8": actuator PACE
+#          fit, supermimic.real_mass, kp/kd/armature scales, action_delay_substeps) and
+#          docs/specs/astra_v8.md
+#   [HW]   origin/astra-robot-side astra_robot_side/HW_TESTS_2026-12-09.md (rear sag on the
+#          mat reproduced only with COM -40 mm and 40 ms delay; robot 19.05 kg)
+# Everything not listed is astra_stance3's (kp, kd, torque and power limits, pose, pushes,
+# encoder and IMU bias, set-down resets, motor_strength, ground softness).
+inherit: robots/astra_stance3.yaml
+name: astra_stance3_v8
+mass_nominal: 19.05               # [v8] kg, the weighed robot (the MJCF is 17.0)
+
+# [v8 supermimic.real_mass] the measured mass and COM, built into the model (envs/builder.py
+# robot_spec), nominal, not randomized: 2.05 kg added to the trunk (its inertia scaled in
+# proportion) and the trunk COM moved -60 mm in x: whole-body COM ~40 mm behind the hip
+# centre at the standing pose (MJCF: ~-13 mm). added_base_mass / base_com_offset randomize
+# around this nominal.
+trunk_mass_add: 2.05              # [v8] kg (19.05 - 17.0)
+trunk_com_dx: -0.060              # [v8] m
+
+actuator:
+  # [v8] PACE fit 2026-12-08 (held-out tracking RMS 0.31/0.24/0.48 deg vs ~1.2 deg for the
+  # old values); means over the four legs. The knee armature is an effective value.
+  armature: [0.014, 0.012, 0.001]       # [v8] kg*m^2 [hip, thigh, calf]
+  frictionloss: [0.75, 0.42, 2.5]       # [v8] N*m nominal (randomized by frictionloss_range below)
+  viscous_damping: [0.10, 0.14, 0.0]    # [v8] N*m*s/rad
+
+domain_randomization:
+  friction: [0.3, 2.5]                  # [v8] foot sliding friction (robot side's 0.3-2.5: soft / grippy ground)
+  added_base_mass: [-1.905, 1.905]      # [v8 real_mass.mass_dr] kg at the trunk COM, +-10 % around 19.05
+  # [v8 real_mass.com_dr_x] m, x +-66 mm around the shifted trunk COM (whole body -10...-70 mm);
+  # y and z +-35 mm as astra_stance3. Per axis: [[x], [y], [z]].
+  base_com_offset: [[-0.066, 0.066], [-0.035, 0.035], [-0.035, 0.035]]
+  kp_scale: [0.85, 1.1]                 # [v8] compliance under load (PACE was measured in the air)
+  kd_scale: [0.85, 1.15]                # [v8]
+  armature_scale: [0.7, 1.4]            # [v8] x actuator.armature
+  # frictionloss_range stays astra_stance3's [[0, 1], [0, 1], [1.5, 3.5]] N m: hip and thigh
+  # contain the PACE 0.75 / 0.42, knee 1.5-3.5 is the robot side's request ([v8] joint_friction).
+  # Command delay 0-40 ms in physics steps (5 ms), mjlab's actuator delay
+  # (envs/domain_randomization.py): [v8] action_delay_substeps [1, 8] is 5-40 ms; [HW] the rear
+  # sag appears at 40 ms. From 0 here, as our earlier ranges (astra_stance3: 0-20 ms).
+  action_delay_steps: null
+  action_delay_substeps: [0, 8]         # [v8][HW] physics steps: 0-40 ms

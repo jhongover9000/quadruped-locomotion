@@ -32,6 +32,14 @@ Keys beyond mjlab's own randomizers (all optional):
     reset_drop_height        [lo, hi] m: after the base and joint resets the robot is placed
                              so its lowest foot is lo..hi above the ground at the env origin
                              (a set-down from a few cm with uneven feet)
+    action_delay_substeps    [lo, hi] physics steps of command latency (5 ms each at the
+                             tasks' physics_dt), instead of action_delay_steps in control
+                             steps (exclusive with it); both go to mjlab's actuator delay,
+                             a lag drawn uniformly in [lo, hi] at every physics step
+
+base_com_offset is one [lo, hi] (m) for all three axes, or three, [[x], [y], [z]]. It and
+added_base_mass randomize around the model's trunk, after trunk_mass_add / trunk_com_dx
+(robot keys, envs/builder.py) moved its nominal.
 """
 
 from __future__ import annotations
@@ -46,7 +54,7 @@ from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.lab_api.math import sample_uniform
 
-from quadruped_rl.robots.config import frictionloss_ranges
+from quadruped_rl.robots.config import base_com_ranges, frictionloss_ranges
 
 
 def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[str, EventTermCfg]:
@@ -111,12 +119,12 @@ def make_events(robot, play: bool = False, fixed_reset: bool = False) -> dict[st
                     "operation": "add", "ranges": tuple(rand["added_base_mass"])},
         )
     if "base_com_offset" in rand:
-        r = tuple(rand["base_com_offset"])
         events["base_com"] = EventTermCfg(
             func=dr.body_com_offset,
             mode="startup",
             params={"asset_cfg": SceneEntityCfg("robot", body_names=(robot.base_body,)),
-                    "operation": "add", "ranges": {0: r, 1: r, 2: r}},
+                    "operation": "add",
+                    "ranges": base_com_ranges(rand["base_com_offset"], robot.name)},
         )
     if "kp_scale" in rand or "kd_scale" in rand:
         events["pd_gains"] = EventTermCfg(
@@ -389,6 +397,11 @@ def reset_drop(env, env_ids: torch.Tensor | None, height_range: tuple[float, flo
 
 
 def action_delay_lag(robot, decimation: int) -> tuple[int, int]:
-    """Command latency in physics steps, from action_delay_steps in control steps."""
-    lo, hi = robot.domain_randomization.get("action_delay_steps", (0, 0))
+    """Command latency in physics steps: action_delay_substeps as given, or
+    action_delay_steps (control steps) times decimation."""
+    rand = robot.domain_randomization
+    if "action_delay_substeps" in rand:
+        lo, hi = rand["action_delay_substeps"]
+        return int(lo), int(hi)
+    lo, hi = rand.get("action_delay_steps", (0, 0))
     return int(lo) * decimation, int(hi) * decimation

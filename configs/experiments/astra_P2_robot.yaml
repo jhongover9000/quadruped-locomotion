@@ -1,0 +1,18 @@
+# astra_P2_robot: astra_P1_stance with the team's robot model and randomization (12-09,
+# docs/specs/p_stance_ablation.md). Phase P, step 2 of 3.
+#
+# Why. P1 changes only J's stance. P2 adds the team's robot as it is now, so a change
+# between P1 and P2 is the robot model's and the randomization's:
+#   - robot astra_stance4 (same pose and nominal as P1's astra_stance4_j): astra_stance3_rigid's
+#     actuator (frictionloss [0.5, 0.2, 2.0], power cap [500, 500, 900] W, no_load_speed 26.4,
+#     continuous_torque [5, 5, 13]) and randomization (knee friction 1.5-3.5 N m absolute,
+#     kp_scale 0.75-1.1, motor_strength 0.9-1.0, IMU bias 2 deg, reset drop 2-5 cm,
+#     reset_joint_pos 0.3, friction 0.3-1.0, encoder_bias 0.02; rigid ground, no foot_solref).
+#   - torques_rated_ref [5, 5, 5]: torques_rated keeps dividing by 5 N m on every joint, J's knee
+#     penalty, so the calf's 13 N m rating does not leak in (it is ~7x weaker at the knee).
+# Everything else is P1's (band [0.4084, 0.4484], J's rewards, commands and terrain).
+#   python scripts/train.py --algo ppo --preset astra_P2_robot
+inherit: experiments/astra_P1_stance.yaml
+robot: astra_stance4
+task:
+  reward_params.torques_rated_ref: [5, 5, 5]          # N m [hip, thigh, calf], torques_rated only

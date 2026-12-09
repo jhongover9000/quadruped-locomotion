@@ -31,10 +31,15 @@ episodes:
   min_start_separation_m: 5.0
   start_facing_goal: true
 
+# Speed caps (12-08): the team's requested speed, R3 in
+# assets/astra_policy_v1_hw_2026-12-06/RESULTS_AND_REQUESTS.md (good tracking at 0.05-0.25 m/s
+# forward, small lateral, 0.1-0.5 rad/s turning, a 0.3 m/s cap is fine). Results before 12-08
+# used v_max 0.8 m/s and wz_max 1.0 rad/s: old summaries are not comparable without those (the
+# beacon course has no --speed; set controller.v_max and wz_max back to compare).
 controller:                 # homing: e = bearing to goal - yaw; wz = k_yaw e; vx = v_max max(0, cos e)
-  v_max: 0.8                # m/s, clipped to the policy's trained lin_vel_x range
+  v_max: 0.25               # m/s, clipped to the policy's trained lin_vel_x range; team's R3 (was 0.8)
   k_yaw: 1.5                # 1/s
-  wz_max: 1.0               # rad/s
+  wz_max: 0.5               # rad/s, team's R3 (was 1.0)
   slow_radius_m: 1.5        # vx falls linearly to 0 at the goal inside this radius
 
 outcome:

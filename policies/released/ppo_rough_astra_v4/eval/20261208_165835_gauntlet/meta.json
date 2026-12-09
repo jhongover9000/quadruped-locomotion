@@ -1,0 +1,195 @@
+{
+  "created": "2026-12-08T17:01:05",
+  "git": "4b04204727dc0c4003c2624cd82132d4e49b3948-dirty",
+  "course_name": "gauntlet",
+  "course": {
+    "kind": "gauntlet",
+    "seed": 2001,
+    "lane_width_m": 2.0,
+    "spawn_x_m": 1.0,
+    "finish_margin_m": 1.0,
+    "hfield_resolution_m": 0.05,
+    "border_width_m": 10.0,
+    "time_limit_factor": 3.0,
+    "default_seeds": [
+      1000
+    ],
+    "controller": {
+      "speed": 0.8,
+      "k_y": 1.0,
+      "vy_max": 0.3,
+      "k_yaw": 1.5,
+      "wz_max": 0.8
+    },
+    "sections": [
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "friction": 1.0,
+        "label": "start"
+      },
+      {
+        "type": "flat",
+        "length_m": 4.0,
+        "friction": 0.35,
+        "label": "low friction"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": 10,
+        "label": "incline 10"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "top 10"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": -10,
+        "label": "decline 10"
+      },
+      {
+        "type": "rough",
+        "length_m": 5.0,
+        "amplitude_m": 0.03,
+        "cell_m": 0.1,
+        "label": "rough"
+      },
+      {
+        "type": "stairs",
+        "n": 5,
+        "rise_m": 0.08,
+        "tread_m": 0.3,
+        "direction": "up",
+        "label": "stairs up"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "stairs landing"
+      },
+      {
+        "type": "stairs",
+        "n": 5,
+        "rise_m": 0.08,
+        "tread_m": 0.3,
+        "direction": "down",
+        "label": "stairs down"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": 20,
+        "label": "incline 20"
+      },
+      {
+        "type": "flat",
+        "length_m": 1.5,
+        "label": "top 20"
+      },
+      {
+        "type": "ramp",
+        "length_m": 3.0,
+        "angle_deg": -20,
+        "label": "decline 20"
+      },
+      {
+        "type": "blocks",
+        "length_m": 4.0,
+        "block_m": 0.4,
+        "h_max_m": 0.06,
+        "label": "blocks"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.1,
+        "direction": "up",
+        "label": "curb up"
+      },
+      {
+        "type": "flat",
+        "length_m": 2.0,
+        "label": "curb top"
+      },
+      {
+        "type": "curb",
+        "length_m": 0.5,
+        "height_m": 0.1,
+        "direction": "down",
+        "label": "curb down"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": 10,
+        "friction": 1.0,
+        "label": "approach 10"
+      },
+      {
+        "type": "ramp",
+        "length_m": 4.0,
+        "angle_deg": -10,
+        "friction": 0.4,
+        "label": "slippery decline"
+      },
+      {
+        "type": "wave",
+        "length_m": 4.0,
+        "amplitude_m": 0.05,
+        "wavelength_m": 1.0,
+        "label": "wave"
+      },
+      {
+        "type": "flat",
+        "length_m": 3.0,
+        "label": "finish"
+      }
+    ]
+  },
+  "seeds": [
+    1000
+  ],
+  "num_envs": 16,
+  "speed": null,
+  "time_limit_override_s": null,
+  "tracks": null,
+  "runs": [
+    {
+      "run": "astra_O4_trot",
+      "run_dir": "outputs/ppo/rough_velocity/astra_O4_trot",
+      "checkpoint": "outputs/ppo/rough_velocity/astra_O4_trot/checkpoints/model_1500.pt",
+      "robot": "astra_stance3",
+      "task": "rough_velocity",
+      "command_ranges": {
+        "lin_vel_x": [
+          -0.2,
+          0.3
+        ],
+        "lin_vel_y": [
+          -0.15,
+          0.15
+        ],
+        "ang_vel_z": [
+          -0.5,
+          0.5
+        ]
+      },
+      "dt": 0.02,
+      "mass": 17.000040000000002,
+      "conditions": {
+        "domain_randomization": "none",
+        "observation_noise": "none",
+        "actions": "deterministic",
+        "pushes": "none",
+        "action_delay_steps": 0,
+        "reset": "exact start pose, default joint pose",
+        "falls": "an attempt ends at its first reset; later steps are masked out"
+      }
+    }
+  ],
+  "command": "scripts/course.py outputs/ppo/rough_velocity/astra_O4_trot/ --video --robots 0 --course gauntlet"
+}

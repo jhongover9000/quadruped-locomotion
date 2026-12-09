@@ -1,0 +1,81 @@
+# astra_stance4_j: DIAGNOSTIC ROBOT, NOT FOR DEPLOYMENT. For preset astra_P1_stance (12-09,
+# docs/specs/p_stance_ablation.md): J's robot (astra_J_rough_s0) with only astra_stance4's
+# default pose, so phase P can change the stance alone and keep everything else as J trained.
+# Written from the robot: section of J's saved config
+# (outputs/ppo/rough_velocity/astra_J_rough_s0/config.yaml, 11-26), inheriting nothing:
+# astra_stance2.yaml has drifted from that run since (12-04 and later: continuous_torque
+# [5, 5, 13], the power cap, no_load_speed 26.4, friction [0.3, 1.0], kp_scale [0.75, 1.1],
+# motor_strength [0.9, 1.0], encoder_bias 0.02, reset_joint_pos 0.3), so it stays as J's run
+# saved it: no power cap (power_limit_w absent), no_load_speed 22.6 (an assumed 24 V),
+# continuous_torque [5, 5, 5], J's randomization ranges, no reset_joint_pos (builder default
+# 0.05), reset_drop_height, IMU bias or foot_solref (rigid ground). tests/test_hw_retrain.py
+# checks it against J's saved section: only name, default_joint_pos and base_height_nominal
+# differ. These numbers are not the measured hardware: use astra_stance4 for anything real.
+name: astra_stance4_j
+model_path: assets/robots/astra/mjcf/astra.xml
+
+base_body: trunk
+foot_geoms: [FR_foot_collision, FL_foot_collision, RR_foot_collision, RL_foot_collision]
+foot_sites: [FR, FL, RR, RL]
+collision_geoms: '.*_collision\d*'
+base_contact_geoms: [trunk_collision, trunk_collision2, trunk_collision3, trunk_collision4, trunk_collision5]       # ground contact ends the episode
+undesired_contact_geoms: ['.*_thigh_collision\d*', '.*_calf_collision\d*']  # penalized
+
+# Policy action / observation order. Must match the model's joint order; never reorder
+# after training.
+joint_names:
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+
+# astra_stance4's pose: hip 0, thigh 0.65, calf -1.10 on FR, FL, RR, RL (this project's
+# convention, see astra_stance3); feet 452 mm apart laterally, reachable from the team's pose.
+default_joint_pos: [0.0, 0.65, -1.10, 0.0, 0.65, -1.10, 0.0, 0.65, -1.10, 0.0, 0.65, -1.10]
+base_height_nominal: 0.4592            # m, trunk height in that pose (astra_stance4; J's stance2 pose: 0.4808)
+mass_nominal: 17.0                     # kg, the model's total mass
+
+actuator:
+  model: dc_motor        # PD clipped to a torque-speed line; see params
+  kp: [50, 50, 80]        # N*m/rad   [hip, thigh, calf]
+  kd: [2, 2, 3.2]        # N*m*s/rad
+  torque_limit: [30, 30, 30]   # N*m
+  velocity_limit: [20, 20, 20] # rad/s
+  armature: [0.015, 0.015, 0.015]  # kg*m^2, reflected rotor inertia N^2 * I_rotor
+  frictionloss: [0.2, 0.2, 2]  # N*m per joint (J's; the team's hip 0.5 is astra_stance3's)
+  viscous_damping: null        # N*m*s/rad per joint
+  continuous_torque: [5, 5, 5] # N*m per joint (J's): torques_rated divides by 5 on every joint
+  # no power_limit_w / efficiency: no power cap, as J's run
+  params:
+    saturation_effort: 250    # N*m, stall torque at the joint from the voltage limit
+    no_load_speed: 22.6       # rad/s at the joint, J's (from an assumed 24 V; astra_stance2 now 26.4)
+
+# J's randomization ranges, as its run saved them.
+domain_randomization:
+  friction: [0.3, 1.5]                # foot sliding friction
+  added_base_mass: [-1.36, 2.72]      # kg, point mass added at the trunk COM
+  base_com_offset: [-0.035, 0.035]    # m, each axis
+  kp_scale: [0.9, 1.1]
+  kd_scale: [0.9, 1.1]
+  motor_strength: [0.9, 1.1]          # torque-limit scale
+  frictionloss_scale: [1.0, 1.25]     # x actuator.frictionloss per joint
+  armature_scale: [0.5, 1.5]          # x actuator.armature per joint
+  encoder_bias: 0.015                 # rad, constant offset per joint (half-width)
+  action_delay_steps: [0, 1]          # control steps of command latency
+  push_interval_s: [5.0, 10.0]
+  push_velocity: 0.59                 # m/s, planar velocity kick
+
+# How this model's joint angles relate to the URDF's: q_urdf = offset + sign * q_sim per
+# joint, in joint_names order (as astra_stance2).
+hardware:
+  urdf_joint_names: [FR_j1, FR_j2, FR_j3, FL_j1, FL_j2, FL_j3, RR_j1, RR_j2, RR_j3, RL_j1, RL_j2, RL_j3]
+  sign: [1, -1, 1, -1, -1, 1, 1, -1, 1, -1, -1, 1]
+  offset: [0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927, 0, 1.5707963, 3.1415927]

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 
 import mujoco
+import numpy as np
 from mjlab.actuator import BuiltinPositionActuatorCfg, DcMotorActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
@@ -84,6 +85,34 @@ def _actuator_cfg(act, j: int, name: str, lag_min: int, lag_max: int):
     return BuiltinPositionActuatorCfg(**common)
 
 
+def robot_spec(robot) -> mujoco.MjSpec:
+    """The robot's MjSpec from its model file, with the measured mass and COM built in:
+    ``trunk_mass_add`` kg added to base_body, its inertia scaled by the same factor (the
+    added mass distributed like the body's own, so the inertia about its COM grows in
+    proportion), and base_body's COM moved ``trunk_com_dx`` m along x. Nominal values,
+    shared by training, evaluation and sim2sim (envs/backends/mujoco_cpu.py builds through
+    make_env_cfg); added_base_mass / base_com_offset randomize around them."""
+    spec = mujoco.MjSpec.from_file(str(robot.model_file))
+    add, dx = float(robot.trunk_mass_add), float(robot.trunk_com_dx)
+    if add or dx:
+        body = spec.body(robot.base_body)
+        if body is None:
+            raise ValueError(f"{robot.name}: base_body '{robot.base_body}' not in {robot.model_file}")
+        if not body.mass > 0:
+            raise ValueError(f"{robot.name}: trunk_mass_add / trunk_com_dx need an explicit "
+                             f"mass on '{robot.base_body}' in the model")
+        if add:
+            k = (body.mass + add) / body.mass
+            body.mass = body.mass * k
+            if body.fullinertia is not None and not np.isnan(body.fullinertia[0]):
+                body.fullinertia = np.asarray(body.fullinertia) * k
+            else:
+                body.inertia = np.asarray(body.inertia) * k
+        if dx:
+            body.ipos = np.asarray(body.ipos) + np.array([dx, 0.0, 0.0])
+    return spec
+
+
 def make_robot_entity(robot, decimation: int) -> EntityCfg:
     act = robot.actuator
     lag_min, lag_max = action_delay_lag(robot, decimation)
@@ -113,7 +142,7 @@ def make_robot_entity(robot, decimation: int) -> EntityCfg:
             joint_vel={".*": 0.0},
         ),
         collisions=(collisions,),
-        spec_fn=lambda: mujoco.MjSpec.from_file(str(model_file)),
+        spec_fn=lambda: robot_spec(robot),
         articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=0.9),
     )
 
@@ -265,6 +294,8 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
         "base_height_band": lambda: _band(rp.get("base_height_band")),
         "knee_bend": lambda: {"joint_ids": reward_terms.calf_joint_ids(robot.joint_names),
                               "min_bend": _num(rp.get("knee_min_bend"))},
+        "knee_overbend": lambda: {"joint_ids": reward_terms.calf_joint_ids_by_leg(robot.joint_names),
+                                  "max_bend": _num(rp.get("knee_max_bend"))},
         "torques_rated": lambda: {"tau_ref": reward_terms.torques_rated_tau_ref(
             robot, rp.get("torques_rated_ref"))},
         "torque_rate": lambda: {"tau_ref": reward_terms.rated_torque(robot)},

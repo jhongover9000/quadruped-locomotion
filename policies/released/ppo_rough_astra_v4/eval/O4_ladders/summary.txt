@@ -1,0 +1,474 @@
+Course: ladders (ladders)   seeds: [1000]   robots per seed: 16
+Conditions: no domain randomization, no observation noise, deterministic actions, exact start poses; an attempt ends at its first fall.
+Ladders: slope, stairs, curb, friction, slippery_decline, rough, blocks, wave
+
+Capability profile: median level (its value); an attempt's score is the highest level it fully exited
+run                          slope            stairs              curb          friction  slippery_decline             rough            blocks              wave
+astra_O3_rigid          3 (15 deg)             0 (-)             0 (-)       7 (mu 0.12)       5 (mu 0.18)        2 (0.04 m)             0 (-)        2 (0.05 m)
+astra_O4_trot                0 (-)        1 (0.04 m)        1 (0.04 m)       7 (mu 0.12)       5 (mu 0.18)        3 (0.06 m)        3 (0.08 m)        3 (0.07 m)
+
+Run: astra_O3_rigid
+ladder             robots   median      value       IQR  done  completing L1, L2, ...              most common end short of the finish
+slope                  16      3/6     15 deg   3.0-3.0     0  100% 100% 100% 0% 0% 0%             L4 ramp down (stuck 15)
+stairs                 16      0/7          -   0.0-0.0     0  0% 0% 0% 0% 0% 0% 0%                L1 stairs up (stuck 15)
+curb                   16      0/6          -   0.0-0.0     0  0% 0% 0% 0% 0% 0%                   L1 curb up (stuck 15)
+friction               16      7/7    mu 0.12   7.0-7.0    16  100% 100% 100% 100% 100% 100% 100%  -
+slippery_decline       16      5/5    mu 0.18   5.0-5.0    16  100% 100% 100% 100% 100%            -
+rough                  16      2/6     0.04 m   2.0-2.0     0  100% 81% 0% 0% 0% 0%                L3 rough (stuck 12)
+blocks                 16      0/6          -   0.0-1.0     0  44% 0% 0% 0% 0% 0%                  L1 rest (stuck 9)
+wave                   16      2/5     0.05 m   2.0-2.0     0  100% 100% 0% 0% 0%                  L3 wave (stuck 16)
+
+Run: astra_O4_trot
+ladder             robots   median      value       IQR  done  completing L1, L2, ...              most common end short of the finish
+slope                  16      0/6          -   0.0-0.0     0  0% 0% 0% 0% 0% 0%                   L1 ramp up (stuck 16)
+stairs                 16      1/7     0.04 m   1.0-2.0     0  94% 50% 12% 0% 0% 0% 0%             L2 stairs up (stuck 6)
+curb                   16      1/6     0.04 m   1.0-2.0     0  100% 31% 0% 0% 0% 0%                L2 rest (stuck 11)
+friction               16      7/7    mu 0.12   7.0-7.0    16  100% 100% 100% 100% 100% 100% 100%  -
+slippery_decline       16      5/5    mu 0.18   5.0-5.0    16  100% 100% 100% 100% 100%            -
+rough                  16      3/6     0.06 m   3.0-3.0     0  100% 100% 94% 6% 0% 0%              L4 rough (stuck 14)
+blocks                 16      3/6     0.08 m   3.0-3.0     0  100% 100% 94% 6% 0% 0%              L4 blocks (stuck 14)
+wave                   16      3/5     0.07 m   3.0-4.0     0  100% 100% 100% 31% 0%               L4 wave (stuck 11)
+
+median: lower median of the scores (a level at least half the attempts completed) / top level; IQR: 25th-75th percentile of the scores; done: attempts that finished the whole ladder.
+
+Per ladder and section
+
+Run: astra_O3_rigid, ladder slope
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L4 of L6 (per attempt: L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.8   0.26   0.32      0    0
+L1 ramp up           1.00       16    16   100%      15.4   0.19   0.36      0    0
+L1 top               1.00       16    16   100%       5.8   0.26   0.29      0    0
+L1 ramp down         1.00       16    16   100%       7.9   0.38   0.30      0    0
+L1 rest              1.00       16    16   100%       5.8   0.26   0.30      0    0
+L2 ramp up           1.00       16    16   100%      14.0   0.21   0.48      0    0
+L2 top               1.00       16    16   100%       6.0   0.25   0.31      0    0
+L2 ramp down         1.00       16    16   100%       8.1   0.37   0.36      0    0
+L2 rest              1.00       16    16   100%       5.9   0.26   0.33      0    0
+L3 ramp up           1.00       16    16   100%      19.1   0.16   0.65      0    0
+L3 top               1.00       16    16   100%       7.3   0.20   0.34      0    0
+L3 ramp down         1.00       16    16   100%      11.5   0.26   0.46      0    0
+L3 rest              1.00       16    16   100%       5.9   0.25   0.37      0    0
+L4 ramp up           1.00       16    16   100%      34.0   0.09   0.80      0    0
+L4 top               1.00       16    15    94%       8.9   0.15   0.39      0    1
+L4 ramp down         1.00       15     0     0%         -   0.06      -      0   15
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 ramp up           1.00        0     0      -         -      -      -      0    0
+L5 top               1.00        0     0      -         -      -      -      0    0
+L5 ramp down         1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 ramp up           1.00        0     0      -         -      -      -      0    0
+L6 top               1.00        0     0      -         -      -      -      0    0
+L6 ramp down         1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder stairs
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L1 of L7 (per attempt: L0, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    15    94%       8.1   0.24   0.35      0    1
+L1 stairs up         1.00       15     0     0%         -   0.03      -      0   15
+L1 landing           1.00        0     0      -         -      -      -      0    0
+L1 stairs down       1.00        0     0      -         -      -      -      0    0
+L1 rest              1.00        0     0      -         -      -      -      0    0
+L2 stairs up         1.00        0     0      -         -      -      -      0    0
+L2 landing           1.00        0     0      -         -      -      -      0    0
+L2 stairs down       1.00        0     0      -         -      -      -      0    0
+L2 rest              1.00        0     0      -         -      -      -      0    0
+L3 stairs up         1.00        0     0      -         -      -      -      0    0
+L3 landing           1.00        0     0      -         -      -      -      0    0
+L3 stairs down       1.00        0     0      -         -      -      -      0    0
+L3 rest              1.00        0     0      -         -      -      -      0    0
+L4 stairs up         1.00        0     0      -         -      -      -      0    0
+L4 landing           1.00        0     0      -         -      -      -      0    0
+L4 stairs down       1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 stairs up         1.00        0     0      -         -      -      -      0    0
+L5 landing           1.00        0     0      -         -      -      -      0    0
+L5 stairs down       1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 stairs up         1.00        0     0      -         -      -      -      0    0
+L6 landing           1.00        0     0      -         -      -      -      0    0
+L6 stairs down       1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+L7 stairs up         1.00        0     0      -         -      -      -      0    0
+L7 landing           1.00        0     0      -         -      -      -      0    0
+L7 stairs down       1.00        0     0      -         -      -      -      0    0
+L7 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder curb
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L1 of L6 (per attempt: L0, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    15    94%       8.0   0.24   0.34      0    1
+L1 curb up           1.00       15     0     0%         -   0.03      -      0   15
+L1 curb top          1.00        0     0      -         -      -      -      0    0
+L1 curb down         1.00        0     0      -         -      -      -      0    0
+L1 rest              1.00        0     0      -         -      -      -      0    0
+L2 curb up           1.00        0     0      -         -      -      -      0    0
+L2 curb top          1.00        0     0      -         -      -      -      0    0
+L2 curb down         1.00        0     0      -         -      -      -      0    0
+L2 rest              1.00        0     0      -         -      -      -      0    0
+L3 curb up           1.00        0     0      -         -      -      -      0    0
+L3 curb top          1.00        0     0      -         -      -      -      0    0
+L3 curb down         1.00        0     0      -         -      -      -      0    0
+L3 rest              1.00        0     0      -         -      -      -      0    0
+L4 curb up           1.00        0     0      -         -      -      -      0    0
+L4 curb top          1.00        0     0      -         -      -      -      0    0
+L4 curb down         1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 curb up           1.00        0     0      -         -      -      -      0    0
+L5 curb top          1.00        0     0      -         -      -      -      0    0
+L5 curb down         1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 curb up           1.00        0     0      -         -      -      -      0    0
+L6 curb top          1.00        0     0      -         -      -      -      0    0
+L6 curb down         1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder friction
+16 attempts; finished 16; median time 118.6 s; falls 0
+furthest level reached: median L7 of L7 (per attempt: L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.6   0.26   0.32      0    0
+L1 friction          0.80       16    16   100%      15.2   0.26   0.28      0    0
+L2 friction          0.60       16    16   100%      15.1   0.26   0.27      0    0
+L3 friction          0.45       16    16   100%      15.0   0.27   0.27      0    0
+L4 friction          0.35       16    16   100%      14.9   0.27   0.27      0    0
+L5 friction          0.25       16    16   100%      14.7   0.27   0.27      0    0
+L6 friction          0.18       16    16   100%      14.4   0.28   0.26      0    0
+L7 friction          0.12       16    16   100%      14.0   0.29   0.26      0    0
+finish               1.00       16    16   100%       7.6   0.26   0.28      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder slippery_decline
+16 attempts; finished 16; median time 149.5 s; falls 0
+furthest level reached: median L5 of L5 (per attempt: L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       8.0   0.25   0.33      0    0
+L1 approach          1.00       16    16   100%      13.8   0.22   0.48      0    0
+L1 slippery decline  0.60       16    16   100%       8.2   0.36   0.36      0    0
+L1 rest              1.00       16    16   100%       5.7   0.26   0.32      0    0
+L2 approach          1.00       16    16   100%      13.9   0.22   0.48      0    0
+L2 slippery decline  0.45       16    16   100%       8.2   0.37   0.36      0    0
+L2 rest              1.00       16    16   100%       5.7   0.26   0.32      0    0
+L3 approach          1.00       16    16   100%      13.9   0.22   0.48      0    0
+L3 slippery decline  0.35       16    16   100%       8.0   0.37   0.36      0    0
+L3 rest              1.00       16    16   100%       5.7   0.26   0.32      0    0
+L4 approach          1.00       16    16   100%      13.8   0.22   0.48      0    0
+L4 slippery decline  0.25       16    16   100%       7.2   0.42   0.33      0    0
+L4 rest              1.00       16    16   100%       5.7   0.26   0.32      0    0
+L5 approach          1.00       16    16   100%      13.7   0.22   0.47      0    0
+L5 slippery decline  0.18       16    16   100%       4.8   0.63   0.32      0    0
+L5 rest              1.00       16    16   100%       5.3   0.28   0.31      0    0
+finish               1.00       16    16   100%       7.6   0.26   0.28      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder rough
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L3 of L6 (per attempt: L2, L2, L2, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.6   0.26   0.32      0    0
+L1 rough             1.00       16    16   100%      15.6   0.26   0.36      0    0
+L1 rest              1.00       16    16   100%       5.6   0.27   0.31      0    0
+L2 rough             1.00       16    13    81%      19.6   0.19   0.55      0    3
+L2 rest              1.00       13    13   100%       5.8   0.26   0.33      0    0
+L3 rough             1.00       13     1     8%      23.4   0.09   0.89      0   12
+L3 rest              1.00        1     0     0%         -   0.03      -      0    1
+L4 rough             1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 rough             1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 rough             1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder blocks
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L1 of L6 (per attempt: L1, L1, L1, L1, L1, L1, L1, L1, L1, L2, L2, L2, L2, L2, L2, L2)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.6   0.26   0.32      0    0
+L1 blocks            1.00       16    16   100%      15.7   0.25   0.32      0    0
+L1 rest              1.00       16     7    44%       6.0   0.16   0.34      0    9
+L2 blocks            1.00        7     0     0%         -   0.03      -      0    7
+L2 rest              1.00        0     0      -         -      -      -      0    0
+L3 blocks            1.00        0     0      -         -      -      -      0    0
+L3 rest              1.00        0     0      -         -      -      -      0    0
+L4 blocks            1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 blocks            1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 blocks            1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O3_rigid, ladder wave
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L3 of L5 (per attempt: L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3, L3)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%       7.8   0.25   0.32      0    0
+L1 wave              1.00       16    16   100%      14.8   0.27   0.41      0    0
+L1 rest              1.00       16    16   100%       6.3   0.24   0.32      0    0
+L2 wave              1.00       16    16   100%      15.6   0.26   0.52      0    0
+L2 rest              1.00       16    16   100%       6.8   0.22   0.35      0    0
+L3 wave              1.00       16     0     0%         -   0.05      -      0   16
+L3 rest              1.00        0     0      -         -      -      -      0    0
+L4 wave              1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 wave              1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder slope
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L1 of L6 (per attempt: L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1, L1)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.5   0.19   0.43      0    0
+L1 ramp up           1.00       16     0     0%         -   0.04      -      0   16
+L1 top               1.00        0     0      -         -      -      -      0    0
+L1 ramp down         1.00        0     0      -         -      -      -      0    0
+L1 rest              1.00        0     0      -         -      -      -      0    0
+L2 ramp up           1.00        0     0      -         -      -      -      0    0
+L2 top               1.00        0     0      -         -      -      -      0    0
+L2 ramp down         1.00        0     0      -         -      -      -      0    0
+L2 rest              1.00        0     0      -         -      -      -      0    0
+L3 ramp up           1.00        0     0      -         -      -      -      0    0
+L3 top               1.00        0     0      -         -      -      -      0    0
+L3 ramp down         1.00        0     0      -         -      -      -      0    0
+L3 rest              1.00        0     0      -         -      -      -      0    0
+L4 ramp up           1.00        0     0      -         -      -      -      0    0
+L4 top               1.00        0     0      -         -      -      -      0    0
+L4 ramp down         1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 ramp up           1.00        0     0      -         -      -      -      0    0
+L5 top               1.00        0     0      -         -      -      -      0    0
+L5 ramp down         1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 ramp up           1.00        0     0      -         -      -      -      0    0
+L6 top               1.00        0     0      -         -      -      -      0    0
+L6 ramp down         1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder stairs
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L2 of L7 (per attempt: L1, L2, L2, L2, L2, L2, L2, L2, L3, L3, L3, L3, L3, L3, L4, L4)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      12.6   0.16   0.48      0    0
+L1 stairs up         1.00       16    15    94%      19.1   0.06   0.94      0    1
+L1 landing           1.00       15    15   100%       7.6   0.20   0.45      0    0
+L1 stairs down       1.00       15    15   100%       4.2   0.28   0.50      0    0
+L1 rest              1.00       15    15   100%      10.1   0.15   0.59      0    0
+L2 stairs up         1.00       15     9    60%      16.1   0.05   1.02      0    6
+L2 landing           1.00        9     9   100%       7.5   0.20   0.45      0    0
+L2 stairs down       1.00        9     9   100%       5.3   0.22   0.60      0    0
+L2 rest              1.00        9     8    89%       9.6   0.15   0.70      0    1
+L3 stairs up         1.00        8     6    75%      16.5   0.06   1.15      0    2
+L3 landing           1.00        6     6   100%       7.8   0.19   0.50      0    0
+L3 stairs down       1.00        6     5    83%       6.2   0.16   0.66      0    1
+L3 rest              1.00        5     2    40%      10.7   0.11   0.73      0    3
+L4 stairs up         1.00        2     0     0%         -   0.03      -      0    2
+L4 landing           1.00        0     0      -         -      -      -      0    0
+L4 stairs down       1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 stairs up         1.00        0     0      -         -      -      -      0    0
+L5 landing           1.00        0     0      -         -      -      -      0    0
+L5 stairs down       1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 stairs up         1.00        0     0      -         -      -      -      0    0
+L6 landing           1.00        0     0      -         -      -      -      0    0
+L6 stairs down       1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+L7 stairs up         1.00        0     0      -         -      -      -      0    0
+L7 landing           1.00        0     0      -         -      -      -      0    0
+L7 stairs down       1.00        0     0      -         -      -      -      0    0
+L7 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder curb
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L2 of L6 (per attempt: L2, L2, L2, L2, L2, L2, L2, L2, L2, L2, L2, L3, L3, L3, L3, L3)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      12.6   0.16   0.48      0    0
+L1 curb up           1.00       16    16   100%       7.4   0.07   0.83      0    0
+L1 curb top          1.00       16    16   100%      10.0   0.20   0.42      0    0
+L1 curb down         1.00       16    16   100%       1.7   0.30   0.49      0    0
+L1 rest              1.00       16    16   100%       9.8   0.15   0.56      0    0
+L2 curb up           1.00       16    16   100%       8.2   0.06   0.98      0    0
+L2 curb top          1.00       16    16   100%      10.0   0.20   0.44      0    0
+L2 curb down         1.00       16    16   100%       1.8   0.27   0.54      0    0
+L2 rest              1.00       16     5    31%      10.4   0.10   0.63      0   11
+L3 curb up           1.00        5     2    40%       9.5   0.04   1.06      0    3
+L3 curb top          1.00        2     2   100%      10.7   0.19   0.47      0    0
+L3 curb down         1.00        2     2   100%       2.3   0.22   0.59      0    0
+L3 rest              1.00        2     0     0%         -   0.08      -      0    2
+L4 curb up           1.00        0     0      -         -      -      -      0    0
+L4 curb top          1.00        0     0      -         -      -      -      0    0
+L4 curb down         1.00        0     0      -         -      -      -      0    0
+L4 rest              1.00        0     0      -         -      -      -      0    0
+L5 curb up           1.00        0     0      -         -      -      -      0    0
+L5 curb top          1.00        0     0      -         -      -      -      0    0
+L5 curb down         1.00        0     0      -         -      -      -      0    0
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 curb up           1.00        0     0      -         -      -      -      0    0
+L6 curb top          1.00        0     0      -         -      -      -      0    0
+L6 curb down         1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder friction
+16 attempts; finished 16; median time 171.2 s; falls 0
+furthest level reached: median L7 of L7 (per attempt: L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7, L7)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.3   0.19   0.42      0    0
+L1 friction          0.80       16    16   100%      20.8   0.19   0.41      0    0
+L2 friction          0.60       16    16   100%      21.1   0.19   0.41      0    0
+L3 friction          0.45       16    16   100%      21.2   0.19   0.41      0    0
+L4 friction          0.35       16    16   100%      21.4   0.19   0.40      0    0
+L5 friction          0.25       16    16   100%      21.2   0.19   0.41      0    0
+L6 friction          0.18       16    16   100%      21.6   0.19   0.41      0    0
+L7 friction          0.12       16    16   100%      22.7   0.18   0.44      0    0
+finish               1.00       16    16   100%      10.8   0.18   0.42      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder slippery_decline
+16 attempts; finished 16; median time 373.4 s; falls 0
+furthest level reached: median L5 of L5 (per attempt: L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5, L5)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.9   0.18   0.44      0    0
+L1 approach          1.00       16    16   100%      55.7   0.05   1.05      0    0
+L1 slippery decline  0.60       16    16   100%      11.0   0.27   0.46      0    0
+L1 rest              1.00       16    16   100%       7.4   0.20   0.47      0    0
+L2 approach          1.00       16    16   100%      55.5   0.05   1.04      0    0
+L2 slippery decline  0.45       16    16   100%      10.9   0.27   0.46      0    0
+L2 rest              1.00       16    16   100%       7.5   0.20   0.47      0    0
+L3 approach          1.00       16    16   100%      55.6   0.05   1.04      0    0
+L3 slippery decline  0.35       16    16   100%      10.8   0.28   0.46      0    0
+L3 rest              1.00       16    16   100%       7.5   0.20   0.47      0    0
+L4 approach          1.00       16    16   100%      52.8   0.06   1.03      0    0
+L4 slippery decline  0.25       16    16   100%       6.9   0.43   0.41      0    0
+L4 rest              1.00       16    16   100%       7.4   0.20   0.47      0    0
+L5 approach          1.00       16    16   100%      52.3   0.06   1.03      0    0
+L5 slippery decline  0.18       16    16   100%       4.3   0.70   0.44      0    0
+L5 rest              1.00       16    16   100%       6.5   0.23   0.46      0    0
+finish               1.00       16    16   100%      10.2   0.19   0.40      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder rough
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L4 of L6 (per attempt: L3, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L5)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.4   0.19   0.42      0    0
+L1 rough             1.00       16    16   100%      20.6   0.19   0.48      0    0
+L1 rest              1.00       16    16   100%       7.8   0.19   0.44      0    0
+L2 rough             1.00       16    16   100%      20.2   0.20   0.69      0    0
+L2 rest              1.00       16    16   100%       7.3   0.21   0.46      0    0
+L3 rough             1.00       16    15    94%      25.8   0.15   1.20      0    1
+L3 rest              1.00       15    15   100%       7.6   0.20   0.53      0    0
+L4 rough             1.00       15     1     7%      46.9   0.04   1.99      0   14
+L4 rest              1.00        1     1   100%       6.9   0.22   0.49      0    0
+L5 rough             1.00        1     0     0%         -   0.05      -      0    1
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 rough             1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder blocks
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L4 of L6 (per attempt: L3, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L5)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.4   0.19   0.45      0    0
+L1 blocks            1.00       16    16   100%      20.8   0.19   0.54      0    0
+L1 rest              1.00       16    16   100%       9.5   0.16   0.54      0    0
+L2 blocks            1.00       16    16   100%      24.0   0.17   0.70      0    0
+L2 rest              1.00       16    16   100%       9.0   0.16   0.63      0    0
+L3 blocks            1.00       16    15    94%      25.0   0.15   0.71      0    1
+L3 rest              1.00       15    15   100%       7.7   0.18   0.66      0    0
+L4 blocks            1.00       15     1     7%      23.4   0.11   0.87      0   14
+L4 rest              1.00        1     1   100%       7.4   0.20   0.62      0    0
+L5 blocks            1.00        1     0     0%         -   0.02      -      0    1
+L5 rest              1.00        0     0      -         -      -      -      0    0
+L6 blocks            1.00        0     0      -         -      -      -      0    0
+L6 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.
+
+Run: astra_O4_trot, ladder wave
+16 attempts; finished 0; median time - s; falls 0
+furthest level reached: median L4 of L5 (per attempt: L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L4, L5, L5, L5, L5, L5)
+
+section                mu  entered  done   rate  median s  speed    CoT  falls  t/o
+start                1.00       16    16   100%      10.8   0.18   0.43      0    0
+L1 wave              1.00       16    16   100%      29.7   0.13   0.66      0    0
+L1 rest              1.00       16    16   100%      10.5   0.14   0.49      0    0
+L2 wave              1.00       16    16   100%      27.0   0.15   0.74      0    0
+L2 rest              1.00       16    16   100%      13.1   0.12   0.58      0    0
+L3 wave              1.00       16    16   100%      28.9   0.14   0.87      0    0
+L3 rest              1.00       16    16   100%      13.9   0.11   0.62      0    0
+L4 wave              1.00       16     5    31%      33.9   0.09   1.01      0   11
+L4 rest              1.00        5     5   100%      12.0   0.12   0.63      0    0
+L5 wave              1.00        5     0     0%         -   0.05      -      0    5
+L5 rest              1.00        0     0      -         -      -      -      0    0
+finish               1.00        0     0      -         -      -      -      0    0
+
+rate: completed / entered;  median s: time in the section of those that got through;  speed: mean forward m/s;  CoT: mechanical cost of transport.
+falls / t/o: attempts that ended in this section by a fall (or leaving the terrain) / by timeout or getting stuck. An attempt ends in the furthest section it had entered, so entered = done + falls + t/o.

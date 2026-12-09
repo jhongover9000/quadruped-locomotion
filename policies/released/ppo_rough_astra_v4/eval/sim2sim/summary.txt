@@ -1,0 +1,31 @@
+Policy: policies/released/ppo_rough_astra_v4
+ONNX: policies/released/ppo_rough_astra_v4/policy.onnx   checkpoint: policies/released/ppo_rough_astra_v4/model.pt
+Robot: astra_stance3   plain MuJoCo 3.11.0 (CPU mj_step), flat ground, nominal model, no randomization, no delay
+Tour: default
+Control 50 Hz, physics 0.005 s, actuator dc_motor (PD + torque-speed clip + power cap in numpy every physics step)
+Observation self-check: PASS, max |diff| 1.19e-07 over 8 states (tol 1e-05)
+ONNX vs PyTorch on the tour's observations: max |diff| 1.07e-06 on 1700 observations
+Total falls: 0   safety trips: 0   control overruns: 0
+
+segment                            command        actual (mean)  rmse xy  rmse wz  falls  trips  knee rms  knee peak  flight %  <3 feet %  diag %  min duty  swing cm
+stand                    +0.00 +0.00 +0.00    -0.00 -0.00 +0.00    0.000    0.001      0      0     6.28        6.29       0.0        0.0   100.0      1.00       nan
+forward 0.5 m/s          +0.50 +0.00 +0.00    +0.47 +0.08 -0.02    0.093    0.060      0      0    10.68       30.00       0.0       98.7    98.7      0.42      11.7
+forward 1.0 m/s          +1.00 +0.00 +0.00    +0.86 +0.34 +0.02    0.382    0.118      0      0    14.87*      30.00      21.3      100.0    86.0      0.29      14.5
+backward 0.5 m/s         -0.50 +0.00 +0.00    -0.51 +0.06 +0.03    0.085    0.139      0      0     9.79       30.00       0.7       98.7    96.7      0.48      11.7
+sideways left 0.4 m/s    +0.00 +0.40 +0.00    -0.01 +0.44 +0.04    0.055    0.119      0      0    11.32       30.00       2.7       97.3    95.3      0.41      14.3
+sideways right 0.4 m/s   +0.00 -0.40 +0.00    +0.07 -0.42 +0.03    0.095    0.156      0      0    11.79       30.00       2.0      100.0    96.0      0.47      11.1
+turn left 1.0 rad/s      +0.00 +0.00 +1.00    -0.06 -0.03 +0.99    0.075    0.068      0      0     9.62       30.00       0.0       98.0    96.7      0.43       6.2
+turn right 1.0 rad/s     +0.00 +0.00 -1.00    +0.04 -0.06 -1.03    0.085    0.091      0      0     9.39       30.00       0.0       98.0    98.0      0.50       8.2
+stand                    +0.00 +0.00 +0.00    -0.00 -0.00 -0.01    0.002    0.007      0      0     6.33        6.41       0.0        0.0   100.0      1.00       nan
+
+Columns: command and actual are vx m/s, vy m/s, wz rad/s (trunk frame); rmse excludes the first 1 s of each segment and after each reset.
+Knee = calf joints, N m, from the applied motor torque at every physics step; rms is the largest over the four legs, peak the largest |torque|.
+* knee RMS above the continuous rating (13.0 N m).
+flight % / <3 feet % = share of control steps (same window as rmse) with fewer than 2 / fewer than 3 feet touching the
+ground (foot geom contacts with the floor or terrain). flight: a walk or a trot keeps 2 feet down (0 %), hopping and
+bounding raise it. <3 feet: two-leg support or less; a trot is near 100 %, a walk with three feet down is low.
+diag % = share of those steps where FL and RR are both down or both up, and FR and RL too (a trot's pattern; all four
+down counts as well, so standing is 100 %). min duty = the lowest per-foot share of those steps with the foot down
+(0-1); a leg held up shows a low value. swing cm = median over the segment's touchdowns of the swing's peak height of
+the foot's lowest point above its previous contact, cm (control-step samples; the swing_height reward's target is 8 cm).
+Safety clamps (joint-steps clamped by limit / by rate): forward 0.5 m/s 1/0; forward 1.0 m/s 179/12; backward 0.5 m/s 27/8; sideways left 0.4 m/s 62/20; sideways right 0.4 m/s 47/1; turn left 1.0 rad/s 13/0; turn right 1.0 rad/s 11/4

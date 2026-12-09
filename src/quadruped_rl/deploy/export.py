@@ -453,6 +453,7 @@ def policy_spec(run_dir: Path, checkpoint: str | Path | None = None,
             "control_dt": physics_dt * decimation,
             "control_hz": 1.0 / (physics_dt * decimation),
             "action_delay_steps_in_training": robot.domain_randomization.get("action_delay_steps"),
+            "action_delay_substeps_in_training": robot.domain_randomization.get("action_delay_substeps"),
         },
         "commands": {
             "lin_vel_x": cmd.get("lin_vel_x"),

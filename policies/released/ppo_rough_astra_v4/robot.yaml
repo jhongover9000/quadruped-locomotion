@@ -1,0 +1,177 @@
+# Robot section of outputs/ppo/rough_velocity/astra_O4_trot/config.yaml: the robot exactly as this policy was trained.
+# Original file: configs/robots/astra_stance3.yaml (may have changed since).
+name: astra_stance3
+model_path: assets/robots/astra/mjcf/astra.xml
+base_body: trunk
+foot_geoms:
+- FR_foot_collision
+- FL_foot_collision
+- RR_foot_collision
+- RL_foot_collision
+foot_sites:
+- FR
+- FL
+- RR
+- RL
+collision_geoms: .*_collision\d*
+base_contact_geoms:
+- trunk_collision
+- trunk_collision2
+- trunk_collision3
+- trunk_collision4
+- trunk_collision5
+undesired_contact_geoms:
+- .*_thigh_collision\d*
+- .*_calf_collision\d*
+joint_names:
+- FR_hip_joint
+- FR_thigh_joint
+- FR_calf_joint
+- FL_hip_joint
+- FL_thigh_joint
+- FL_calf_joint
+- RR_hip_joint
+- RR_thigh_joint
+- RR_calf_joint
+- RL_hip_joint
+- RL_thigh_joint
+- RL_calf_joint
+default_joint_pos:
+- 0.0
+- 0.7679
+- -1.2566
+- 0.0
+- 0.7679
+- -1.2566
+- 0.0
+- 0.7679
+- -1.2566
+- 0.0
+- 0.7679
+- -1.2566
+base_height_nominal: 0.4357
+mass_nominal: 17.0
+actuator:
+  model: dc_motor
+  kp:
+  - 50
+  - 50
+  - 80
+  kd:
+  - 2
+  - 2
+  - 3.2
+  torque_limit:
+  - 30
+  - 30
+  - 30
+  velocity_limit:
+  - 20
+  - 20
+  - 20
+  armature:
+  - 0.015
+  - 0.015
+  - 0.015
+  frictionloss:
+  - 0.5
+  - 0.2
+  - 2.0
+  viscous_damping: null
+  continuous_torque:
+  - 5
+  - 5
+  - 13
+  power_limit_w:
+  - 500
+  - 500
+  - 900
+  efficiency: 0.85
+  params:
+    saturation_effort: 250
+    no_load_speed: 26.4
+domain_randomization:
+  friction:
+  - 0.3
+  - 1.0
+  added_base_mass:
+  - -1.36
+  - 2.72
+  base_com_offset:
+  - -0.035
+  - 0.035
+  kp_scale:
+  - 0.75
+  - 1.1
+  kd_scale:
+  - 0.9
+  - 1.1
+  motor_strength:
+  - 0.9
+  - 1.0
+  frictionloss_range:
+  - - 0.0
+    - 1.0
+  - - 0.0
+    - 1.0
+  - - 1.5
+    - 3.5
+  armature_scale:
+  - 0.5
+  - 1.5
+  encoder_bias: 0.02
+  imu_attitude_bias_deg: 2.0
+  action_delay_steps:
+  - 0
+  - 1
+  push_interval_s:
+  - 5.0
+  - 10.0
+  push_velocity: 0.59
+  reset_joint_pos: 0.3
+  reset_drop_height:
+  - 0.02
+  - 0.05
+  foot_solref_timeconst: null
+  foot_solref_dampratio: null
+  foot_solref_foot_scale: null
+hardware:
+  urdf_joint_names:
+  - FR_j1
+  - FR_j2
+  - FR_j3
+  - FL_j1
+  - FL_j2
+  - FL_j3
+  - RR_j1
+  - RR_j2
+  - RR_j3
+  - RL_j1
+  - RL_j2
+  - RL_j3
+  sign:
+  - 1
+  - -1
+  - 1
+  - -1
+  - -1
+  - 1
+  - 1
+  - -1
+  - 1
+  - -1
+  - -1
+  - 1
+  offset:
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927
+  - 0
+  - 1.5707963
+  - 3.1415927

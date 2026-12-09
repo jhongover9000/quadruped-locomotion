@@ -80,11 +80,14 @@ def available(group: str) -> list[str]:
 
 
 def set_dotted(cfg: dict, key: str, value: Any) -> None:
-    """Set ``cfg["a"]["b"]["c"] = value`` for ``key="a.b.c"``, creating dicts on the way."""
+    """Set ``cfg["a"]["b"]["c"] = value`` for ``key="a.b.c"``, creating dicts on the way
+    (also in place of a null entry, e.g. ``clipped_stop: null``)."""
     node = cfg
     *parents, leaf = key.split(".")
     for part in parents:
-        node = node.setdefault(part, {})
+        if node.get(part) is None:
+            node[part] = {}
+        node = node[part]
     node[leaf] = value
 
 

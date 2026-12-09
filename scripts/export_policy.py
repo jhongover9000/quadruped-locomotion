@@ -186,7 +186,10 @@ def model_card(name: str, spec: dict, evals: list[dict], sim2sim: dict | None,
         "",
         f"- Policy rate: **{timing['control_hz']:.0f} Hz** (control dt {timing['control_dt']:g} s = "
         f"physics dt {timing['physics_dt']:g} s x decimation {timing['decimation']}). Training "
-        f"randomized a command delay of {timing['action_delay_steps_in_training']} control steps.",
+        "randomized a command delay of "
+        + (f"{timing['action_delay_substeps_in_training']} physics steps."
+           if timing.get("action_delay_substeps_in_training") is not None else
+           f"{timing['action_delay_steps_in_training']} control steps."),
         f"- Commands: vx in {cmd['lin_vel_x']} m/s, vy in {cmd['lin_vel_y']} m/s, wz in "
         f"{cmd['ang_vel_z']} rad/s, trunk frame.",
         "- Frames: trunk frame x forward, y left, z up. The gyro must be rotated into it.",

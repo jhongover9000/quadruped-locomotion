@@ -322,6 +322,126 @@ def test_make_velocity_command_ramp_config():
     assert flat["ramp_lin_acc"] is None and flat["ramp_ang_acc"] is None
 
 
+SLOW = {"lin_vel_x": [-0.2, 0.3], "lin_vel_y": [-0.15, 0.15], "ang_vel_z": [-0.5, 0.5]}
+FULL = {"lin_vel_x": [-0.3, 0.6], "lin_vel_y": [-0.25, 0.25], "ang_vel_z": [-0.8, 0.8]}
+
+
+def test_make_velocity_command_slow_mix_config():
+    from mjlab.tasks.velocity.mdp import UniformVelocityCommandCfg
+
+    from quadruped_rl.envs.commands import (
+        MixedVelocityCommandCfg,
+        RampedVelocityCommandCfg,
+        make_velocity_command,
+    )
+
+    # off (absent, 0, or 0 with ranges): today's classes, no extra fields set
+    for cfg in (FULL, {**FULL, "slow_fraction": 0.0}, {**FULL, "slow_fraction": 0, "slow_ranges": SLOW},
+                {**FULL, "slow_fraction": None, "slow_ranges": None}):
+        assert type(make_velocity_command(cfg)) is UniformVelocityCommandCfg
+    ramped = make_velocity_command({**FULL, "ramp_lin_acc": 0.4, "slow_fraction": 0.0})
+    assert type(ramped) is RampedVelocityCommandCfg and ramped.slow_fraction == 0.0
+    # on: alone, and with the ramp
+    c = make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": SLOW})
+    assert type(c) is MixedVelocityCommandCfg
+    assert c.slow_fraction == 0.5 and c.ranges.lin_vel_x == (-0.3, 0.6)
+    assert c.slow_ranges == {"lin_vel_x": (-0.2, 0.3), "lin_vel_y": (-0.15, 0.15), "ang_vel_z": (-0.5, 0.5)}
+    c = make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": SLOW, "ramp_lin_acc": 0.4})
+    assert type(c) is RampedVelocityCommandCfg and c.slow_fraction == 0.5 and c.ramp_lin_acc == 0.4
+    assert make_velocity_command({**FULL, "slow_fraction": 1.0, "slow_ranges": SLOW}).slow_fraction == 1.0
+    # validation
+    for bad in (-0.1, 1.5):
+        with pytest.raises(ValueError, match=r"slow_fraction must be in \[0, 1\]"):
+            make_velocity_command({**FULL, "slow_fraction": bad, "slow_ranges": SLOW})
+    with pytest.raises(ValueError, match="slow_ranges .* is required"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5})
+    with pytest.raises(TypeError, match="slow_ranges must map"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": [[-0.2, 0.3]]})
+    with pytest.raises(ValueError, match="slow_ranges.ang_vel_z must be"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5,
+                               "slow_ranges": {k: v for k, v in SLOW.items() if k != "ang_vel_z"}})
+    with pytest.raises(ValueError, match="slow_ranges.lin_vel_x .* inside commands.lin_vel_x"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": {**SLOW, "lin_vel_x": [-0.4, 0.3]}})
+    with pytest.raises(ValueError, match="slow_ranges.lin_vel_y .* inside"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": {**SLOW, "lin_vel_y": [0.1, -0.1]}})
+    with pytest.raises(ValueError, match="unknown keys"):
+        make_velocity_command({**FULL, "slow_fraction": 0.5, "slow_ranges": {**SLOW, "heading": [0, 1]}})
+    flat = load_group("tasks", "flat_velocity")["commands"]
+    assert flat["slow_fraction"] == 0.0 and flat["slow_ranges"] is None
+
+
+def _command_term(cmd_cfg: dict, num_envs: int):
+    """The command term built from ``make_velocity_command`` on a CPU stand-in env."""
+    from quadruped_rl.envs.commands import make_velocity_command
+
+    data = SimpleNamespace(heading_w=torch.zeros(num_envs))
+    env = SimpleNamespace(num_envs=num_envs, device="cpu", step_dt=0.02,
+                          scene={"robot": SimpleNamespace(data=data)})
+    return make_velocity_command(cmd_cfg).build(env)
+
+
+def _inside(cmd: torch.Tensor, ranges: dict) -> torch.Tensor:
+    ok = torch.ones(cmd.shape[0], dtype=torch.bool)
+    for axis, key in enumerate(("lin_vel_x", "lin_vel_y", "ang_vel_z")):
+        lo, hi = ranges[key]
+        ok &= (cmd[:, axis] >= lo) & (cmd[:, axis] <= hi)
+    return ok
+
+
+def test_slow_mix_resample():
+    torch.manual_seed(0)
+    n, rounds = 400, 25
+    ids = torch.arange(n)
+    # slow_fraction 0.5: P(inside the slow box) = 0.5 + 0.5 * (0.5/0.9) (0.3/0.5) (1.0/1.6)
+    term = _command_term({**FULL, "slow_fraction": 0.5, "slow_ranges": SLOW}, n)
+    expected = 0.5 + 0.5 * (0.5 / 0.9) * (0.3 / 0.5) * (1.0 / 1.6)
+    inside = []
+    for _ in range(rounds):
+        term._resample_command(ids)
+        cmd = term.vel_command_b
+        assert _inside(cmd, FULL).all()
+        inside.append(_inside(cmd, SLOW).float().mean().item())
+    assert sum(inside) / rounds == pytest.approx(expected, abs=0.02)
+    # slow_fraction 1: every draw from the slow ranges; 0: the full ranges (as mjlab's class)
+    every = _command_term({**FULL, "slow_fraction": 1.0, "slow_ranges": SLOW}, n)
+    every._resample_command(ids)
+    assert _inside(every.vel_command_b, SLOW).all()
+    off = _command_term({**FULL, "slow_fraction": 0.0, "slow_ranges": SLOW, "ramp_lin_acc": 0.4}, n)
+    off._resample_command(ids)
+    full_only = 1.0 - (0.5 / 0.9) * (0.3 / 0.5) * (1.0 / 1.6)       # P(outside the slow box)
+    outside = (~_inside(off.vel_command_b, SLOW)).float().mean().item()
+    assert outside == pytest.approx(full_only, abs=0.06)
+    # the same random stream gives the same commands as mjlab's class when off
+    from mjlab.tasks.velocity.mdp.velocity_command import UniformVelocityCommand
+    torch.manual_seed(1)
+    off._resample_command(ids)
+    a = off.vel_command_b.clone()
+    torch.manual_seed(1)
+    UniformVelocityCommand._resample_command(off, ids)
+    torch.testing.assert_close(off.vel_command_b, a)
+
+
+def test_slow_mix_keeps_standing_and_heading_envs():
+    torch.manual_seed(0)
+    n = 400
+    ids = torch.arange(n)
+    term = _command_term({**FULL, "slow_fraction": 0.5, "slow_ranges": SLOW, "standing_fraction": 0.3,
+                          "heading_fraction": 0.5, "heading_stiffness": 1.0}, n)
+    for _ in range(10):
+        term._resample_command(ids)
+        stand, heading = term.is_standing_env.clone(), term.is_heading_env.clone()
+        assert 0.2 < stand.float().mean() < 0.4 and 0.4 < heading.float().mean() < 0.6
+        term._update_command(None)
+        cmd = term.vel_command_b
+        assert torch.all(cmd[stand] == 0.0)                              # standing envs stand
+        # heading envs: wz = stiffness * heading error, clipped to the FULL ang_vel_z range
+        h = heading & ~stand
+        err = torch.remainder(term.heading_target[h] + math.pi, 2 * math.pi) - math.pi
+        torch.testing.assert_close(cmd[h, 2], err.clamp(-0.8, 0.8))
+        assert (cmd[h, 2].abs() > 0.5).any()                             # not the slow wz range
+        assert _inside(cmd[~stand], FULL).all()
+
+
 def test_evaluation_turns_the_ramp_off():
     from quadruped_rl.envs.backends.mujoco_cpu import flat_task
     from quadruped_rl.evaluation.rollout import eval_task
@@ -633,6 +753,208 @@ def test_astra_o5_tall_preset():
     assert r["torques_rated"].weight == trot.rewards["torques_rated"].weight
     assert {n: t.params for n, t in tall.curriculum.items()} == \
         {n: t.params for n, t in trot.curriculum.items()}
+
+
+def test_astra_o6_posture_preset():
+    preset_5, task_5, _, tall = _preset_env_cfg("astra_O5_tall")
+    preset, task, _, post = _preset_env_cfg("astra_O6_posture")
+    assert preset["robot"] == preset_5["robot"] == "astra_stance4"
+    assert preset["algo_set"] == preset_5["algo_set"] == {"max_iterations": 1500, "save_interval": 50}
+    assert set(post.events) == set(tall.events)
+    # rewards: the stance over-bend cost, a stronger tilt cost, the stumble cost
+    r = post.rewards
+    assert r["knee_overbend"].weight == -0.5
+    assert r["knee_overbend"].params["max_bend"] == 1.35
+    assert task["reward_params"]["knee_max_bend"] == 1.35
+    # calves in FL FR RL RR order (astra joints: FR, FL, RR, RL)
+    assert r["knee_overbend"].params["joint_ids"] == [5, 2, 11, 8]
+    assert r["flat_orientation"].weight == -2.5 and tall.rewards["flat_orientation"].weight == -0.2
+    assert r["feet_stumble"].weight == -0.5 and r["feet_stumble"].params == {"ratio": 2.0}
+    assert "knee_overbend" not in tall.rewards and "feet_stumble" not in tall.rewards
+    new = ("knee_overbend", "flat_orientation", "feet_stumble")
+    assert {n: (t.weight, t.params) for n, t in r.items() if n not in new} == \
+        {n: (t.weight, t.params) for n, t in tall.rewards.items() if n not in new}
+    assert {k: v for k, v in task["reward_params"].items() if k != "knee_max_bend"} == \
+        {k: v for k, v in task_5["reward_params"].items() if k != "knee_max_bend"}
+    # ramps: knee_overbend and feet_stumble as O4's penalties, flat_orientation not ramped
+    ramp = {"start_steps": 2400, "end_steps": 12000, "start_scale": 0.25}
+    assert task["reward_ramps"]["knee_overbend"] == task["reward_ramps"]["feet_stumble"] == ramp
+    assert "flat_orientation" not in task["reward_ramps"]
+    assert {n: t.params for n, t in post.curriculum.items()
+            if n not in ("ramp_knee_overbend", "ramp_feet_stumble")} == \
+        {n: t.params for n, t in tall.curriculum.items()}
+    assert post.curriculum["ramp_knee_overbend"].params["reward_name"] == "knee_overbend"
+    assert post.curriculum["ramp_feet_stumble"].params["reward_name"] == "feet_stumble"
+    # commands: O5's full ranges, half of each resample from the team's slow range
+    c = task["commands"]
+    assert (c["lin_vel_x"], c["lin_vel_y"], c["ang_vel_z"]) == ([-0.3, 0.6], [-0.25, 0.25], [-0.8, 0.8])
+    assert c["slow_fraction"] == 0.5
+    assert c["slow_ranges"] == {"lin_vel_x": [-0.2, 0.3], "lin_vel_y": [-0.15, 0.15], "ang_vel_z": [-0.5, 0.5]}
+    mix = ("slow_fraction", "slow_ranges")
+    assert {k: v for k, v in c.items() if k not in mix} == \
+        {k: v for k, v in task_5["commands"].items() if k not in mix}
+    twist = post.commands["twist"]
+    assert twist.slow_fraction == 0.5 and twist.ramp_lin_acc == tall.commands["twist"].ramp_lin_acc
+    assert twist.ranges == tall.commands["twist"].ranges
+    # everything else is O5's
+    others = ("rewards", "reward_params", "reward_ramps", "commands")
+    assert {k: v for k, v in task.items() if k not in others} == \
+        {k: v for k, v in task_5.items() if k not in others}
+
+
+# ---- phase P: stance ablation from J (docs/specs/p_stance_ablation.md) ---------------
+
+J_SAVED = ROOT / "outputs" / "ppo" / "rough_velocity" / "astra_J_rough_s0" / "config.yaml"
+POSE_KEYS = ("name", "default_joint_pos", "base_height_nominal")
+# Task keys added since J's run (11-26), at values that leave J's behaviour as it was
+# (heading_stiffness is unused at heading_fraction 0).
+P1_NEUTRAL_NEW = {
+    "commands.heading_fraction": 0.0, "commands.heading_stiffness": 1.0,
+    "commands.ramp_lin_acc": None, "commands.ramp_ang_acc": None,
+    "commands.slow_fraction": 0.0, "commands.slow_ranges": None,
+    "curriculum.promote_rule": "distance",
+    "reward_params.min_command": 0.1, "reward_params.air_time_min_command": None,
+    "reward_params.air_time_max_bonus": None, "reward_params.torques_rated_ref": None,
+}
+# New reward_params read only by a new term (the value), which must have weight 0
+P1_ZERO_TERM_PARAMS = {
+    "reward_params.knee_max_bend": "knee_overbend",
+    "reward_params.gait_sync_std": "gait_sync", "reward_params.gait_sync_max_err": "gait_sync",
+    "reward_params.air_time_variance_max": "air_time_variance",
+    "reward_params.long_swing_max_air": "long_swing",
+    "reward_params.support_min_feet": "low_support",
+    "reward_params.swing_height_target": "swing_height",
+}
+# Algorithm keys added since J's run, at values that leave its training as it was
+P1_ALGO_NEUTRAL_NEW = {"clipped_stop": None}
+P3_KEYS = {
+    "reward_params.tracking_sigma": 0.05,
+    "reward_params.min_command": 0.03,
+    "reward_params.air_time_min_command": 0.1,
+    "rewards.stand_still": -0.5,
+    "rewards.stand_feet_load": 0.5,
+    "commands.standing_fraction": 0.2,
+    "commands.slow_fraction": 0.5,
+    "commands.slow_ranges": {"lin_vel_x": [-0.2, 0.3], "lin_vel_y": [-0.15, 0.15], "ang_vel_z": [-0.5, 0.5]},
+}
+
+
+def _j_saved() -> dict:
+    from quadruped_rl.utils.config import parse_yaml
+
+    if not J_SAVED.exists():
+        pytest.skip(f"{J_SAVED.relative_to(ROOT)} is absent: J's saved config is the reference "
+                    "for phase P (the run is not on this machine)")
+    return parse_yaml(J_SAVED.read_text())
+
+
+def _flatten(d: dict, prefix: str = "") -> dict:
+    """{"a": {"b": 1}} -> {"a.b": 1}; empty dicts and non-dicts are leaves."""
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict) and v:
+            out.update(_flatten(v, f"{prefix}{k}."))
+        else:
+            out[f"{prefix}{k}"] = v
+    return out
+
+
+def _preset_algo_task(name: str) -> tuple[dict, dict, dict]:
+    preset = load_preset(name)
+    algo = apply_dotted(load_group("algorithms", preset["algo"]), preset.get("algo_set"))
+    return preset, algo, apply_dotted(load_group("tasks", preset["task_name"]), preset["task"])
+
+
+def test_astra_stance4_j_is_js_robot():
+    saved = _j_saved()["robot"]
+    robot = load_group("robots", "astra_stance4_j")
+    # J's robot as its run saved it, field by field, apart from the name and the pose
+    assert {k: v for k, v in robot.items() if k not in POSE_KEYS} == \
+        {k: v for k, v in saved.items() if k not in POSE_KEYS}
+    assert saved["name"] == "astra_stance2" and robot["name"] == "astra_stance4_j"
+    stance4 = load_group("robots", "astra_stance4")
+    assert robot["default_joint_pos"] == stance4["default_joint_pos"] == [0.0, 0.65, -1.10] * 4
+    assert robot["base_height_nominal"] == stance4["base_height_nominal"] == pytest.approx(0.4592)
+    r = load_robot("astra_stance4_j")
+    assert r.actuator.power_limit_w is None and r.actuator.continuous_torque == [5.0] * 12
+    assert r.actuator.params["no_load_speed"] == [22.6] * 12
+    assert not {"reset_joint_pos", "reset_drop_height", "imu_attitude_bias_deg"} & set(r.domain_randomization)
+    assert not any(k.startswith("foot_solref") for k in r.domain_randomization)
+
+
+def test_astra_p1_stance_preset_is_j():
+    j = _j_saved()
+    preset, algo, task = _preset_algo_task("astra_P1_stance")
+    assert preset["robot"] == "astra_stance4_j" and preset["algo"] == "ppo"
+    assert preset["task_name"] == j["task"]["name"] == "rough_velocity"
+    # algo: J's, apart from 1500 iterations and checkpoints every 50
+    assert preset["algo_set"] == {"max_iterations": 1500, "save_interval": 50}
+    others = ("max_iterations", "save_interval")
+    assert {k: v for k, v in algo.items() if k not in others and k in j["algo"]} == \
+        {k: v for k, v in j["algo"].items() if k not in others}
+    for key in set(algo) - set(j["algo"]):                  # new since J's run: must be off
+        assert key in P1_ALGO_NEUTRAL_NEW, f"new algo key {key} = {algo[key]!r}: not known to be neutral"
+        assert algo[key] == P1_ALGO_NEUTRAL_NEW[key], key
+    # task: J's, apart from the band (shifted by the nominal difference) and new neutral keys
+    saved, now = _flatten(j["task"]), _flatten(task)
+    band_j, band = saved.pop("reward_params.base_height_band"), now.pop("reward_params.base_height_band")
+    shift = load_robot("astra_stance4_j").base_height_nominal - j["robot"]["base_height_nominal"]
+    assert band == [0.4084, 0.4484]
+    assert band == pytest.approx([b + shift for b in band_j], abs=1e-4)
+    assert set(saved) <= set(now), f"keys gone since J's run: {sorted(set(saved) - set(now))}"
+    drifted = {k: (saved[k], now[k]) for k in saved if now[k] != saved[k]}
+    assert not drifted, f"drifted from J's saved config (J, now): {drifted}; pin them in astra_P1_stance"
+    for key in set(now) - set(saved):
+        if key.startswith("rewards."):
+            assert now[key] == 0, f"new term {key} has weight {now[key]}"
+        elif key in P1_ZERO_TERM_PARAMS:
+            assert now[f"rewards.{P1_ZERO_TERM_PARAMS[key]}"] == 0, key
+        else:
+            assert key in P1_NEUTRAL_NEW, f"new key {key} = {now[key]!r}: not known to be neutral"
+            assert now[key] == P1_NEUTRAL_NEW[key], key
+
+
+def test_astra_p2_robot_preset():
+    p1, algo1, task1 = _preset_algo_task("astra_P1_stance")
+    p2, algo2, task2 = _preset_algo_task("astra_P2_robot")
+    assert p2["robot"] == "astra_stance4" and p1["robot"] == "astra_stance4_j"
+    assert (p2["algo"], p2["task_name"], algo2) == (p1["algo"], p1["task_name"], algo1)
+    f1, f2 = _flatten(task1), _flatten(task2)
+    assert f1.pop("reward_params.torques_rated_ref") is None
+    assert f2.pop("reward_params.torques_rated_ref") == [5, 5, 5]
+    assert f2 == f1
+    # same pose and nominal, so P1's band still fits
+    r4, r4j = load_robot("astra_stance4"), load_robot("astra_stance4_j")
+    assert r4.default_joint_pos == r4j.default_joint_pos
+    assert r4.base_height_nominal == r4j.base_height_nominal
+    # torques_rated divides by 5 N m on every joint in both (J's knee penalty)
+    _, _, _, cfg1 = _preset_env_cfg("astra_P1_stance")
+    _, _, _, cfg2 = _preset_env_cfg("astra_P2_robot")
+    assert cfg1.rewards["torques_rated"].params["tau_ref"] == [5.0] * 12
+    assert cfg2.rewards["torques_rated"].params["tau_ref"] == [5.0] * 12
+    assert cfg2.rewards["torques_rated"].weight == cfg1.rewards["torques_rated"].weight
+
+
+def test_astra_p3_slow_preset():
+    p2, algo2, task2 = _preset_algo_task("astra_P2_robot")
+    p3, algo3, task3 = _preset_algo_task("astra_P3_slow")
+    assert (p3["robot"], p3["algo"], p3["task_name"], algo3) == \
+        (p2["robot"], p2["algo"], p2["task_name"], algo2)
+    # P2 plus exactly the listed keys
+    assert set(p3["task"]) - set(p2["task"]) == set(P3_KEYS)
+    assert task3 == apply_dotted(task2, P3_KEYS)
+    # the slow range sits inside J's full ranges, which are kept
+    c = task3["commands"]
+    assert (c["lin_vel_x"], c["lin_vel_y"], c["ang_vel_z"]) == ([-1.0, 1.0], [-0.5, 0.5], [-1.0, 1.0])
+    for k, (lo, hi) in c["slow_ranges"].items():
+        assert c[k][0] <= lo < hi <= c[k][1], k
+    _, _, _, cfg = _preset_env_cfg("astra_P3_slow")
+    r = cfg.rewards
+    assert r["stand_still"].weight == -0.5 and r["stand_feet_load"].weight == 0.5
+    assert r["stand_still"].params["min_command"] == 0.03
+    assert r["feet_air_time"].params["min_command"] == 0.1        # J's air-time gate
+    assert r["track_lin_vel_xy"].params["sigma"] == 0.05
+    assert cfg.commands["twist"].slow_fraction == 0.5
 
 
 def test_torques_rated_tau_ref():

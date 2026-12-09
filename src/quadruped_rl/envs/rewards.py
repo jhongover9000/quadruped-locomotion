@@ -33,6 +33,8 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
     base_height_band    (max(0, lo - h) + max(0, h - hi))^2      body height in a band,
                         h = base z - mean lowest z of the feet in contact (all feet if none)
     knee_bend           sum_calf max(0, b - |q_calf|)           straight-legged walking
+    knee_overbend       sum over feet in contact of max(0, |q_calf| - b) for that leg's calf
+                        (swing legs never pay; standing too)    a crouched, knee-forward stance
     torques_rated       sum_j (tau_j / tau_ref,j)^2             effort against each motor's
                         continuous (thermal) rating, else its torque limit
     torque_rate         sum_j ((tau_j,t - tau_j,t-1) / tau_ref,j)^2   torque jitter, in
@@ -264,6 +266,35 @@ def knee_bend(env, joint_ids: list[int], min_bend: float) -> torch.Tensor:
     """Hinge on knee flexion: penalize calves bent less than min_bend (|q_calf| < b)."""
     q = _robot(env).joint_pos[:, joint_ids]
     return torch.sum((min_bend - torch.abs(q)).clamp(min=0.0), dim=1)
+
+
+def calf_joint_ids_by_leg(joint_names) -> list[int]:
+    """Indices of the calf joints in LEGS order (FL, FR, RL, RR), matched by leg name."""
+    calves = calf_joint_ids(joint_names)
+    legs = leg_index([joint_names[i] for i in calves])
+    return [calves[legs[leg]] for leg in LEGS]
+
+
+def knee_overbend_kernel(q_calf: torch.Tensor, contact: torch.Tensor,
+                         max_bend: float) -> torch.Tensor:
+    """sum over legs of contact * max(0, |q_calf| - max_bend). [N, 4] each, same leg order."""
+    return torch.sum(contact * (torch.abs(q_calf) - max_bend).clamp(min=0.0), dim=1)
+
+
+def knee_overbend(env, joint_ids: list[int], max_bend: float,
+                  sensor_name: str = "feet_contact") -> torch.Tensor:
+    """Hinge on knee flexion of the stance legs: penalize calves of feet in contact bent past
+    max_bend (|q_calf| > b). joint_ids: the calves in LEGS order (calf_joint_ids_by_leg); the
+    sensor's feet are matched to legs by name, so the two orders never need to agree."""
+    sensor = env.scene[sensor_name]
+
+    def build():
+        legs = leg_index(sensor.primary_names)
+        return torch.tensor([legs[leg] for leg in LEGS], dtype=torch.long, device=env.device)
+
+    feet = _cached(env, ("legs_order", sensor_name), build)
+    contact = (sensor.data.found[:, feet] > 0).float()
+    return knee_overbend_kernel(_robot(env).joint_pos[:, joint_ids], contact, max_bend)
 
 
 def _standing(env, command_name: str, min_command: float) -> torch.Tensor:
@@ -561,6 +592,7 @@ NEEDS_SENSOR = {
     "air_time_variance": "feet_contact",
     "long_swing": "feet_contact",
     "swing_height": "feet_contact",
+    "knee_overbend": "feet_contact",
 }
 
 

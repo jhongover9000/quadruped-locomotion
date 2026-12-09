@@ -1,0 +1,32 @@
+# astra_P1_stance: astra_J_rough with only the default pose changed, to astra_stance4's
+# (12-09, docs/specs/p_stance_ablation.md). Phase P, step 1 of 3.
+#
+# Why. No O variant isolates the stance: astra_O_hw changed the stance together with rewards
+# (tracking_sigma, min_command, standing terms, band, a ~7x weaker knee penalty through
+# continuous_torque 13), commands (0.3 m/s cap) and randomization, and O2-O6 inherit all of it.
+# J (astra_J_rough_s0) is still the smoothest walker. Phase P adds the team's requests back to J
+# one group at a time, so if something breaks we know which group did it (user, 12-09):
+#   P1 (this): the stance only. P2 (astra_P2_robot): + the team's robot model and
+#   randomization. P3 (astra_P3_slow): + the slow-speed and standing requests.
+#   - robot astra_stance4_j: J's robot exactly as its run saved it (actuator, randomization,
+#     rigid ground) with astra_stance4's pose (hip 0, thigh 0.65, calf -1.10; feet 452 mm apart,
+#     reachable from the team's pose) and base_height_nominal 0.4592.
+#   - base_height_band shifted by the nominal difference, 0.4592 - 0.4808 = -0.0216:
+#     J's [0.43, 0.47] -> [0.4084, 0.4484], so the legs bend as much as in J.
+#   - 1500 iterations (J is compared at model_1500.pt), checkpoints every 50.
+# Rewards, commands, terrain, curriculum, observations and action are J's. The task resolved
+# from this preset was diffed against J's saved config.yaml on 12-09: no existing key has
+# drifted from J's value since 11-26 (only new keys, at their neutral defaults: zero-weight
+# terms and their params, slow_fraction 0, heading_fraction 0, no command ramp,
+# promote_rule distance, min_command 0.1, air_time_min_command null, torques_rated_ref null),
+# so nothing needs pinning. tests/test_hw_retrain.py keeps checking it; pin here any key
+# that drifts later.
+#   python scripts/train.py --algo ppo --preset astra_P1_stance
+inherit: experiments/astra_J_rough.yaml
+algo: ppo
+robot: astra_stance4_j
+algo_set:
+  max_iterations: 1500
+  save_interval: 50
+task:
+  reward_params.base_height_band: [0.4084, 0.4484]   # m, J's [0.43, 0.47] - 0.0216 (nominal 0.4592 vs 0.4808)

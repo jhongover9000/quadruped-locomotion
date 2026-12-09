@@ -21,7 +21,8 @@ status.json. Watch progress live with:  tensorboard --logdir outputs
 records the absolute end (the checkpoint's iteration + --max-iterations), so --continue-run
 works on a resumed run too, and status.json counts to that end.
 --continue-run picks an interrupted run up in place, with its saved config, and trains
-only what is left of its max_iterations (used by the cluster pipeline in hpc/).
+only what is left of its max_iterations (used by the cluster pipeline in hpc/). A run that
+a stop rule ended (PPO's clipped_stop: status.json "stopped") is finished and not continued.
 
 --preset NAME loads configs/experiments/NAME.yaml: task overrides (dotted keys, as with
 --set) plus optional default task_name / robot / algo and algorithm overrides (algo_set).
@@ -66,8 +67,12 @@ def default_device() -> str:
     return "cuda:0" if torch.cuda.is_available() else "cpu"
 
 
-def write_status(run_dir: Path, agent_cls, target: int, started: float, error: str | None = None) -> dict:
-    """status.json: how far the run got. The cluster pipeline reads ``finished``."""
+def write_status(run_dir: Path, agent_cls, target: int, started: float, error: str | None = None,
+                 stopped: str | None = None) -> dict:
+    """status.json: how far the run got. The cluster pipeline reads ``finished``.
+
+    ``stopped``: why the run ended before its target by a stop rule (PPO's clipped_stop). Such
+    a run counts as finished, so queues and --continue-run do not restart it."""
     from quadruped_rl.algorithms.checkpoints import checkpoint_number, list_checkpoints
 
     ckpts = list_checkpoints(run_dir, agent_cls.checkpoint_patterns)
@@ -75,7 +80,8 @@ def write_status(run_dir: Path, agent_cls, target: int, started: float, error: s
     status = {
         "iteration": done, "target_iterations": target,
         # rsl_rl numbers its last checkpoint target - 1.
-        "finished": error is None and done >= target - 1,
+        "finished": error is None and (stopped is not None or done >= target - 1),
+        "stopped": stopped,
         "latest_checkpoint": str(ckpts[-1]) if ckpts else None,
         "last_session_hours": round((time.time() - started) / 3600.0, 3),
         "updated": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -148,6 +154,13 @@ def main() -> None:
     resume, iterations = args.resume, None
     if args.continue_run is not None:
         run_dir = args.continue_run.resolve()
+        try:
+            stopped = json.loads((run_dir / "status.json").read_text()).get("stopped")
+        except (OSError, ValueError):
+            stopped = None
+        if stopped:
+            print(f"{run_dir} was ended by a stop rule ({stopped}): nothing to continue.")
+            return
         with open(run_dir / "config.yaml", encoding="utf-8") as f:
             resolved = yaml.safe_load(f)
         algo_cfg, task_cfg = resolved["algo"], resolved["task"]
@@ -237,10 +250,12 @@ def main() -> None:
     except BaseException as e:
         write_status(run_dir, agent_cls, target, started, error=f"{type(e).__name__}: {e}")
         raise
-    status = write_status(run_dir, agent_cls, target, started)
+    stopped = getattr(agent, "stopped", None)
+    status = write_status(run_dir, agent_cls, target, started, stopped=stopped)
     plot_curves(run_dir)
-    print(f"{'Finished' if status['finished'] else 'Stopped'} at iteration "
-          f"{status['iteration']}/{target}. Run directory: {run_dir}")
+    what = (f"Stopped early ({stopped})" if stopped else
+            "Finished" if status["finished"] else "Stopped")
+    print(f"{what} at iteration {status['iteration']}/{target}. Run directory: {run_dir}")
 
 
 if __name__ == "__main__":

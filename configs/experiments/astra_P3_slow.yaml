@@ -1,0 +1,28 @@
+# astra_P3_slow: astra_P2_robot with the team's slow-speed and standing requests (12-09,
+# docs/specs/p_stance_ablation.md). Phase P, step 3 of 3.
+#
+# Why. P2 is J with the team's stance, robot model and randomization. P3 adds what the team
+# asked for at slow speed and standing (as astra_O_hw had them), so a change between P2 and P3
+# is these settings':
+#   - tracking_sigma 0.05 (J 0.25): tracking pays for small velocity errors, which matter at
+#     0.05-0.3 m/s.
+#   - min_command 0.03 (J 0.1): commands down to 0.03 m/s mean "move", not "stand".
+#   - air_time_min_command 0.1: feet_air_time (and low_support, weight 0 here) keep J's 0.1 m/s
+#     gate. O_hw without it held legs up at slow speed.
+#   - stand_still -0.5 and stand_feet_load 0.5, standing_fraction 0.2 (J 0.1): hold the default
+#     pose on all four feet under a zero command.
+#   - slow command mix: at every resample half of the envs draw from the team's slow range
+#     (vx [-0.2, 0.3], vy [-0.15, 0.15], wz [-0.5, 0.5]) inside J's full ranges (vx [-1, 1],
+#     vy [-0.5, 0.5], wz [-1, 1], kept).
+# Everything else is P2's.
+#   python scripts/train.py --algo ppo --preset astra_P3_slow
+inherit: experiments/astra_P2_robot.yaml
+task:
+  reward_params.tracking_sigma: 0.05
+  reward_params.min_command: 0.03          # m/s, rad/s: below this the command means "stand"
+  reward_params.air_time_min_command: 0.1  # m/s: feet_air_time's gate stays J's 0.1
+  rewards.stand_still: -0.5
+  rewards.stand_feet_load: 0.5
+  commands.standing_fraction: 0.2
+  commands.slow_fraction: 0.5
+  commands.slow_ranges: {lin_vel_x: [-0.2, 0.3], lin_vel_y: [-0.15, 0.15], ang_vel_z: [-0.5, 0.5]}
