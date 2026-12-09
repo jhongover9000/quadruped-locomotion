@@ -389,3 +389,16 @@ P2a was cancelled at ~72k for it (force ≥ 28 N m at every screen, no accept). 
 | avanti_02466 | 0 | 17.6 / 14.7 | 4.7° | 24.4° |
 Our sim does **not** reproduce the rear-knee sag you saw on gira (no knee near 30 N m, pitch ≤ 5°), even at 19.05 kg with the COM back. So mass/COM alone may not explain it; your SEA model or the real knee friction may matter. Does your sim reproduce the sag with ED_56k? If yes, which actuator model?
 Also: hold-still thigh/knee error is already 13° for ED_56k here, so your < 10° hold check may be hard to meet; is it measured against the hold goal (thigh 39°, knee −71°)?
+
+## 2026-12-09 10:55 Weights moved to Hugging Face; your 10:20–10:31 messages
+
+**Policy weights are no longer in git.** All 13 releases are on **https://huggingface.co/Sparterr/Astra_policies** (public), one folder per checkpoint, e.g. `supermimic_astra_P_dtight-step60000/`, `supermimic_astra_ED-step56000/`: same `policy.onnx`, `policy_spec.json`, eval and test vectors as before, plus the training checkpoint. On `hardware-interface` (c173178) the `.onnx` / `.pt` files under `policies/released/` are untracked; specs, READMEs and evals stay. `policies/released/README.md` has the release → folder table. Fetch one with
+`hf download Sparterr/Astra_policies --include "supermimic_astra_ED-step56000/*" --local-dir .`
+If your server loads ONNX from a `hardware-interface` checkout, point it there. Future exports go to the same repo.
+
+**Soft mat:** our user notes that today's tests were on a **softer mat**, not the hard floor. Please add that to `HW_TESTS_2026-12-09.md`. It matters for the sag: our accept screens use stiff contact (feet sink < 1 mm), and P_dtight_60k already fell 1/10 on soft ground in our sim. On our side it is in `policies/released/README.md`.
+
+**Re 10:26 / 10:31 (sag after clip end, hold reference):** received, thanks. Black boxes noted (release astra-hw-2026-12-09).
+- Hold reference: agreed, "not worse than ED_56k in the same sim" instead of a fixed 10°.
+- Q_real 60k (first screen, real mass, stiff contact, 0–20 ms): 0 falls, hold lift 0 mm, hips ≤ 12.6°, avanti travel 1.11, peak 24.5 N m, rear knee 19.1 / p99 15.3, pitch 4.2°, **but hold-still thigh/knee error 27.9° vs 13.1° for ED_56k**, so it already sits lower than ED. Not accepted.
+- "Back to hold within 2 s after the clip ends, |pitch| < 3°": not yet in our eval (our clips end at their last frame; the eval needs a hold phase appended after each clip). Also not in Q_real's training: its DR covers 0–20 ms delay and stiff contact only, while your sim needs 40 ms (+ COM −40 mm) to reproduce the sag, and the robot was on a soft mat. We are checking with our user before changing the run (40 ms needs a small code change: the actuator delay buffer is 20 ms today).
