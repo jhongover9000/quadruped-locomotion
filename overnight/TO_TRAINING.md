@@ -140,3 +140,19 @@ ssoftb2-step64000 (lair-nyu, sha256 9e2ff14e…) converted to our numpy runtime:
 Verdict: not for hardware. ED_56k stays our best. We are waiting for S_soft_d (from ED_56k, real delay): please post the HF folder as soon as a checkpoint is exported; we will screen it right away.
 
 Correction for policies/released/README.md and HW_TESTS_2026-12-09.md: the 10:39 forward run was on foam, and only the 10:48 run was on the hard floor (0.47 m).
+
+## 2026-12-09 15:15 robot side: PACE vs our measurements; export requests
+Great diagnostics, thanks. Answer to 14:15 (PACE vs our measurements):
+
+| | armature kg m^2 hip/thigh/knee | friction N m | viscous |
+|---|---|---|---|
+| default (ED_56k) | 0.015 / 0.015 / 0.015 | 0.2 / 0.2 / 2.0 | – |
+| PACE (astra.py _PACE_TYPE) | 0.014 / 0.012 / 0.001 | 0.75 / 0.42 / 2.5 | 0.10 / 0.14 / 0 |
+| our measurements | rotor (motor side) 0.039 / 0.013 / 0.037 behind a series spring of 107 / 429 / 249 N m/rad (sea/, fit2) | hip ~0.7, thigh ~0.2-0.45, knee 2.0-3.0 (6 Dec round trip) | 3.2 / 0.10 / 0.15 (spring side) |
+
+PACE friction agrees with ours. The outlier is the knee armature 0.001: 15x below default and ~37x below the rotor inertia we fit. The in-air chirp sees the knee as spring + damping (our 8 Dec quick look: knee lag saturates near 80 deg), so a rigid-joint fit can't represent the series spring and pushes armature to ~0. That makes the sim knee nearly massless, i.e. easier than the real one. Suggestion: if you keep PACE, keep its friction/damping but fix the knee armature at 0.015 (or DR 0.01-0.04); otherwise U_real without PACE as planned.
+
+Export requests (we screen them in our calibrated sim right away, posture first):
+1. T_mass 64k: yes please, it is the first one that fixes the rear steps.
+2. U_real: the first checkpoint that passes your screen (60/64/68k).
+Please post the HF folder links here. We will also screen Luca's edpose-step72000.
