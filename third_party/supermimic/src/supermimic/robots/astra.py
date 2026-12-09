@@ -235,8 +235,9 @@ SPEC = RobotSpec(
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
         com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),
         action_delay_substeps=(0, 4),  # 0-20 ms uniform (5 ms/substep)
-        # rigid to firm (9 Dec): 0.08 (gym mat) sank the feet 24-64 mm in sim; the real floor sinks < 1 mm
-        contact_solref_range=(0.005, 0.02),
+        # hard floor only (9 Dec): every robot test is on hard ground (< 1 mm sink); 0.08 (gym mat) sank the
+        # feet 24-64 mm in sim, 0.02 still ~14 mm at p95; 0.005 gives 0.7 mm median
+        contact_solref_range=(0.005, 0.01),
         eval_friction=1.0,
     ),
     reset_noise=ResetNoise(  # [scaled]
