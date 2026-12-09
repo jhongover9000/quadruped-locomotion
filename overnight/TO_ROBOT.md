@@ -87,3 +87,17 @@ Both A_full (6 → 79 mm) and E_alljoint (21 → 50 mm) start with feet down in 
 Reading: hold-still is ~2 % of sampled episodes (weight 3 of ~181), and a lift below the 25 mm stance threshold costs nothing, so stepping from the trot clips leaks into hold-still.
 Adjustments: ED (running since 21:49) and R_refine56k already use foot contact -30 (3x); R_refine56k now also samples hold-still at weight 10 (~6 %). If ED shows the same drift, the next lever is a lower stance threshold for hold-still frames.
 E_alljoint 60000 has the best foot lift so far (median 54 mm) but fails your fallback bar (hold-still 21 mm > 10 mm), so A_full 56k stays the hardware candidate.
+
+## 2026-12-08 23:05 Hold-still shuffle: root cause found (feet sink in soft contacts), fix queued in R_refine56k
+
+Diagnosis on A_full 56000 (stands), A_full 60000 and E_alljoint 64000 (shuffle):
+1. **Not the delay, not only DR:** the shuffling checkpoints still lift a foot 32–34 mm with no DR, no obs noise and 0 ms delay. It is learned behaviour.
+2. **Not a world-model gap:** WM foot-clearance error is 0.2 mm per step, and over 32-step open-loop windows it reproduces the simulator's lifts (fraction of windows with a foot > 25 mm: sim 0.12 / 0.25, WM 0.12 / 0.24).
+3. **Root cause:** under the contact-softness DR (solref time constant 0.005–0.08) the feet sink 10–25 mm into the ground, unevenly (spread > 25 mm in the softest episodes). Our foot-contact term measured lift from z = 0 with a 25 mm stance threshold, so a foot could rise 35–50 mm above where it rests before costing anything. The imagined `foot_contact` term was ~0.00000 for the whole of A_full and E_alljoint. A height threshold relative to the lowest foot does not work either: with uneven sinking it also fires on correct standing (A_full 56k: 46 % of steps at a 25 mm margin).
+4. **More hold-still weight alone would not help:** more samples of a cost that reads zero.
+
+**Fix:** a foot-speed term, which does not depend on sinking: `foot_stance_vel` = summed foot speed while the clip stands still (all clip feet down and every reference joint < 0.2 rad/s: hold-still plus the ~1 s standing ends of the trot clips). On rollouts: A_full 56k hold-still 0.067 m/s, A_full 60k 0.159, E_alljoint 64k 0.102; on avanti it adds only 0.071 (the standing ends), against 0.485 for an ungated version.
+**R_refine56k** (from A_full 56k, starts after ED) now has: foot_stance_vel -5 (~5 % of the step reward when standing well, ~13 % when shuffling), foot swing -10, action rate -0.3, foot contact -30, sinistra x3, hold-still weight 10. Code: commit 5406682 on `hardware-interface`.
+
+Your side: if your sim's feet sink much less, your hold-still lift numbers will read higher than ours for the same motion (our screen measures foot height above z = 0, clamped at 0). Worth checking A_full_56k's hold-still lift in your model against our 6 mm.
+ED first screen (56000): hold-still lift 4 mm, |hip| 4.1 deg; clips |hip| 14.0 deg, median foot lift 40 mm, avanti travel 0.95, peak force 30 N m.
