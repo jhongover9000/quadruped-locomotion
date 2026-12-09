@@ -11,7 +11,11 @@ PY=${PY:-python}
 D=data/npz/astra_hw
 OUT=${OUT:-logs/ssoftb_eval}; mkdir -p "$OUT"
 SSOFTB=${SSOFTB:-logs/ssoftb/ckpt_0070000.pt}
-PDTIGHT=${PDTIGHT:?set PDTIGHT to the converted P_dtight 60k checkpoint (scripts/convert_windows_ckpt.py)}
+NAME=${NAME:-ssoftb70k}          # results are $OUT/${NAME}_<screen>.json
+BASELINE=${BASELINE:-1}         # 0: skip the P_dtight 60k baseline
+if [ "$BASELINE" = 1 ]; then
+  PDTIGHT=${PDTIGHT:?set PDTIGHT to the converted P_dtight 60k checkpoint (scripts/convert_windows_ckpt.py), or BASELINE=0}
+fi
 echo "ssoftb checkpoint: $SSOFTB"
 
 CLIPS9="synthetic_hold_still astra_trot_avanti_20261127t121710_01896 astra_trot_gira_20261127t122443_02472
@@ -32,10 +36,12 @@ run() {  # name ckpt screen solref_lo solref_hi delay_ms clips...
     | grep -v -i -E "warn|^Module|took .* ms|term_cfg.func"
 }
 
-for pair in "ssoftb70k:$SSOFTB" "P_dtight60k:$PDTIGHT"; do
+pairs=("$NAME:$SSOFTB"); [ "$BASELINE" = 1 ] && pairs+=("P_dtight60k:$PDTIGHT")
+for pair in "${pairs[@]}"; do
   n=${pair%%:*}; ck=${pair#*:}
   run "$n" "$ck" accept  0.01  0.02 20 $CLIPS9 $HOLD
   run "$n" "$ck" soft    0.005 0.08 20 $CLIPS5 $HOLD
   run "$n" "$ck" delay40 0.01  0.02 40 $CLIPS9
 done
 echo "EVAL DONE"
+$PY scripts/check_static_pitch.py "$OUT/${NAME}"_*.json

@@ -86,6 +86,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         knee_samples = []  # rear knees (RR_calf, RL_calf)
         qerr_max = torch.zeros(n, 12, device=device)  # |q - clip q| per joint
         pitch_max = torch.zeros(n, device=device)
+        pitch_sum = torch.zeros(n, device=device)  # signed, + = nose down (for the mean lean)
+        pitch_n = torch.zeros(n, device=device)
         REAR_KNEE = [8, 11]
         # <clip>_then_hold.npz (scripts/data/then_hold_clips.py): time to get back to the hold pose after the clip ends
         meta_p = Path(npz).with_suffix(".json")
@@ -126,7 +128,10 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
                 knee_samples.append(f_abs[upd][:, REAR_KNEE].flatten())
             tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
             qerr_max = torch.where(m, torch.maximum(qerr_max, (d.joint_pos - cmd.joint_pos).abs()), qerr_max)
-            pitch = torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2])).abs()  # trunk pitch from gravity in the body frame
+            pitch_signed = torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2]))  # trunk pitch from gravity in the body frame, + = nose down
+            pitch = pitch_signed.abs()
+            pitch_sum = torch.where(upd, pitch_sum + pitch_signed, pitch_sum)
+            pitch_n += upd.float()
             pitch_max = torch.where(upd, torch.maximum(pitch_max, pitch), pitch_max)
             if hold_meta is not None:
                 # hold pose = every joint within 5 deg of the hold goal and |pitch| < 3 deg (robot side, 9 Dec)
@@ -167,6 +172,7 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             rear_knee_peak_Nm=float(tau_max[:, REAR_KNEE].max()),
             rear_knee_p99_Nm=float(torch.quantile(torch.cat(knee_samples), 0.99)) if knee_samples else 0.0,
             pitch_max_abs_deg=float(pitch_max.max()),
+            pitch_mean_deg=float((pitch_sum / pitch_n.clamp(min=1)).mean()),  # signed lean over the episode, + = nose down
             **({} if hold_meta is None else dict(_recovery(rec_frame, end_ok, hold_meta),
                                                  hold_end_joint_err_deg=float(end_err.median()), hold_end_pitch_deg=float(end_pitch.median()))),
         )
@@ -197,7 +203,7 @@ def main():
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
               f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m  yaw {r['yaw_deg']:.0f}/{r['ref_yaw_deg']:.0f} deg  "
-              f"qerr(thigh/knee) {r['thigh_knee_err_max_deg']:.1f}  rear knee {r['rear_knee_peak_Nm']:.1f} p99 {r['rear_knee_p99_Nm']:.1f}  pitch {r['pitch_max_abs_deg']:.1f}"
+              f"qerr(thigh/knee) {r['thigh_knee_err_max_deg']:.1f}  rear knee {r['rear_knee_peak_Nm']:.1f} p99 {r['rear_knee_p99_Nm']:.1f}  pitch {r['pitch_max_abs_deg']:.1f} (mean {r['pitch_mean_deg']:+.1f})"
               + (f"  recover {r['recover_s_median']:.2f}s (<=2s {r['recovered_within_2s_frac']:.0%}, at end {r['in_hold_pose_at_end_frac']:.0%}; end err {r['hold_end_joint_err_deg']:.1f} pitch {r['hold_end_pitch_deg']:.1f})" if "recover_s_median" in r else ""),
               flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)

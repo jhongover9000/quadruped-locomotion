@@ -65,6 +65,7 @@ class TrackingRewardCfg:
     foot_contact_margin: float = -1.0
     w_foot_stance_vel: float = 0.0  # per m/s of summed foot speed while the clip stands still (sinking-proof)
     w_base_stance_vel: float = 0.0  # per m/s of trunk horizontal speed while the clip stands still (hold-still drift)
+    w_base_stance_tilt: float = 0.0  # per rad of trunk tilt off the clip's while the clip stands still (hold-still lean)
     hip_idx: tuple[int, ...] = ()
     hip_q0: tuple[float, ...] = ()
     hip_scale: tuple[float, ...] = ()
@@ -75,12 +76,13 @@ class TrackingRewardCfg:
 
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
-        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel or spec.reward_w_base_stance_vel) else {}
+        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel or spec.reward_w_base_stance_vel or spec.reward_w_base_stance_tilt) else {}
         return TrackingRewardCfg(
             w_foot_swing=spec.reward_w_foot_swing,
             foot_contact_margin=spec.foot_contact_margin,
             w_foot_stance_vel=spec.reward_w_foot_stance_vel,
             w_base_stance_vel=spec.reward_w_base_stance_vel,
+            w_base_stance_tilt=spec.reward_w_base_stance_tilt,
             w_hip_pos=spec.reward_w_hip_pos,
             std_hip_pos=spec.reward_std_hip_pos,
             w_hip_target=spec.reward_w_hip_target,
@@ -131,6 +133,8 @@ class TrackingRewardCfg:
             names.append("foot_stance_vel")
         if self.w_base_stance_vel != 0.0:
             names.append("base_stance_vel")
+        if self.w_base_stance_tilt != 0.0:
+            names.append("base_stance_tilt")
         return tuple(names)
 
 
@@ -189,7 +193,7 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
         target = q0 + sc * action[..., hip]
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
-    if cfg.w_foot_stance_vel != 0.0 or cfg.w_base_stance_vel != 0.0:
+    if cfg.w_foot_stance_vel != 0.0 or cfg.w_base_stance_vel != 0.0 or cfg.w_base_stance_tilt != 0.0:
         # Only while the clip stands still (all feet down, every reference joint slower than 0.2 rad/s):
         # hold-still and the standing ends of the trot clips. Foot speed is unaffected by soft-contact sinking.
         all_down = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).all(-1)
@@ -200,6 +204,15 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         if cfg.w_base_stance_vel != 0.0:
             # tracked body 0 is the root (trunk): its horizontal speed is the hold-still drift
             out["base_stance_vel"] = static * body_lin_vel_w[..., 0, :2].norm(dim=-1)
+        if cfg.w_base_stance_tilt != 0.0:
+            # Gravity direction in the trunk frame, robot against clip: its x / y parts are sin(pitch) / sin(roll),
+            # so the norm of the difference is the tilt error in rad (small angles). Linear, so it keeps pulling
+            # towards level (an exp kernel with std 0.4 rad, as on the root orientation, barely notices 8 deg).
+            down = torch.zeros_like(body_pos_w[..., 0, :])
+            down[..., 2] = -1.0
+            g = quat_apply(quat_inv(body_quat_w[..., 0, :]), down)[..., :2]
+            g_ref = quat_apply(quat_inv(ref_body_quat_w[..., 0, :]), down)[..., :2]
+            out["base_stance_tilt"] = static * (g - g_ref).norm(dim=-1)
     if cfg.w_foot_contact != 0.0 or cfg.w_foot_swing != 0.0:
         ref_c = foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg)
         rob_c = foot_clearance(body_pos_w, body_quat_w, cfg)
@@ -368,6 +381,8 @@ def tracking_reward_terms(
         terms["foot_stance_vel"] = dt * cfg.w_foot_stance_vel * quad["foot_stance_vel"]
     if "base_stance_vel" in quad:
         terms["base_stance_vel"] = dt * cfg.w_base_stance_vel * quad["base_stance_vel"]
+    if "base_stance_tilt" in quad:
+        terms["base_stance_tilt"] = dt * cfg.w_base_stance_tilt * quad["base_stance_tilt"]
     total = terms["motion_global_root_pos"]
     for k, v in terms.items():
         if k != "motion_global_root_pos":
