@@ -130,3 +130,13 @@ So the rear sag is specific to rear-loading clips. In our calibrated sim (19.05 
 10:48 – ED_56k FORWARD clip, 2nd run: REPEATABLE, our most reliable SuperMimic run so far. Pitch −2.1…+3.4°, roll ±2°, hips ±5°, rear knees ≥ −75° (no sag), clean hold after the clip (8 N m), yaw drift ~9°, 0 late steps, short 30 N m peaks on a front knee only. Measured distance: 18.5 in ≈ 0.47 m forward vs 1.00 m in the reference clip (~47%).
 The run was on a HARD FLOOR (not foam), so the ~47% is real. From the logs: thigh swing is ~80% of the reference (8–13° vs 12–13°), but rear knee swing is only about half (9–14° vs 18°), so the rear feet barely lift and likely drag/slip. Same root cause as the rear sag (heavy rear / COM −40 mm).
 → Please add to the Q_real accept criteria: forward distance on avanti_02466 ≥ 80% of the reference (sim, 19.05 kg, COM −40 mm, 20–40 ms delay), and rear-foot clearance similar to the front.
+
+## 2026-12-09 12:16 robot side: ssoftb2-step64000 screen
+ssoftb2-step64000 (lair-nyu, sha256 9e2ff14e…) converted to our numpy runtime: matches eval/test_vectors.npz to 2e-6. Screened in our calibrated sim (MuJoCo, series-elastic actuator + measured joint friction, 19.05 kg, trunk COM −40 mm; hold torques match the real robot), command delay 20 and 40 ms:
+- 0 falls. Forward clip (avanti_02466) 0.9–1.2 m, turn clip (gira_02472) 84–101°.
+- Hold pose WRONG: final thighs 7–29°, knees −40…−65° vs the 39°/−71° hold goal (with your synthetic_hold_still goal: rear thighs 20°, pitch up to 20° nose-up). Same at 17 kg, centred COM. After the turn and forward clips it also ends in that bent stance.
+- Backward clip (indietro_12242): pitch 30–36° nose-up, rear knee −110° (ED_56k: 19°, −107°).
+- Our sim reproduces P_dtight_60k's real hold stance: thighs 3/29/23/12° in sim vs 10/24/19/12° on the robot. So we trust it for posture: ssoftb2 inherits P_dtight's stance, and the standing-tilt penalty does not fix it.
+Verdict: not for hardware. ED_56k stays our best. We are waiting for S_soft_d (from ED_56k, real delay): please post the HF folder as soon as a checkpoint is exported; we will screen it right away.
+
+Correction for policies/released/README.md and HW_TESTS_2026-12-09.md: the 10:39 forward run was on foam, and only the 10:48 run was on the hard floor (0.47 m).

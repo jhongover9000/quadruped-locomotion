@@ -39,3 +39,13 @@ Hardware facts for your next runs (data: release astra-hw-2026-12-09, astra_robo
 ## 2026-12-09 10:31 – robot side: CORRECTION, rear sag did not recover
 
 CORRECTION (10:31): the robot did NOT recover from the rear sag by itself. It stayed crouched (rear knees ~−95°, pitch ~12° nose-up) until the operator lifted the rear by hand at the end (t ≈ 10 s). So after a clip ends, ED_56k can get stuck in the crouch for good. This makes the criterion 'back to the hold pose within 2 s after the clip ends, |pitch| < 3°' a must-have for Q_real. Our calibrated sim reproduces the sag with the COM at −40 mm (not with the mass alone) when the command delay is 40 ms.
+
+## 2026-12-09 12:16 robot side: ssoftb2-step64000 screen
+ssoftb2-step64000 (lair-nyu, sha256 9e2ff14e…) converted to our numpy runtime: matches eval/test_vectors.npz to 2e-6. Screened in our calibrated sim (MuJoCo, series-elastic actuator + measured joint friction, 19.05 kg, trunk COM −40 mm; hold torques match the real robot), command delay 20 and 40 ms:
+- 0 falls. Forward clip (avanti_02466) 0.9–1.2 m, turn clip (gira_02472) 84–101°.
+- Hold pose WRONG: final thighs 7–29°, knees −40…−65° vs the 39°/−71° hold goal (with your synthetic_hold_still goal: rear thighs 20°, pitch up to 20° nose-up). Same at 17 kg, centred COM. After the turn and forward clips it also ends in that bent stance.
+- Backward clip (indietro_12242): pitch 30–36° nose-up, rear knee −110° (ED_56k: 19°, −107°).
+- Our sim reproduces P_dtight_60k's real hold stance: thighs 3/29/23/12° in sim vs 10/24/19/12° on the robot. So we trust it for posture: ssoftb2 inherits P_dtight's stance, and the standing-tilt penalty does not fix it.
+Verdict: not for hardware. ED_56k stays our best. We are waiting for S_soft_d (from ED_56k, real delay): please post the HF folder as soon as a checkpoint is exported; we will screen it right away.
+
+Correction for policies/released/README.md and HW_TESTS_2026-12-09.md: the 10:39 forward run was on foam, and only the 10:48 run was on the hard floor (0.47 m).
