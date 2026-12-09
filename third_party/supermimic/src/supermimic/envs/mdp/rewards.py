@@ -151,8 +151,8 @@ class TorqueModel:
     """Analytic actuator torque for the imagination side: a PD servo clipped to its torque–speed
     curve, as tensors (for robots whose spec sets ``torque_model``; none of the shipped ones does)."""
 
-    kp: float
-    kd: float
+    kp: torch.Tensor | float  # (nj,) or scalar
+    kd: torch.Tensor | float
     action_scale: torch.Tensor  # (nj,) or scalar
     default_joint_pos: torch.Tensor  # (nj,)
     effort_limit: float
@@ -340,7 +340,13 @@ def torque_model_for(spec, entity, device) -> TorqueModel | None:
         scale_t = torch.tensor([float(next(v for k, v in scale.items() if re.fullmatch(k, n))) for n in entity.joint_names], device=device)
     else:
         scale_t = torch.full_like(q0, float(scale))
-    return TorqueModel(kp=tm.kp, kd=tm.kd, action_scale=scale_t, default_joint_pos=q0, effort_limit=tm.effort_limit, plateau_torque=tm.plateau_torque, corner_speed=tm.corner_speed, decay_speed=tm.decay_speed, cutoff_speed=tm.cutoff_speed)
+    def per_joint(v):  # a scalar, or (joint name, value) pairs for per-joint gains
+        if isinstance(v, (int, float)):
+            return float(v)
+        d = dict(v)
+        return torch.tensor([float(d[n]) for n in entity.joint_names], device=device)
+
+    return TorqueModel(kp=per_joint(tm.kp), kd=per_joint(tm.kd), action_scale=scale_t, default_joint_pos=q0, effort_limit=tm.effort_limit, plateau_torque=tm.plateau_torque, corner_speed=tm.corner_speed, decay_speed=tm.decay_speed, cutoff_speed=tm.cutoff_speed)
 
 
 def torque_headroom_cost(env: "ManagerBasedRlEnv", asset_cfg, threshold: float, robot: str, action_name: str = "joint_pos") -> torch.Tensor:

@@ -148,6 +148,9 @@ supermimic:
     reward_w_foot_contact: -20.0
     foot_geoms: [FR_foot_collision, FL_foot_collision, RR_foot_collision, RL_foot_collision]
     stance_height: 0.015
+  # v7 (9 Dec): v6 touched 30 N m at the knee in 0.1% of randomized steps (hip and thigh <= 23). Penalty
+  # weight x sum_j relu(|tau_j| - threshold)^2 on the analytic PD torque, in the simulator and imagination.
+  torque_penalty: {threshold: 25.0, weight: -0.1}
   torque_speed:
     stall_torque: 250.0
     no_load_speed: 26.4

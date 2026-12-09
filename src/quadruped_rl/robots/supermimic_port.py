@@ -36,7 +36,7 @@ LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
 DR_KEYS = ("action_delay_substeps", "joint_friction", "kp_scale", "kd_scale", "armature_scale",
-           "reset_root_z", "soft_joint_limit_factor", "torque_speed", "reward")  # SuperMimic-only randomisation, under supermimic:
+           "reset_root_z", "soft_joint_limit_factor", "torque_speed", "torque_penalty", "reward")  # SuperMimic-only randomisation, under supermimic:
 # Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
 ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
@@ -152,6 +152,14 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
     ts = overrides.get("torque_speed")
     torque_speed = None if not ts else (float(ts["stall_torque"]), float(ts["no_load_speed"]),
                                         tuple((str(k), float(v)) for k, v in ts["power"].items()))
+    tp = overrides.get("torque_penalty")
+    if tp:
+        reward_lines += (f"    reward_w_torque_headroom={float(tp['weight'])!r},  # [yaml] supermimic.torque_penalty\n"
+                         f"    torque_threshold={float(tp['threshold'])!r},  # [yaml] supermimic.torque_penalty: N m\n"
+                         "    # PD twin for the imagination side: per-joint gains, clipped at the effort limit only\n"
+                         "    # (the torque-speed limit above stays on the simulator side).\n"
+                         "    torque_model=TorqueModelSpec(kp=tuple(KP.items()), kd=tuple(KD.items()), effort_limit=max(EFFORT.values()),\n"
+                         "                                 plateau_torque=max(EFFORT.values()), corner_speed=1e3, decay_speed=1.0, cutoff_speed=1e4),\n")
     delay_note = ("[yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input"
                   if delay[1] > 0 else "off, as on the Go1 and the Rover")
     scales_note = ("measured (supermimic: in the robot YAML)" if len(measured) == 3 else
@@ -191,7 +199,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales
+from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales, TorqueModelSpec
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "{name}"
 XML = ASSET_DIR / "{name}.xml"

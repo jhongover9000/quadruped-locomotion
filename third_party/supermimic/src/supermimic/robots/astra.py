@@ -1,6 +1,6 @@
 """astra (12-DoF quadruped) spec.
 
-GENERATED 2026-12-08 by quadruped-locomotion scripts/import_robot.py from
+GENERATED 2026-12-09 by quadruped-locomotion scripts/import_robot.py from
 configs/robots/astra.yaml. Do not edit: change that YAML and run
 ``python scripts/import_robot.py --sync astra`` there, so PPO and SuperMimic keep training
 the same robot. The model under ``assets/astra/`` is a copy of that project's MJCF.
@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales
+from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales, TorqueModelSpec
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "astra"
 XML = ASSET_DIR / "astra.xml"
@@ -233,6 +233,12 @@ SPEC = RobotSpec(
     reward_w_foot_contact=-20.0,  # [yaml] supermimic.reward
     foot_geoms=('FR_foot_collision', 'FL_foot_collision', 'RR_foot_collision', 'RL_foot_collision'),  # [yaml] supermimic.reward
     stance_height=0.015,  # [yaml] supermimic.reward
+    reward_w_torque_headroom=-0.1,  # [yaml] supermimic.torque_penalty
+    torque_threshold=25.0,  # [yaml] supermimic.torque_penalty: N m
+    # PD twin for the imagination side: per-joint gains, clipped at the effort limit only
+    # (the torque-speed limit above stays on the simulator side).
+    torque_model=TorqueModelSpec(kp=tuple(KP.items()), kd=tuple(KD.items()), effort_limit=max(EFFORT.values()),
+                                 plateau_torque=max(EFFORT.values()), corner_speed=1e3, decay_speed=1.0, cutoff_speed=1e4),
     torque_speed=(250.0, 26.4, (('.*_hip_joint', 425.0), ('.*_thigh_joint', 425.0), ('.*_calf_joint', 765.0))),  # [yaml] supermimic.torque_speed: stall N m, no-load rad/s, power W while motoring
     stand_height=STAND_Z,
     viewer_distance=1.8,

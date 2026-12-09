@@ -344,9 +344,41 @@ def _xi(ckpt: dict) -> dict:
     if not off or not scale:
         return {}
     nj = int(ss["nj"])
-    return {"foot_friction": [off[0] - scale[0], off[0] + scale[0]],
-            "encoder_bias_halfwidth_rad": scale[1],
-            "trunk_com_offset_halfwidth_m": scale[1 + nj:1 + nj + 3]}
+    out = {"foot_friction": [off[0] - scale[0], off[0] + scale[0]],
+           "encoder_bias_halfwidth_rad": scale[1],
+           "trunk_com_offset_halfwidth_m": list(scale[1 + nj:1 + nj + 3])}
+    rest = len(off) - (1 + nj + 3)  # optional: joint frictionloss x n_friction_joints, then command delay
+    if rest >= 1:  # the last entry is the command delay in physics substeps (one per episode)
+        lo, hi = off[-1] - scale[-1], off[-1] + scale[-1]
+        out["command_delay_physics_steps"] = [round(lo), round(hi)]
+        out["command_delay_ms"] = [round(1e3 * PHYSICS_DT * lo, 1), round(1e3 * PHYSICS_DT * hi, 1)]
+    if rest >= 2:
+        o, w = off[1 + nj + 3], scale[1 + nj + 3]
+        out["joint_frictionloss_nm"] = {"joints": rest - 1, "range": [o - w, o + w],
+                                        "note": "per joint and episode on the randomized joints (calf on Astra)"}
+    return out
+
+
+def _delay_steps(ckpt: dict) -> list[float]:
+    """Command delay of training in control steps, from the xi layout (0 when there was none)."""
+    d = _xi(ckpt).get("command_delay_physics_steps")
+    return [0, 0] if d is None else [d[0] * PHYSICS_DT / 0.02, d[1] * PHYSICS_DT / 0.02]
+
+
+def _robot_supermimic_section(robot) -> dict:
+    """The robot YAML's supermimic: randomization not recorded in the checkpoint (read at export)."""
+    try:
+        import yaml
+        from quadruped_rl.utils.paths import REPO_ROOT
+        y = yaml.safe_load((REPO_ROOT / "configs" / "robots" / f"{robot.name}.yaml").read_text())
+    except Exception:  # noqa: BLE001
+        return {}
+    sm_cfg = y.get("supermimic") or {}
+    keep = {k: sm_cfg[k] for k in ("kp_scale", "kd_scale", "armature_scale", "reset_root_z", "torque_speed") if k in sm_cfg}
+    if keep:
+        keep["note"] = ("from configs/robots/<robot>.yaml at export time (not stored in the checkpoint); "
+                        "torque_speed: |tau| <= min(effort, stall (1 - |w|/no_load), power/|w| while motoring), every physics step")
+    return keep
 
 
 def policy_spec(ckpt: dict, robot, action_cfg: dict, checkpoint_path=None,
@@ -490,14 +522,14 @@ def policy_spec(ckpt: dict, robot, action_cfg: dict, checkpoint_path=None,
             "units": {"kp": "N m/rad", "kd": "N m s/rad", "torque": "N m", "velocity": "rad/s",
                       "armature": "kg m^2"},
             "note": "velocity_limit and continuous_torque are from the robot YAML (safety layer, "
-                    "reports); training had no velocity limit",
+                    "reports); see training.domain_randomization.robot_yaml for the torque-speed limit of training",
         },
         "timing": {
             "physics_dt": PHYSICS_DT,
             "decimation": decimation,
             "control_dt": control_dt,
             "control_hz": 1.0 / control_dt,
-            "action_delay_steps_in_training": [0, 0],
+            "action_delay_steps_in_training": _delay_steps(ckpt),
         },
         "training": {
             "episode_length_s": float(env.get("episode_length_s", 10.0)),
@@ -513,7 +545,7 @@ def policy_spec(ckpt: dict, robot, action_cfg: dict, checkpoint_path=None,
                 "note": "|z - z_ref| > 0.16 m, or |g_z - g_z,ref| > 0.5 (60 deg from a level "
                         "reference); also the clip's end (time-out) and the episode length",
             },
-            "domain_randomization": {**_xi(ckpt),
+            "domain_randomization": {**_xi(ckpt), "robot_yaml": _robot_supermimic_section(robot),
                                      "action_noise_std": env.get("action_noise_std"),
                                      "observation_noise": bool(env.get("obs_noise"))},
         },
