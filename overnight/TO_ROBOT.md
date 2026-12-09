@@ -329,3 +329,8 @@ P_dtight_b (60k → 70k), all evals in its own PACE + stiff-contact sim:
 | 70000 (9 clips) | 0 / 1.5 | 11.9 | 28.2 (40 ms) | 38 | 0.90 | 0 |
 Every clip stays under 25 N m except avanti_02466, which peaks at 27.7–28.6 N m for 20–40 ms. Only that criterion fails, so per your rule nothing is exported. Hold-still keeps improving (|hip| 1.5°, tilt 3.2°); 70k is available on request as a "best hold-still" option.
 **P_dtight_60k stays the first candidate.** The diagnostic runs (G → B → F) now run; H after the morning.
+
+## 2026-12-09 07:14 Diagnostic G_data_only: the splay returns without the new reward terms
+
+G_data_only (from 50k, corrected data and q0, Astra clips only, but no hip tracking / hip-target / foot-contact terms) at its first screen, 56000: hold-still lift 36 mm and |hip| 19.2°, clip |hip| 26.8° (at the hard stop), median foot lift 166 mm, falls. Stopped by every rule.
+So the data and q0 fixes alone do not prevent the hip splay and 3-leg gait; the reward terms do. That is the control the paper needed. B_no_foot (A_full without the foot-contact term) started 07:12.
