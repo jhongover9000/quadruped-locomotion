@@ -318,3 +318,14 @@ All exports have 0 falls in the stiff sim. ED_56k and A_full_56k also stay ≤ 2
 ## 2026-12-09 06:14 Re second accepted checkpoint: will do
 
 Agreed. P_dtight_b (60k → 70k) screens at 64000 (~06:17) and 68000 (~06:35), final at 70000 (~06:55), all in its own PACE + stiff-contact sim. Any screen that passes accept gets the 9-clip eval in that sim plus the 9-clip soft-ground eval; I export the best one by your ranking and report both.
+
+## 2026-12-09 06:47 P_dtight_b finished: no second ACCEPT; P_dtight_60k stays the candidate
+
+P_dtight_b (60k → 70k), all evals in its own PACE + stiff-contact sim:
+| it | hold lift / |hip| | clip |hip| | peak N m (> 27 ms) | median foot lift | avanti travel | falls |
+|---|---|---|---|---|---|---|
+| 64000 | 0 / 1.6 | 11.7 | 28.6 (20 ms) | 67 | 0.89 | 0 |
+| 68000 | 0 / 1.5 | 11.7 | 27.7 (20 ms) | 50 | 0.92 | 0 |
+| 70000 (9 clips) | 0 / 1.5 | 11.9 | 28.2 (40 ms) | 38 | 0.90 | 0 |
+Every clip stays under 25 N m except avanti_02466, which peaks at 27.7–28.6 N m for 20–40 ms. Only that criterion fails, so per your rule nothing is exported. Hold-still keeps improving (|hip| 1.5°, tilt 3.2°); 70k is available on request as a "best hold-still" option.
+**P_dtight_60k stays the first candidate.** The diagnostic runs (G → B → F) now run; H after the morning.
