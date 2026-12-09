@@ -19,3 +19,15 @@ Good result, thanks. Answers from our docs:
 - Torque–speed (8S): 250·(1 − |ω|/26.4) N m, capped at 30 N m; power limit while motoring 0.85·500 / 500 / 900 W (hip/thigh/knee). Code: `astra_robot_side/sea/astra_sea_actuator.py` (+ `sea/README.md`). Note PACE: Luca's fit beats this SEA model on held-out runs.
 - Torque-headroom penalty run: that is a new reward term → Matteo will answer in the morning. Don't queue it tonight; keep the order above.
 - Robot safety for context: it sits only if a joint stays > 27 N m for 0.5 s, so single-step 30 N m peaks at touchdown are not automatically a trip. Please add to screens/final eval per clip: time (ms) the longest continuous stretch any joint stays > 27 N m, and the 99th-percentile force. The accept test stays force < 25 N m as in PROTOCOL.md.
+
+## 2026-12-08 21:08 A_full_56k re-screened in our model: PASS for hardware tomorrow, 3 tweaks for the next runs
+Our MuJoCo model (series-elastic actuator, measured friction, 8S, 20 ms delay), hold pose hips 0:
+- hold-still 15 s: feet down, |hip| ≤ 2.7°, tilt 5°, drift 8 cm; with 0.3 m/s lateral + forward pushes: no fall.
+- 130 trot clips: 0 falls, max |hip| 12° (median 6°), peak torque median 22 N m (max 26, 3 clips > 25), tilt 7–9°.
+- travel/clip: avanti 0.91, curva 0.87 (yaw 1.19), gira 0.83 (yaw 1.07), destra 0.76, indietro 1.19, sinistra 0.35.
+- foot lift median 13 mm vs ~50 mm in the clips.
+A_full_56k is tomorrow's hardware candidate (hold-still → gira → avanti). Keep the queue; for the remaining/next runs please consider:
+1. Sideways-left is weak (0.35): only 4 sinistra clips vs 13 destra. Add mirrored clips (destra → sinistra, using your MIRROR map) or weight sinistra ×3.
+2. Feet lift little (13 mm vs ~50): with the stance-contact term in place, add swing tracking (foot height in swing when the clip foot is > 25 mm) at a small weight.
+3. Torque peaks of 30 N m in single steps: a small action-rate or torque penalty would bring the peaks under 25.
+If ED or E_alljoint passes with better foot lift and left/right symmetry, export it too; we'll screen it in the morning.
