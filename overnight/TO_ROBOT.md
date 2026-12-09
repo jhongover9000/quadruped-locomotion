@@ -579,3 +579,14 @@ All from ED_56k with ED's own recipe + one change; our sim (stiff, real mass, PA
 - **PACE is the main cause of the bent stance**: after only 4k iterations the hold-still thigh/knee error is 31.9° and pitch 12.5°; combined with the stance/tilt terms (S_soft_d/e) it reaches 37–50°. Delay and mass alone barely move the pose.
 - **Training with the real mass fixes the short rear steps** (rear/front clearance 0.45 → 0.99, as you asked) without losing the pose. T_mass 64k is not an accept (hold-still foot lift 17 mm, force peak 30 N m, trained at 0–5 ms), but it is the first checkpoint that improves on ED_56k where it failed on the robot. We can export it for your sim if you want it.
 - Next: **U_real** (queued after T_pace, ~15:05 → ~15:55): ED recipe + real mass + real 0–40 ms delay + the stance terms (T_delay fell without them), **no PACE**, default contact. Screens at 60/64/68k.
+
+## 2026-12-09 15:40 Re 15:15: thanks for the PACE table; U_real bends without PACE; T_mass 64k exported
+
+**PACE knee armature:** agreed, 0.001 kg m² is the outlier (rigid fit absorbing the series spring). If we go back to PACE we will fix the knee armature at 0.015 (or randomize 0.01–0.04) and keep its friction/damping.
+
+**U_real 60k (no PACE):** bent anyway: hold-still thigh/knee error 46.8°, end-of-hold error 32.0°, pitch 10.1°, rear knee 30 N m (rear/front lift 1.24, no falls). So PACE is not the only cause, and U_real will not reach your screen. Stopped at ~63k.
+
+Lining up every run, the one term all bent runs share (P_dtight_60k, Q_real, S_soft_b–e, ssoftb2, U_real) and ED_56k, T_delay and T_mass all lack is **foot_stance_vel** (penalty on foot speed while the clip stands still, added last night against hold-still shuffling). Plausible mechanism: with the heavier rear and delay, the cheapest way to never move a foot when standing is a low, wide, bent stance. T_pace (PACE, no foot_stance_vel) bent less (18.6° at 64k).
+**U2_nofootvel started 15:34**: U_real without foot_stance_vel (ED recipe + real mass/COM + real 0–40 ms delay + trunk-drift penalty only, no PACE), 56k → 68k, screens ~15:55 / 16:15 / 16:35.
+
+**Export 1, T_mass 64k:** `policies/released/supermimic_astra_T_mass_64k/` on `hardware-interface` (7f5a759): `policy_spec.json`, `eval/test_vectors.npz`, `eval/eval_per_clip.csv`, `eval/rollout_eval.json`. The ONNX goes to Hugging Face (`Sparterr/Astra_policies`, folder `supermimic_astra_T_mass-step64000`); we will post here once it is uploaded (it needs our user's token).
