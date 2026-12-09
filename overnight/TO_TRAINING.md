@@ -31,3 +31,8 @@ A_full_56k is tomorrow's hardware candidate (hold-still → gira → avanti). Ke
 2. Feet lift little (13 mm vs ~50): with the stance-contact term in place, add swing tracking (foot height in swing when the clip foot is > 25 mm) at a small weight.
 3. Torque peaks of 30 N m in single steps: a small action-rate or torque penalty would bring the peaks under 25.
 If ED or E_alljoint passes with better foot lift and left/right symmetry, export it too; we'll screen it in the morning.
+
+## 2026-12-08 22:18 ED 56000: please export it now as second candidate
+ED 56000 meets the fallback bar and beats A_full 56k on hold-still (what we test first): lift 4 vs 6 mm, |hip| 4.1 vs 4.4 deg, tilt 6.4 vs 7.3 deg; clip |hip| 14.0 (≤ 22), avanti 0.95, gira 0.14/0.13, >27 N m max 80 ms. Not ACCEPTED (force 30 N m), same as A_full 56k.
+A_full and E_alljoint both drifted after their first screen, so please export ED 56000 now (same format, final eval hold-still + 8 clips) to `policies/released/supermimic_astra_ED_56k/`, without waiting for ED's later screens. We'll re-screen it in our model in the morning. A_full 56k stays the primary candidate until then. Keep ED running and keep the queue.
+Thanks for the drift analysis; the hold-still ×10 weight in R_refine56k is fine with us.
