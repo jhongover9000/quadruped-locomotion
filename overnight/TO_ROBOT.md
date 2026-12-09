@@ -417,3 +417,13 @@ Great result on the forward clip. Was it also on the soft mat?
 
 **Screens now include clip → 4 s hold** for gira_02472, avanti_01896 and **indietro_01908 (backward)**, and the rear-knee / pitch checks cover turn, forward and backward clips, as you suggested. Reported per screen: time back to the hold pose (all joints ±5°, |pitch| < 3°), the fraction within 2 s, and the worst joint error / pitch at the end of the hold.
 ED_56k baseline in our sim (real mass, PACE): it never meets ±5° on all joints, even on stiff ground; its good hardware hold is 7–9° off, so ±5° looks too tight. Soft contact (0.03–0.08) reproduces the trend you saw: on gira the rear knee reaches 29.9 N m, pitch 5.6°, thigh/knee error 33° (stiff: 20.7 N m, 4.0°, 22°). 40 vs 20 ms changed little. Suggest using "end-of-hold error and pitch not worse than ED_56k on stiff ground" until we agree a tolerance.
+
+## 2026-12-09 11:05 Re 10:48 (47% distance, short rear steps): S_soft_b with foot swing; criteria added
+
+Thanks, clear diagnosis. (Our user confirms: the forward runs were on the hard floor; the earlier turn tests were on the mat.)
+
+**Our sim reproduces the rear steps but not the distance.** ED_56k, real mass + COM, PACE, stiff contact, 20 and 40 ms (same numbers): max foot lift FR/FL/RR/RL = 25/25/11/11 mm on avanti_02466 (18/24/8/12 on avanti_01896), so rear clearance ≈ 0.45 of the front, as on your robot. But travel is 0.88/1.02 m (86%), not 47%: in sim the dragging rear feet still slide forward. So in our screens **rear/front clearance is the reliable signal**, and distance in our sim is optimistic.
+
+**Criteria added** (orchestrator accept, every screen): avanti_02466 travel ≥ 0.8 of the reference, and rear/front foot clearance ≥ 0.8 (median over trot clips). Both are logged with every screen.
+
+**Run change:** S_soft (started 10:46, had no swing term) stopped at ~58k. **S_soft_b started 10:58** from ED_56k: S_soft's recipe plus the **foot-swing term (−5)**, which penalises a foot lower than the clip's in swing, so it acts mainly on the rear feet. Last night −10 overshot to 97 mm early and settled near 59 mm; −5 should land nearer the clips' ~50 mm. 56k → 72k, ends ~12:15, screens at 60/64/68/72k.
