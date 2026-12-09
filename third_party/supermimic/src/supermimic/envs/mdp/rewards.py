@@ -64,6 +64,7 @@ class TrackingRewardCfg:
     # margin (m): no free zone, and independent of how far the feet sink into a soft contact.
     foot_contact_margin: float = -1.0
     w_foot_stance_vel: float = 0.0  # per m/s of summed foot speed while the clip stands still (sinking-proof)
+    w_base_stance_vel: float = 0.0  # per m/s of trunk horizontal speed while the clip stands still (hold-still drift)
     hip_idx: tuple[int, ...] = ()
     hip_q0: tuple[float, ...] = ()
     hip_scale: tuple[float, ...] = ()
@@ -74,11 +75,12 @@ class TrackingRewardCfg:
 
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
-        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel) else {}
+        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel or spec.reward_w_base_stance_vel) else {}
         return TrackingRewardCfg(
             w_foot_swing=spec.reward_w_foot_swing,
             foot_contact_margin=spec.foot_contact_margin,
             w_foot_stance_vel=spec.reward_w_foot_stance_vel,
+            w_base_stance_vel=spec.reward_w_base_stance_vel,
             w_hip_pos=spec.reward_w_hip_pos,
             std_hip_pos=spec.reward_std_hip_pos,
             w_hip_target=spec.reward_w_hip_target,
@@ -127,6 +129,8 @@ class TrackingRewardCfg:
             names.append("foot_swing")
         if self.w_foot_stance_vel != 0.0:
             names.append("foot_stance_vel")
+        if self.w_base_stance_vel != 0.0:
+            names.append("base_stance_vel")
         return tuple(names)
 
 
@@ -185,13 +189,17 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
         target = q0 + sc * action[..., hip]
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
-    if cfg.w_foot_stance_vel != 0.0:
+    if cfg.w_foot_stance_vel != 0.0 or cfg.w_base_stance_vel != 0.0:
         # Only while the clip stands still (all feet down, every reference joint slower than 0.2 rad/s):
         # hold-still and the standing ends of the trot clips. Foot speed is unaffected by soft-contact sinking.
         all_down = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).all(-1)
-        static = all_down & (ref_joint_vel.abs().amax(-1) < 0.2)
-        v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)
-        out["foot_stance_vel"] = static.to(v.dtype) * v.norm(dim=-1).sum(-1)
+        static = (all_down & (ref_joint_vel.abs().amax(-1) < 0.2)).to(body_pos_w.dtype)
+        if cfg.w_foot_stance_vel != 0.0:
+            v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)
+            out["foot_stance_vel"] = static * v.norm(dim=-1).sum(-1)
+        if cfg.w_base_stance_vel != 0.0:
+            # tracked body 0 is the root (trunk): its horizontal speed is the hold-still drift
+            out["base_stance_vel"] = static * body_lin_vel_w[..., 0, :2].norm(dim=-1)
     if cfg.w_foot_contact != 0.0 or cfg.w_foot_swing != 0.0:
         ref_c = foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg)
         rob_c = foot_clearance(body_pos_w, body_quat_w, cfg)
@@ -355,6 +363,8 @@ def tracking_reward_terms(
         terms["foot_swing"] = dt * cfg.w_foot_swing * quad["foot_swing"]
     if "foot_stance_vel" in quad:
         terms["foot_stance_vel"] = dt * cfg.w_foot_stance_vel * quad["foot_stance_vel"]
+    if "base_stance_vel" in quad:
+        terms["base_stance_vel"] = dt * cfg.w_base_stance_vel * quad["base_stance_vel"]
     total = terms["motion_global_root_pos"]
     for k, v in terms.items():
         if k != "motion_global_root_pos":
