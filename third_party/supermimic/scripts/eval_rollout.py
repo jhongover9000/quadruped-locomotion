@@ -26,6 +26,16 @@ HIP = [0, 3, 6, 9]
 LEGS = ["FR", "FL", "RR", "RL"]
 
 
+def _recovery(rec_frame: torch.Tensor, end_ok: torch.Tensor, meta: dict, fps: float = 50.0) -> dict:
+    """Seconds from the clip's last frame to the first control step in the hold pose (inf = never), per env."""
+    t = torch.where(rec_frame >= 0, (rec_frame - meta["clip_end"]).float() / fps, torch.full_like(rec_frame, float("inf"), dtype=torch.float))
+    return dict(
+        recover_s_median=float(t.median()), recover_s_max=float(t.max()),
+        recovered_within_2s_frac=float((t <= 2.0).float().mean()),
+        in_hold_pose_at_end_frac=float(end_ok.float().mean()),
+    )
+
+
 @torch.no_grad()
 def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot: str = "astra", skip_steps: int = 25, dr: bool = True) -> dict:
     import mujoco
@@ -77,6 +87,14 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         qerr_max = torch.zeros(n, 12, device=device)  # |q - clip q| per joint
         pitch_max = torch.zeros(n, device=device)
         REAR_KNEE = [8, 11]
+        # <clip>_then_hold.npz (scripts/data/then_hold_clips.py): time to get back to the hold pose after the clip ends
+        meta_p = Path(npz).with_suffix(".json")
+        hold_meta = json.loads(meta_p.read_text()) if meta_p.exists() else None
+        rec_frame = torch.full((n,), -1, dtype=torch.long, device=device)
+        end_ok = torch.zeros(n, dtype=torch.bool, device=device)
+        end_err = torch.zeros(n, device=device)  # worst joint error (deg) and |pitch| at the last control step
+        end_pitch = torch.zeros(n, device=device)
+        clip_start = int(lib.clip_start[0])
 
         def _yaw(q):  # wxyz
             return torch.atan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
@@ -110,6 +128,16 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             qerr_max = torch.where(m, torch.maximum(qerr_max, (d.joint_pos - cmd.joint_pos).abs()), qerr_max)
             pitch = torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2])).abs()  # trunk pitch from gravity in the body frame
             pitch_max = torch.where(upd, torch.maximum(pitch_max, pitch), pitch_max)
+            if hold_meta is not None:
+                # hold pose = every joint within 5 deg of the hold goal and |pitch| < 3 deg (robot side, 9 Dec)
+                err = torch.rad2deg((d.joint_pos - cmd.joint_pos).abs()).amax(-1)
+                ok = (err <= 5.0) & (pitch < 3.0)
+                end_err = torch.where(alive & ~done, err, end_err)
+                end_pitch = torch.where(alive & ~done, pitch, end_pitch)
+                in_hold = (cmd.frame - clip_start) >= hold_meta["hold_start"]
+                live = alive & ~done
+                rec_frame = torch.where((rec_frame < 0) & in_hold & ok & live, cmd.frame - clip_start, rec_frame)
+                end_ok = torch.where(live, ok & in_hold, end_ok)
             root_end = torch.where(m, d.root_link_pos_w[:, :2], root_end)
             ref_end = torch.where(m, cmd.root_pos_w[:, :2], ref_end)
             y, ry = _yaw(d.root_link_quat_w), _yaw(cmd.body_quat_w[:, 0])
@@ -139,6 +167,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             rear_knee_peak_Nm=float(tau_max[:, REAR_KNEE].max()),
             rear_knee_p99_Nm=float(torch.quantile(torch.cat(knee_samples), 0.99)) if knee_samples else 0.0,
             pitch_max_abs_deg=float(pitch_max.max()),
+            **({} if hold_meta is None else dict(_recovery(rec_frame, end_ok, hold_meta),
+                                                 hold_end_joint_err_deg=float(end_err.median()), hold_end_pitch_deg=float(end_pitch.median()))),
         )
     finally:
         env.close()
@@ -167,7 +197,9 @@ def main():
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
               f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m  yaw {r['yaw_deg']:.0f}/{r['ref_yaw_deg']:.0f} deg  "
-              f"qerr(thigh/knee) {r['thigh_knee_err_max_deg']:.1f}  rear knee {r['rear_knee_peak_Nm']:.1f} p99 {r['rear_knee_p99_Nm']:.1f}  pitch {r['pitch_max_abs_deg']:.1f}", flush=True)
+              f"qerr(thigh/knee) {r['thigh_knee_err_max_deg']:.1f}  rear knee {r['rear_knee_peak_Nm']:.1f} p99 {r['rear_knee_p99_Nm']:.1f}  pitch {r['pitch_max_abs_deg']:.1f}"
+              + (f"  recover {r['recover_s_median']:.2f}s (<=2s {r['recovered_within_2s_frac']:.0%}, at end {r['in_hold_pose_at_end_frac']:.0%}; end err {r['hold_end_joint_err_deg']:.1f} pitch {r['hold_end_pitch_deg']:.1f})" if "recover_s_median" in r else ""),
+              flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(dict(ckpt=str(a.ckpt), delay_ms=a.delay_ms, envs=a.envs, results=res), indent=2))
 

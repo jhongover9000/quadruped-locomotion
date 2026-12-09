@@ -137,7 +137,8 @@ def _collision_cfg():
     )
 
 
-def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0, actuator: str = "default", real_mass: bool = False):
+def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0, actuator: str = "default", real_mass: bool = False,
+                   max_lag: int = 4):
     """Fresh EntityCfg: one position actuator per joint with the YAML's gains.
     ``stiffness_scale`` multiplies every kp and keeps the damping ratio (kd x sqrt(scale));
     it is 1 except for the open-loop feasibility screen. ``actuator="pace"`` swaps in the PACE-fitted
@@ -152,7 +153,8 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
     else:
         raise ValueError(f"unknown actuator model {actuator!r}")
     k, d = stiffness_scale, stiffness_scale**0.5
-    delay_kwargs = {"delay_max_lag": 4, "delay_hold_prob": 1.0} if domain_randomization else {}
+    # Delay buffer in physics substeps (5 ms each): 4 = up to 20 ms; astra_spec raises it to the DR range's maximum.
+    delay_kwargs = {"delay_max_lag": max(4, int(max_lag)), "delay_hold_prob": 1.0} if domain_randomization else {}
     actuators = tuple(
         BuiltinPositionActuatorCfg(
             target_names_expr=(re.escape(j),),
@@ -303,6 +305,7 @@ def astra_spec(stiffness: float | None = None) -> RobotSpec:
     if overrides:
         spec = replace(spec, **overrides)
     scale = 1.0 if stiffness is None else float(stiffness) / KP["FR_hip_joint"]
-    if stiffness is not None or actuator != "default" or real_mass:
-        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale, actuator=actuator, real_mass=real_mass))
+    max_lag = int(spec.dr.action_delay_substeps[1])
+    if stiffness is not None or actuator != "default" or real_mass or max_lag > 4:
+        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale, actuator=actuator, real_mass=real_mass, max_lag=max_lag))
     return spec
