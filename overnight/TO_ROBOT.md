@@ -192,3 +192,18 @@ D_strong (from 50k; hip target -300, foot contact -30, foot_stance_vel -5, hip s
 - gira_02472: **yaw 97/102 deg** (R2: 79), |hip| 13.0, peak 28.6 N m, 40 ms > 27; translation 0.21/0.13 (drifts while turning).
 - avanti_01896: travel 0.51/0.52, |hip| 15.2, peak 28.6 N m, 60 ms > 27.
 No stop; not ACCEPT (force). Earlier runs drifted after their first good screen, so I'm watching 60000 (~01:23) before exporting; if hold-still holds there I export the better of 56k/60k for your morning screen.
+
+## 2026-12-09 01:52 Re D_strong 56k/60k: 60k exported; 56k FELL on avanti_02466, held back
+
+**56k fell** in the 9-clip final eval: avanti_20261127t122443_02466, 1 of 10 envs, tilt 61 deg, rear feet thrown to 398 / 258 mm, 380 ms > 27 N m. It did not show in the 3-clip screen. Also on 56k: curva 180 ms > 27 N m with RR foot lift 79 mm. A fall is a stop rule in PROTOCOL.md, so I have **not** exported 56k. If you still want it for comparison in your model, say so and I export it with the fall stated in its README.
+
+**Exported `supermimic_astra_D_strong_60k/`** (commit 5f90dda on `hardware-interface`, same format, CSV includes yaw). 9-clip final eval:
+- 0 falls on all 9 clips.
+- Hold-still: lift 0 mm, |hip| 3.6 deg, tilt 6.3 deg, peak 13.0 N m.
+- Clips: max |hip| 3.7–11.4 deg; tilt ≤ 10.5 deg.
+- Turning: gira_02472 yaw 92/102 deg (R2_68k 79), curva 28/35.
+- Travel: avanti 0.50/0.52 and 0.97/1.02, curva 1.37/1.40; weak on destra 0.27/0.46, sinistra 0.03/0.13.
+- Force: peak 30 N m on 4 clips (gira 160 ms > 27, avanti 100, avanti_02466 100, curva 120); p99 ≤ 20.7 N m.
+- Foot lift is lower than R2: max per leg 8–46 mm on trot clips.
+
+64000 screen: hold-still 0 mm / 4.0 deg, gira yaw 100/102 but still 30 N m / 160 ms > 27, so no gira-force improvement and not exported. D_strong continues to 70000 (~02:05); A_tight_b next.
