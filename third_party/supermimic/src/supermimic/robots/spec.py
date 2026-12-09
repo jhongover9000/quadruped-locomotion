@@ -72,6 +72,8 @@ class DomainRandomization:
     action_delay_substeps: tuple[int, int] = (0, 0)  # (min, max) physics substeps; (0, 0) = off
     contact_solref_range: tuple[float, float] | None = None  # time-constant (s): rigid~0.005, gym mat~0.08
     trunk_mass_add_range: tuple[float, float] | None = None  # kg added to the COM body at startup (point mass at its COM)
+    knee_armature_range: tuple[float, float] | None = None  # kg m^2, knee (calf) joints, absolute, at startup
+    knee_friction_range: tuple[float, float] | None = None  # N m, knee (calf) joint friction loss, absolute, at startup
     eval_friction: float = 1.0
 
 
@@ -145,6 +147,7 @@ class RobotSpec:
     reward_w_foot_swing: float = 0.0  # per metre a swing foot is below the clip's foot (0 = off)
     foot_contact_margin: float = -1.0  # >= 0: stance-foot lift measured from the lowest foot + clip offset + margin (m)
     reward_w_foot_stance_vel: float = 0.0  # per m/s of foot speed while the clip has the foot in stance (0 = off)
+    reward_w_foot_slip: float = 0.0  # per m/s of horizontal foot speed while the clip has that foot in stance, walking too (0 = off)
     reward_w_base_stance_vel: float = 0.0  # per m/s of trunk horizontal speed while the clip stands still (0 = off)
     reward_w_base_stance_tilt: float = 0.0  # per rad of trunk tilt (pitch + roll) off the clip's while it stands still (0 = off)
     reward_w_base_stance_pose: float = 0.0  # per rad of mean |joint - clip joint| while the clip stands still (0 = off)

@@ -148,6 +148,11 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
 
     if actuator == "pace":
         armature, friction, viscous = PACE_ARMATURE, PACE_FRICTIONLOSS, PACE_VISCOUS_DAMPING
+    elif actuator == "pace_knee":
+        # PACE with the knee armature fixed (robot side, 9 Dec): 0.001 is ~15x below default and ~37x below
+        # the fitted rotor inertia of the series-elastic knee; 0.015 nominal (DR 0.01-0.04 via dr.knee_armature_range)
+        armature = {j: (0.015 if "calf" in j else a) for j, a in PACE_ARMATURE.items()}
+        friction, viscous = PACE_FRICTIONLOSS, PACE_VISCOUS_DAMPING
     elif actuator == "default":
         armature, friction, viscous = ARMATURE, FRICTIONLOSS, VISCOUS_DAMPING
     else:

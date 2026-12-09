@@ -64,6 +64,7 @@ class TrackingRewardCfg:
     # margin (m): no free zone, and independent of how far the feet sink into a soft contact.
     foot_contact_margin: float = -1.0
     w_foot_stance_vel: float = 0.0  # per m/s of summed foot speed while the clip stands still (sinking-proof)
+    w_foot_slip: float = 0.0  # per m/s of horizontal foot speed while the clip has that foot in stance, walking included
     w_base_stance_vel: float = 0.0  # per m/s of trunk horizontal speed while the clip stands still (hold-still drift)
     w_base_stance_tilt: float = 0.0  # per rad of trunk tilt off the clip's while the clip stands still (hold-still lean)
     w_base_stance_pose: float = 0.0  # per rad of mean joint error while the clip stands still (hold-pose posture)
@@ -79,9 +80,11 @@ class TrackingRewardCfg:
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
         geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing or spec.reward_w_foot_stance_vel or spec.reward_w_base_stance_vel or spec.reward_w_base_stance_tilt
-                                          or spec.reward_w_base_stance_pose or spec.reward_w_base_stance_height) else {}
+                                          or spec.reward_w_base_stance_pose or spec.reward_w_base_stance_height
+                                          or getattr(spec, "reward_w_foot_slip", 0.0)) else {}
         return TrackingRewardCfg(
             w_foot_swing=spec.reward_w_foot_swing,
+            w_foot_slip=getattr(spec, "reward_w_foot_slip", 0.0),
             foot_contact_margin=spec.foot_contact_margin,
             w_foot_stance_vel=spec.reward_w_foot_stance_vel,
             w_base_stance_vel=spec.reward_w_base_stance_vel,
@@ -136,6 +139,8 @@ class TrackingRewardCfg:
             names.append("foot_swing")
         if self.w_foot_stance_vel != 0.0:
             names.append("foot_stance_vel")
+        if self.w_foot_slip != 0.0:
+            names.append("foot_slip")
         if self.w_base_stance_vel != 0.0:
             names.append("base_stance_vel")
         if self.w_base_stance_tilt != 0.0:
@@ -202,6 +207,11 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
         target = q0 + sc * action[..., hip]
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
+    if cfg.w_foot_slip != 0.0:
+        # Skating: in sim a dragged foot slides forward and still counts as travel; on the robot it grips.
+        in_stance = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).to(body_pos_w.dtype)
+        v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)
+        out["foot_slip"] = (in_stance * v[..., :2].norm(dim=-1)).sum(-1)
     if (cfg.w_foot_stance_vel != 0.0 or cfg.w_base_stance_vel != 0.0 or cfg.w_base_stance_tilt != 0.0
             or cfg.w_base_stance_pose != 0.0 or cfg.w_base_stance_height != 0.0):
         # Only while the clip stands still (all feet down, every reference joint slower than 0.2 rad/s):
@@ -396,6 +406,8 @@ def tracking_reward_terms(
         terms["foot_swing"] = dt * cfg.w_foot_swing * quad["foot_swing"]
     if "foot_stance_vel" in quad:
         terms["foot_stance_vel"] = dt * cfg.w_foot_stance_vel * quad["foot_stance_vel"]
+    if "foot_slip" in quad:
+        terms["foot_slip"] = dt * cfg.w_foot_slip * quad["foot_slip"]
     if "base_stance_vel" in quad:
         terms["base_stance_vel"] = dt * cfg.w_base_stance_vel * quad["base_stance_vel"]
     if "base_stance_tilt" in quad:

@@ -215,6 +215,19 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 func=dr.body_mass,
                 params={"asset_cfg": SceneEntityCfg("robot", body_names=(spec.com_body,)), "operation": "add", "ranges": d.trunk_mass_add_range},
             )
+        # Series-elastic knee (robot side, 9 Dec): rotor inertia and friction well above the rigid fit
+        if d.knee_armature_range is not None:
+            events["knee_armature"] = EventTermCfg(
+                mode="startup",
+                func=dr.joint_armature,
+                params={"asset_cfg": SceneEntityCfg("robot", joint_names=(".*_calf_joint",)), "operation": "abs", "ranges": d.knee_armature_range},
+            )
+        if d.knee_friction_range is not None:
+            events["knee_friction"] = EventTermCfg(
+                mode="startup",
+                func=dr.joint_friction,
+                params={"asset_cfg": SceneEntityCfg("robot", joint_names=(".*_calf_joint",)), "operation": "abs", "ranges": d.knee_friction_range},
+            )
         events["encoder_bias"] = EventTermCfg(
             mode="reset",
             func=dr.encoder_bias,

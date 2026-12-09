@@ -1,4 +1,4 @@
-"""Closed-loop rollout screen of a checkpoint, the way the Astra team judges it before hardware.
+﻿"""Closed-loop rollout screen of a checkpoint, the way the Astra team judges it before hardware.
 
 DR on (friction, contact softness, encoder bias, CoM), a fixed action delay, observation noise on;
 no reset kick and no action noise, so every episode starts still at the clip's first frame. One env
@@ -88,6 +88,10 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         qd_max = torch.zeros(n, 12, device=device)  # peak |joint speed|, robot and clip (swing overshoot / kick-out)
         qd_ref_max = torch.zeros(n, 12, device=device)
         pitch_max = torch.zeros(n, device=device)
+        # foot slip: horizontal motion of a foot while it is on the ground (centre within 3 mm of resting height)
+        foot_xy_prev = d.geom_pos_w[:, foot_ids, :2].clone()
+        foot_low_prev = torch.ones(n, 4, dtype=torch.bool, device=device)
+        slip_m = torch.zeros(n, 4, device=device)
         pitch_sum = torch.zeros(n, device=device)  # signed, + = nose down (for the mean lean)
         pitch_n = torch.zeros(n, device=device)
         REAR_KNEE = [8, 11]
@@ -121,6 +125,11 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             hip_min = torch.where(m, torch.minimum(hip_min, hip), hip_min)
             hip_max = torch.where(m, torch.maximum(hip_max, hip), hip_max)
             foot_max = torch.where(m, torch.maximum(foot_max, d.geom_pos_w[:, foot_ids, 2]), foot_max)
+            fxy = d.geom_pos_w[:, foot_ids, :2]
+            low = d.geom_pos_w[:, foot_ids, 2] < foot_r + 0.003
+            step_xy = (fxy - foot_xy_prev).norm(dim=-1)
+            slip_m = torch.where(m & low & foot_low_prev & (step_xy < 0.05), slip_m + step_xy, slip_m)
+            foot_xy_prev, foot_low_prev = fxy.clone(), low
             f_abs = d.actuator_force.abs()
             tau_max = torch.where(m, torch.maximum(tau_max, f_abs), tau_max)
             over_run = torch.where(m & (f_abs > 27.0), over_run + 1, torch.zeros_like(over_run))
@@ -172,6 +181,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
             yaw_deg=float(torch.rad2deg(yaw_acc).median()), ref_yaw_deg=float(torch.rad2deg(ref_yaw_acc).median()),
             joint_err_max_deg_by_joint=torch.rad2deg(qerr_max.max(0).values).tolist(),
+            # distance each foot slides while on the ground, per leg (FR FL RR RL), median over envs
+            stance_slip_m_by_foot=slip_m.median(0).values.tolist(),
             # front thigh / knee (FR, FL): peak speed relative to the clip's peak (robot side measured 1.4-1.6 on T_mass_64k)
             front_speed_ratio=float((qd_max.median(0).values[[1, 2, 4, 5]] / qd_ref_max.max(0).values[[1, 2, 4, 5]].clamp(min=0.5)).max()),
             thigh_knee_err_max_deg=float(torch.rad2deg(qerr_max[:, [j for j in range(12) if j % 3 != 0]].max())),
