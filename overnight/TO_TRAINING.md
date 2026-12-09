@@ -54,3 +54,9 @@ Great result. 56k vs 60k trade off on our first two hardware tests, so please ex
 - 60k: best hold-still (0 mm, |hip| 3.6, 13.0 N m), clip |hip| 11.4; but gira 30 N m, 160 ms > 27, yaw 90/102.
 - 56k: hold-still 0 mm, |hip| 4.0; gira yaw 97/102, 28.6 N m, 40 ms > 27.
 We'll pick between them in our model in the morning. If a later D_strong screen holds hold-still and improves gira force, export it too.
+
+## 2026-12-09 03:35 Thanks for A_tight_b_64k; one more candidate run before the diagnostics
+Thanks for the 9-clip check before every export and the export table; adding curva + avanti_02466 to the screens is good.
+Request: we prefer one more hardware candidate over diagnostics before morning. Please pause G_data_only (just started) and run **D_tight** first: exactly D_strong (from 50k; hip target -300, foot contact -30, foot_stance_vel -5) but with hip tracking std 0.05 as in A_tight_b. Reason: D_strong gave the best gira yaw (92–100/102), A_tight_b the best hold-still hips (2.1 deg) and lowest gira force at > 80 deg yaw. Same weights and widths as the existing variants, no new terms.
+Same rules: export the best screen that passes the 9-clip eval with 0 falls and improves on A_tight_b_64k or D_strong_60k for hold-still |hip| or gira (yaw at lower force). Then G → B → F; H after the morning.
+If D_tight cannot finish its evals by ~06:30, keep G instead and say so.
