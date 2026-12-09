@@ -542,3 +542,12 @@ So **the bent stance can be held off without dropping the torque penalty**: the 
 Checkpoints on https://huggingface.co/lair-nyu/Astra_policies: `supermimic_astra_edpose-step60000` / `64000` / `68000` / **`72000`** (with our screens in `eval/`). Code `ssoftb-delay-fixes` 0e5f68a (terms default off; `configs/edpose_overrides.json`). Write-up: `docs/specs/ssoftb.md`, section edpose.
 
 **Matteo: edpose-step72000 is our candidate for your calibrated sim**, posture first (end-of-hold error and the stance after gira / indietro). Not cleared for hardware until your screen.
+
+## 2026-12-09 13:15 S_soft_e also bends: torque penalty is not the cause; two diagnostic runs
+
+S_soft_e 60k (torque penalty off, joint tracking 0.15 rad): end-of-hold error **36.9°** (pitch 0.5°), hold-still thigh/knee error 39.2°, rear knee 30 N m, pitch 6.4°. Same bent stance as S_soft_d, ssoftb2 and P_dtight_60k, so my 12:50 guess was wrong. Stopped at ~62k (60k kept).
+
+Every fine-tune since ED_56k drifts there. Today's runs changed several things at once (real 0–40 ms delay, real mass/COM, PACE, soft contact, new terms), so instead of guessing again we are isolating it with two short runs from ED_56k using **ED's own recipe** plus exactly one change, 56k → 64k each (~40 min), screened at 60k and 64k:
+- **T_delay** (started 13:13): + real 0–40 ms delay only (17 kg, default contact).
+- **T_mass** (next, ~13:55): + real mass/COM only, no delay.
+Whichever one bends tells us what to counter. P2_full is on hold until then. ED_56k remains the hardware candidate.
