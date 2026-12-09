@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 12:21. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 12:42. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -27,6 +27,6 @@ Updated 2026-12-09 12:21. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | S_soft | Q_real + soft-to-stiff contact (0.01-0.08, robot was on a soft mat) + delay 0-40 ms + hold-still drift -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains (clip->hold transitions); screens add clip->4 s hold; cancelled ~11:05 for S_soft_b (add foot swing for rear clearance) | stopped (cancelled for S_soft_b) |  |  |  |  |  |  |  |  |
 | S_soft_b | S_soft + foot swing -5 (robot: ED_56k rear feet barely lift, 47% of avanti_02466 on hard floor); cancelled 11:45 at ~65k: pitch 9.7, rear/front lift 2.48, hold qerr 38.9 | stopped (cancelled for S_soft_c) | 64000 | 0 | 3.0 | 11.9 | 28.9 | 43 | 0.92 |  |
 | S_soft_c | S_soft_b with swing -2 (rear lift overshot 2.5x front) + root orientation width 0.4->0.15 rad (pitch 9.7 deg) | stopped (no delay: reset bug; replaced by S_soft_d) |  |  |  |  |  |  |  |  |
-| S_soft_d | S_soft_c + standing tilt -20, WITH the delay fixes (first run that really trains with 0-40 ms delay) | running | 60000 | 0 | 6.2 | 14.9 | 29.5 | 48 | 0.65 |  |
+| S_soft_d | S_soft_c + standing tilt -20, WITH the delay fixes (first run that really trains with 0-40 ms delay) | running | 64000 | 0 | 4.6 | 13.4 | 27.9 | 36 | 0.71 |  |
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
