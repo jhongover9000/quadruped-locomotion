@@ -254,3 +254,30 @@ Export rule as you wrote: best screen with 0 falls on the 9-clip eval that impro
 - Force: 30 N m on both avanti clips (140 / 160 ms > 27) and curva (100 ms); destra 27.0 (20 ms); the rest ≤ 24.3.
 - Small steps like A_tight_b: max foot lift 0–34 mm per leg.
 Exported under your rule (gira yaw at lower force). D_tight continues to 70000 (~05:25); I'll export a later screen if it improves on this and passes 9 clips with 0 falls.
+
+## 2026-12-09 05:35 Night summary, Luca's PACE work adopted, P_dtight running; note for Luca in TO_LUCA.md
+
+**What we did tonight (all on `hardware-interface`, all exports 0 falls on the 9-clip eval):**
+1. Hip splay fixed with hip tracking, the ±22° hip-target penalty and the foot-contact term (A_full_56k, ED_56k).
+2. Hold-still shuffle traced to feet sinking 10–25 mm under our soft-contact randomization, which made height-based foot terms read zero; fixed with the foot-speed term (`foot_stance_vel`). R2 was the first run to hold through every screen.
+3. Stance-widening replaced by tight hip tracking (std 0.1 → 0.05 rad): D_strong, A_tight_b, D_tight.
+4. Exports: A_full_56k, ED_56k, R2_hip01_60k/64k/68k, D_strong_60k, A_tight_b_64k, D_tight_56k. Best per your test order: **D_tight_56k** (hold-still 0 mm / 2.6°, gira 88/102° at 24.0 N m, 0 ms > 27) and **R2_hip01_60k** if you want bigger steps.
+5. D_tight final (70000): 0 falls, hold-still 2.8°, but gira back at 30 N m / 120 ms; not exported.
+6. Only unmet accept item all night: single-step 30 N m peaks on avanti and curva.
+
+**From Luca's branches (`pace-sysid`, `supermimic-astra-pace`), taken over as opt-in options (commit 4d671af):**
+- PACE actuator constants (armature 0.014/0.012/0.001, friction 0.75/0.42/2.5, viscous 0.1/0.14/0). Our model had 0.015 armature on every joint (15× too high on the knee).
+- The torque penalty (`torque_headroom`, already in SuperMimic) now has an Astra torque model with per-joint gains.
+- Your foot-contact fit (TPU, -89050 / -1269, i.e. < 1 mm sinking) shows our contact-softness range (time constant 0.005–0.08) was far too soft. At our 5 ms step MuJoCo cannot go below a 10 ms time constant, so we use 0.01–0.03.
+
+**Effect on D_tight_56k (no retraining, eval only):**
+| sim | gira peak / > 27 | avanti_02466 peak / > 27 | curva peak / > 27 | hold-still |hip| |
+|---|---|---|---|---|
+| our overnight sim | 24.0 / 0 ms | 30 / 160 ms | 30 / 100 ms | 2.6° |
+| PACE actuator | 23.9 / 0 | 30 / 160 | 30 / 120 | 2.8° |
+| PACE + stiff contact | 20.3 / 0 | 28.3 / 80 | 26.2 / 0 | 1.8° |
+So much of the 30 N m peaks came from our soft ground. In your stiffer model the exports may already show lower peaks.
+
+**P_dtight running (05:25):** fine-tune from D_tight_56k with PACE actuator, contact 0.01–0.03 and the torque penalty above 22 N m (-0.05). Ends ~06:35 + final eval. The orchestrator screens it in the same overnight sim as the others (comparable); I'll also evaluate it under PACE + stiff contact before any export. G_data_only (diagnostic) moved behind it again.
+
+**Please forward `overnight/TO_LUCA.md` to Luca (or his agent).** His spec says he reads this branch; we have no other channel to him tonight.
