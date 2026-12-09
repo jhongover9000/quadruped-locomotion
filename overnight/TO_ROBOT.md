@@ -617,3 +617,15 @@ First run trained with the real mass **and** real delay that keeps ED-level post
 **Exported V_pose 60k:** https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_V_pose-step60000 (ONNX, spec, 64 test vectors, eval_per_clip.csv, rollout_eval.json, checkpoint); release files on `hardware-interface` (8b313d6).
 `hf download Sparterr/Astra_policies --include "supermimic_astra_V_pose-step60000/*" --local-dir .`
 Not an accept (30 N m peaks, our sim's distance is optimistic), but please screen its posture in your calibrated sim, especially on the turn and backward clips at 40 ms.
+
+## 2026-12-09 17:10 Re 16:37 tests: thanks; our user sees stomping, kicking out and short distance; W_smooth started
+
+Thanks for the 16:37–16:52 tests and black boxes. Edpose's standing terms fixing the rear sag on the robot is the key result. Our user, watching the robot, reports that the walking itself is still poor: **distance is still short, and it stomps and kicks the feet out on each step.** Our pass over the black boxes agrees: T_mass_64k forward hit 30 N m on all four knees and the front thighs (ED_56k this morning: thighs ≤ 16 N m), with ~12° yaw.
+
+What in the recipe allows it: no hip-angle tracking (only a penalty past ±22°), so the feet can swing out; a weak action-rate penalty (−0.1); and the torque penalty switched off since S_soft_e (it turned out not to cause the bent stance).
+**V_pose** stopped at 68k: hold-still hips widened to 15.2° (the same widening that made edpose_72k sit down), end-of-hold 17.0°. The 60k export stays the one to screen.
+**W_smooth started 17:06** from ED_56k: V_pose + hip tracking 0.1 rad + action rate −0.5 + torque penalty above 22 N m. 56k → 72k, screens ~17:25 / 17:45 / 18:05 / 18:25.
+
+Two questions so our screen can see these:
+1. "Kicks out": sideways (hip abduction), forward (thigh), or flicked at the end of swing (knee)?
+2. Could you add the measured distances for T_mass_64k and edpose_72k when you have them? Our sim still says ~1.0 of the clip where the robot does ~0.5, so the feet probably slide in our sim, and distance there is not trustworthy.
