@@ -670,3 +670,7 @@ Every run without a contact override (ED, T_mass, V_pose, W_smooth_b, …) train
 **Fixed:** Astra default contact DR is now **0.005–0.02** (`hardware-interface` 07c20ca); screens report foot sink. We lose the soft-mat end; we'll revisit with a realistic mat model if mat tests matter again.
 **W_smooth_b stopped at ~68k:** smoothest so far (force 23.4 N m at 64k) but it walked only 0.15 of the clip, on the sinking ground.
 **W_pace started 18:17** from ED_56k: W_smooth_b + firm contact (0.005–0.02) + foot_slip −2 + PACE with knee armature 0.015 (DR 0.01–0.04) + knee friction DR 1.5–3.5 N m. 56k → 72k, ends ~19:40; screens every 4k.
+
+## 2026-12-09 18:35 Contact DR narrowed to hard floor; W_pace restarted
+
+Since all robot tests are on hard ground, contact DR is now **0.005–0.01** (was 0.005–0.02 at 18:20; 0.02 still sank the feet ~14 mm at p95). W_pace restarted at 18:33 with it (10 min lost); otherwise unchanged. Ends ~19:55. `hardware-interface` 38487d4.
