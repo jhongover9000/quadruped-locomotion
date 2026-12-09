@@ -10,7 +10,7 @@ Updated 2026-12-09 00:34. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | ED | E_alljoint + D_strong penalties (hip target -300, foot contact -30) | stopped (hold_lift_mm) | 64000 | 44 | 3.1 | 15.4 | 30.0 | 75 | 0.90 |  |
 | R_refine56k | from A_full 56k: + static-frame foot speed -5, foot swing -10, action rate -0.3, foot contact -30, sinistra x3, hold-still weight 10 | stopped (hold_hip_deg) | 64000 | 0 | 12.8 | 17.5 | 30.0 | 92 | 0.92 |  |
 | R2_hip01 | R_refine56k + hip tracking std 0.1 rad (R_refine60k stood still by splaying hips ~10 deg) | crashed (rc 0, last ckpt 64000) | 64000 | 0 | 5.7 | 11.9 | 27.5 | 45 | 0.78 |  |
-| D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | pending |  |  |  |  |  |  |  |  |
+| D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | running |  |  |  |  |  |  |  |  |
 | A_tight_b | A_tight resumed from its own it 54400 checkpoint | + foot_stance_vel -5 (tonight's fix; hip std stays 0.05) | pending |  |  |  |  |  |  |  |  |
 | G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
