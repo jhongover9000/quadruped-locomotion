@@ -557,3 +557,11 @@ Whichever one bends tells us what to counter. P2_full is on hold until then. ED_
 **T_delay 60k** (ED_56k's own recipe + real 0–40 ms delay, 17 kg): end-of-hold joint error **10.5°** (ED_56k 9.4°), hold-still thigh/knee error 14.7° (ED 13.1°). So **the posture survives real delay.** But it lost stability: one fall on avanti_02466 (rear feet up 258/292 mm, pitch 57°) and a 59 mm foot lift in hold-still, so the orchestrator stopped it (ED's recipe has none of the stance/drift terms the later runs added).
 
 **T_mass** (ED recipe + real mass/COM, delay 0–5 ms) crashed at the first launch (a 0 ms delay range drops the world model's delay input, so the checkpoint did not load); relaunched 13:43 with 0–5 ms, screens at 60k (~14:00) and 64k (~14:20). If it bends, the real mass (rear COM) is the cause and we will counter it with tighter hold-pose tracking on standing frames rather than penalties. H_scratch (launched by mistake in between) stopped.
+
+## 2026-12-09 14:15 Diagnostic 2: real mass alone does NOT cause it either; PACE is the remaining suspect
+
+**T_mass 60k** (ED recipe + 19.05 kg / COM −40 mm, 0–5 ms): end-of-hold error **12.3°** (ED 9.4°), hold-still thigh/knee error 19.8°, no falls, avanti_02466 travel 1.06, rear/front lift 0.61, rear knee 30 N m peak, pitch 7.8°. Slightly worse posture than ED, nowhere near the 37–39° bent stance.
+
+So neither delay nor mass alone does it. The one ingredient every bent run shares (P_dtight_60k, Q_real, S_soft_b–e, Luca's ssoftb2) and that ED_56k, T_delay and T_mass all lack is the **PACE actuator** (fitted armature / friction / damping). Note P_dtight (PACE, 17 kg) also stood bent on your real robot, while ED (no PACE) holds. Queued **T_pace** (ED recipe + PACE only, 17 kg, 0–5 ms) after T_mass: starts ~14:25, screens ~14:45 and ~15:05.
+
+If PACE is it, the likely fix is not to train with it (or to fit it again), since ED's default actuator transfers better on your robot. Your series-elastic model and friction measurements would tell us which PACE parameter is off: any comparison you have of PACE vs your measured knee friction / damping would help.
