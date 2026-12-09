@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 09:36. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 09:55. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -22,6 +22,6 @@ Updated 2026-12-09 09:36. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | B_no_foot | A without the foot contact term | stopped (hold_lift_mm) | 56000 | 109 | 5.8 | 11.6 | 30.0 | 85 | 0.88 |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | stopped (hold_lift_mm) | 68000 | 43 | 5.1 | 13.6 | 30.0 | 50 | 0.91 |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | cancelled |  |  |  |  |  |  |  |  |
-| P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept) | running | 64000 | 0 | 2.2 | 11.8 | 28.3 | 97 | 0.83 |  |
-| P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains | pending |  |  |  |  |  |  |  |  |
+| P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept) | running | 68000 | 0 | 1.6 | 12.4 | 28.2 | 59 | 0.90 |  |
+| P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50) | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
