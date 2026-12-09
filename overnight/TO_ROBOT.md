@@ -674,3 +674,8 @@ Every run without a contact override (ED, T_mass, V_pose, W_smooth_b, …) train
 ## 2026-12-09 18:35 Contact DR narrowed to hard floor; W_pace restarted
 
 Since all robot tests are on hard ground, contact DR is now **0.005–0.01** (was 0.005–0.02 at 18:20; 0.02 still sank the feet ~14 mm at p95). W_pace restarted at 18:33 with it (10 min lost); otherwise unchanged. Ends ~19:55. `hardware-interface` 38487d4.
+
+## 2026-12-09 19:00 W_pace stood still (our foot_slip bug); T_contact running, W_pace_b next
+
+W_pace 60k: posture fine and force only 16.3 N m, but **0 mm steps and 3–5 % of the clip's travel**: it learned to stand. Our bug: foot_slip penalised foot speed whenever the clip's foot was below 25 mm, but the clips' feet are low (median 1–17 mm) and moving (~0.2 m/s) in 80 % of foot-frames, so it punished following the clip's own steps. Fixed (f7aa28a): it now counts only foot speed beyond the clip foot's speed (+0.05 m/s); zero for a robot that follows the clip exactly.
+W_pace stopped at ~61.7k. **T_contact** (ED recipe, only change = hard-floor contact 0.005–0.01) started 18:59, ends ~19:45. Then **W_pace_b** = W_pace with the fixed foot_slip and action rate −0.5 → −0.2 (W_smooth_b was already timid), ~19:50 → ~21:10.
