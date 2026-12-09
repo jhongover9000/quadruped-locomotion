@@ -284,7 +284,7 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
         rewards["motion_joint_pos"] = RewardTermCfg(func=sm_rewards.motion_joint_pos_error_exp, weight=rc.w_joint_pos, params={"command_name": "motion", "std": rc.std_joint_pos})
     if rc.w_joint_vel != 0.0:
         rewards["motion_joint_vel"] = RewardTermCfg(func=sm_rewards.motion_joint_vel_error_exp, weight=rc.w_joint_vel, params={"command_name": "motion", "std": rc.std_joint_vel})
-    for name, w in (("motion_hip_pos", rc.w_hip_pos), ("hip_target", rc.w_hip_target), ("foot_contact", rc.w_foot_contact), ("foot_swing", rc.w_foot_swing), ("foot_stance_vel", rc.w_foot_stance_vel), ("base_stance_vel", rc.w_base_stance_vel), ("base_stance_tilt", rc.w_base_stance_tilt)):
+    for name, w in (("motion_hip_pos", rc.w_hip_pos), ("hip_target", rc.w_hip_target), ("foot_contact", rc.w_foot_contact), ("foot_swing", rc.w_foot_swing), ("foot_stance_vel", rc.w_foot_stance_vel), ("base_stance_vel", rc.w_base_stance_vel), ("base_stance_tilt", rc.w_base_stance_tilt), ("base_stance_pose", rc.w_base_stance_pose), ("base_stance_height", rc.w_base_stance_height)):
         if w != 0.0:
             rewards[name] = RewardTermCfg(func=sm_rewards.quadruped_term, weight=w, params={"command_name": "motion", "term": name, "cfg": rc})
     rewards["action_rate_l2"] = RewardTermCfg(func=base_mdp.action_rate_l2, weight=rc.w_action_rate)

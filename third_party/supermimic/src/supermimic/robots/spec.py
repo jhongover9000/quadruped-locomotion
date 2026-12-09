@@ -147,6 +147,8 @@ class RobotSpec:
     reward_w_foot_stance_vel: float = 0.0  # per m/s of foot speed while the clip has the foot in stance (0 = off)
     reward_w_base_stance_vel: float = 0.0  # per m/s of trunk horizontal speed while the clip stands still (0 = off)
     reward_w_base_stance_tilt: float = 0.0  # per rad of trunk tilt (pitch + roll) off the clip's while it stands still (0 = off)
+    reward_w_base_stance_pose: float = 0.0  # per rad of mean |joint - clip joint| while the clip stands still (0 = off)
+    reward_w_base_stance_height: float = 0.0  # per m of |trunk height - clip's| while the clip stands still (0 = off)
     # Policy input scales: obs terms [q, qd, ang_vel, gravity, actions]; goal [q, qd, grav, ang_b, lin_h, height].
     obs_term_scale: tuple[float, float, float, float, float] = (1.0, 5.0, 2.0, 1.0, 1.0)
     goal_term_scale: tuple[float, float, float, float, float, float] = (1.0, 5.0, 1.0, 2.0, 1.0, 1.0)
