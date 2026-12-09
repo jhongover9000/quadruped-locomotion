@@ -1,0 +1,28 @@
+{
+ "actuator": "pace",
+ "real_mass": true,
+ "reward_w_joint_pos": 0.5,
+ "reward_std_joint_pos": 0.3,
+ "reward_std_hip_pos": 0.1,
+ "reward_w_hip_target": -300.0,
+ "reward_w_foot_contact": -30.0,
+ "reward_w_foot_stance_vel": -5.0,
+ "reward_w_base_stance_vel": -20.0,
+ "reward_w_foot_swing": -2.0,
+ "reward_w_torque_headroom": -0.05,
+ "torque_threshold": 22.0,
+ "dr": {
+  "contact_solref_range": [
+   0.01,
+   0.08
+  ],
+  "action_delay_substeps": [
+   0,
+   8
+  ]
+ },
+ "reward_w_base_stance_tilt": -20.0,
+ "reward_std_root_ori": 0.15,
+ "reward_w_base_stance_pose": -10.0,
+ "reward_w_base_stance_height": -30.0
+}

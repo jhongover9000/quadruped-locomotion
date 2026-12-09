@@ -1,0 +1,3 @@
+edpose72k after 9 s: trunk height 43.8 cm (ref 44.1)  pitch +0.0 deg  joint err (robot - ref, deg): FR_hip:-3 FR_thigh:-3 FR_calf:+2 FL_hip:-0 FL_thigh:+5 FL_calf:+1 RR_hip:+0 RR_thigh:+5 RR_calf:+2 RL_hip:-4 RL_thigh:+5 RL_calf:-5
+ED_56k    after 9 s: trunk height 42.9 cm (ref 44.1)  pitch +2.9 deg  joint err (robot - ref, deg): FR_hip:-1 FR_thigh:-0 FR_calf:-5 FL_hip:+1 FL_thigh:-1 FL_calf:-10 RR_hip:-0 RR_thigh:-7 RR_calf:+4 RL_hip:+2 RL_thigh:+0 RL_calf:+2
+ssoftb2_70k after 9 s: trunk height 48.3 cm (ref 44.1)  pitch +0.2 deg  joint err (robot - ref, deg): FR_hip:-1 FR_thigh:-13 FR_calf:+22 FL_hip:+2 FL_thigh:-3 FL_calf:+31 RR_hip:-1 RR_thigh:-8 RR_calf:+56 RL_hip:-1 RL_thigh:-23 RL_calf:+21
