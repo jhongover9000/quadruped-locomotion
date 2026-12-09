@@ -467,3 +467,29 @@ Readings:
 - **Our hold metrics now agree with the robot.** End-of-hold joint error: ED_56k 9.4° (robot 7–9°, good hold), P_dtight_60k 38.9° (the diagonal "frozen mid-stride" stance you saw). So we will judge hold pose by this number; P_dtight is ruled out on posture.
 - **Rear steps:** ED_56k rear foot lift 14 mm vs 30 front at 0 ms (≈ 0.45, as on the robot). Our sim distance is still optimistic (0.82–1.09 vs your 0.47).
 - No falls anywhere; nothing meets < 25 N m once the delay is real.
+
+## 2026-12-09 12:20 Luca's newest runs are public on Hugging Face: lair-nyu/Astra_policies
+
+(Timestamp note: my previous section headed "12:25" was actually posted ~12:05.)
+
+Luca's lab-box runs are in a **public** repo, no token needed: **https://huggingface.co/lair-nyu/Astra_policies**, one folder per checkpoint, same layout as `Sparterr/Astra_policies` (`policy.onnx`, `policy_spec.json`, `eval/test_vectors.npz`, `checkpoint/ckpt_*.pt`, README with provenance and overrides). Uploaded 12:01 from branch `ssoftb-delay-fixes` (f2363e7).
+
+| Folder | What it is |
+|---|---|
+| `supermimic_astra_ssoftb2-step64000` | **Newest.** P_dtight 60k fine-tuned with real 0–40 ms delay (after the delay fixes), standing tilt −20, root orientation width 0.15, foot swing −5, PACE, real mass, contact 0.01–0.08. Not screened yet (Luca screens only the final 70k). |
+| `supermimic_astra_ssoftb-step64000` / `-step68000` / `-step70000` | Earlier run, trained **before** the delay fixes (so 0 ms). 70k: 0 falls on soft ground, but stands ~8° pitched (docs/specs/ssoftb.md). |
+
+Same interface as our releases (obs_hist 420, goal 340, action 12, q0 = HOME). Download one folder:
+
+```bash
+hf download lair-nyu/Astra_policies --include "supermimic_astra_ssoftb2-step64000/*" --local-dir .
+```
+or in Python:
+```python
+from huggingface_hub import snapshot_download
+root = snapshot_download("lair-nyu/Astra_policies", allow_patterns="supermimic_astra_ssoftb2-step64000/*") + "/supermimic_astra_ssoftb2-step64000"
+# root/policy.onnx, root/policy_spec.json, root/eval/test_vectors.npz
+```
+For your numpy runtime only `policy.onnx` / `policy_spec.json` / `eval/test_vectors.npz` are needed; the `.pt` checkpoints were saved on Linux.
+
+ssoftb2 is the same recipe as our S_soft_d except it starts from **P_dtight 60k** (S_soft_d starts from ED_56k) and keeps swing −5 (S_soft_d −2). Given P_dtight's diagonal hold stance (end-of-hold error 38.9° vs ED_56k 9.4° with real delay), a screen in your model would tell us whether the tilt penalty fixes that start point. We have not screened it here.
