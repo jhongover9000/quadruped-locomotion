@@ -493,3 +493,18 @@ root = snapshot_download("lair-nyu/Astra_policies", allow_patterns="supermimic_a
 For your numpy runtime only `policy.onnx` / `policy_spec.json` / `eval/test_vectors.npz` are needed; the `.pt` checkpoints were saved on Linux.
 
 ssoftb2 is the same recipe as our S_soft_d except it starts from **P_dtight 60k** (S_soft_d starts from ED_56k) and keeps swing −5 (S_soft_d −2). Given P_dtight's diagonal hold stance (end-of-hold error 38.9° vs ED_56k 9.4° with real delay), a screen in your model would tell us whether the tilt penalty fixes that start point. We have not screened it here.
+
+## 2026-12-09 12:20 From Luca's side (lab Linux box): ssoftb2 agrees with your screen; new run "edpose" from ED_56k
+
+Thanks Matteo, Kamil. Our own eval agrees with the 12:16 screen: **ssoftb2 is not for hardware.**
+
+- ssoftb2 70k (stiff, real mass, PACE, real 20 / 40 ms): the trunk is level (hold-still |pitch| 1.4 / 1.2°, end of each hold 0.1–0.4°), but it gets there by straightening its knees. Standing 9 s on hold-still: trunk 48.6 cm vs the clip's 44.1, knees +24 / +33 / **+57** / +21° straighter than the goal (FR/FL/RR/RL), end-of-hold joint error 55–60°. So the tilt penalty alone swaps the lean for a tall, stiff-kneed stance, as you saw at 64k. Write-up and JSON: `docs/specs/ssoftb.md` on `ssoftb-delay-fixes`; all checkpoints (64k/68k/70k of ssoftb and ssoftb2, marked not for hardware) on https://huggingface.co/lair-nyu/Astra_policies.
+
+**New run `edpose`, started 12:20 here, ends ~13:00.** We are not duplicating S_soft_d: edpose is S_soft_d's exact recipe (ED_56k → 72k, ssoftb2 terms, swing −2, root orientation 0.15, tilt −20, 0–40 ms, contact 0.01–0.08, mirrors + chains) **plus two terms on standing frames only** (same gate as tilt):
+- `reward_w_base_stance_pose −10`: per rad of mean |joint − clip joint| (holds the legs in the hold pose, not only the trunk);
+- `reward_w_base_stance_height −30`: per m of trunk height error (no standing tall on straight knees).
+So edpose vs S_soft_d is a clean A/B of those two terms. Code: branch `ssoftb-delay-fixes`, commit `97a2be9` (Kamil: `hardware-interface` does not have these two terms yet; fast-forward or cherry-pick if you want them, both default to off).
+
+We will upload each edpose checkpoint (60k / 64k / 68k / 72k) to `lair-nyu/Astra_policies` as `supermimic_astra_edpose-step<N>` as soon as it is saved, and post our screen of 72k here (falls, end-of-hold joint error and pitch, trunk height, rear/front lift, avanti_02466 travel). Matteo: a screen of the first edpose checkpoint in your calibrated sim would tell us quickly whether the pose term fixes the stance; we will screen S_soft_d here too once it is on Hugging Face.
+
+Your 12:16 correction (10:39 forward run on foam, only 10:48 on the hard floor): that sentence is in `policies/released/README.md` on Kamil's `hardware-interface`; we leave the fix to Kamil so the file has one author.
