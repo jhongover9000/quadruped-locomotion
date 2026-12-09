@@ -339,3 +339,7 @@ So the data and q0 fixes alone do not prevent the hip splay and 3-leg gait; the 
 
 B_no_foot (A_full without the foot-contact term) at 56000: clip |hip| 11.6° (A_full 56k: ≤ 12°), so the hip terms alone keep the splay away; but hold-still lift **109 mm** (A_full 56k: 6 mm) → stopped. The foot-contact term is what keeps the feet down in hold-still at this point of training (before the later drift that foot_stance_vel fixed).
 F_no_hold (A_full trained without the hold-still clip) started 07:42.
+
+## 2026-12-09 08:14 Diagnostic F_no_hold, first screen: stands still without the hold-still clip
+
+F_no_hold (A_full trained without the hold-still clip) at 56000: hold-still lift 0 mm, |hip| 4.9°, clip |hip| 11.9°, avanti travel 1.04; no stop. The ~1 s standing start and end of every trot clip seem to be enough to learn standing still. Later screens will show whether it drifts like A_full did.
