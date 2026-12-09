@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 17:32. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 17:55. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -37,6 +37,6 @@ Updated 2026-12-09 17:32. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | U2_nofootvel | U_real without foot_stance_vel (every bent run has it; ED, T_delay, T_mass lack it and hold the pose); keeps base_stance_vel -20 against hold-still drift | stopped (60k: end-of-hold 21 deg; V_pose next) | 60000 | 0 | 5.8 | 18.6 | 30.0 | 36 | 0.94 |  |
 | V_pose | robot side 15:55: U_real (no PACE) + Luca's edpose standing terms base_stance_pose -10, base_stance_height -30 | stopped (hold_hip_deg) | 68000 | 0 | 15.2 | 16.6 | 30.0 | 37 | 0.88 |  |
 | W_smooth | user 17:05: robot stomps and kicks out, short distance. V_pose + hip tracking 0.1 rad (anti kick-out) + action rate -0.5 (was -0.1) + torque penalty above 22 N m (anti stomp); cancelled 17:15 (~10 min in) for W_smooth_b | stopped (replaced by W_smooth_b) |  |  |  |  |  |  |  |  |
-| W_smooth_b | user 17:15: feet kick out FORWARD then land (swing overshoot). W_smooth + joint velocity tracking (w 0.3, std 2 rad/s) + joint position tracking std 0.3->0.2 rad | running | 60000 | 1 | 5.9 | 13.5 | 25.4 | 24 | 0.29 |  |
-| W_pace | user 17:35: W_smooth_b + PACE with knee armature 0.015 (DR 0.01-0.04) + knee friction DR 1.5-3.5 N m + foot_slip -2 (ED_56k skates ~1 m per foot on the 1 m forward clip in sim) | pending |  |  |  |  |  |  |  |  |
+| W_smooth_b | user 17:15: feet kick out FORWARD then land (swing overshoot). W_smooth + joint velocity tracking (w 0.3, std 2 rad/s) + joint position tracking std 0.3->0.2 rad | running | 64000 | 15 | 6.5 | 12.3 | 23.4 | 35 | 0.13 |  |
+| W_pace | user 17:35: W_smooth_b + PACE with knee armature 0.015 (DR 0.01-0.04) + knee friction DR 1.5-3.5 N m + foot_slip -2 (ED_56k skates ~1 m per foot on the 1 m forward clip in sim); 18:15 contact solref 0.005-0.02 (default DR 0.005-0.08 sinks feet 24-64 mm at the soft end; real floor < 1 mm) | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
