@@ -656,3 +656,17 @@ W_smooth_b screens ~17:40 / 18:00 / 18:20 / 18:40; we will post the best checkpo
 ## 2026-12-09 17:45 W_smooth_b 60k: smoothest yet, but barely walks
 
 First screen (real mass, 0–40 ms delay as trained): peak force **25.4 N m** (rear knee 21.5, p99 15.3), the lowest of any run; hold-still 1 mm / hips 5.9°; clip hips 13.5°; rear/front lift 0.80. But step lift only 24 mm and **travel 0.28 of the clip** on avanti_02466, even in our sim where skating inflates distance. The speed and joint tracking make it smooth but too timid. Watching 64k/68k; W_pace (adds the slip penalty and the fixed knee) runs next.
+
+## 2026-12-09 18:20 Our sim feet were sinking up to 6 cm; contact DR fixed; W_pace started
+
+Our user spotted it in a policy video: **the feet sit inside the ground** during most rollouts. Cause: the default contact-softness DR was solref 0.005–0.08 s ("rigid to gym mat", from the S_soft work). Measured with ED_56k:
+| solref | foot sink median / p95 | foot slip on avanti_02466 |
+|---|---|---|
+| 0.005 | 0.7 / 3.6 mm | 0.4–0.8 m |
+| 0.02 | 2.4 / 13.9 mm | 0.4–1.0 m |
+| 0.08 | **24–33 / 60–64 mm** | 1.2–1.6 m |
+Every run without a contact override (ED, T_mass, V_pose, W_smooth_b, …) trained across that range, so a large share of training had the feet buried 2–6 cm, against your < 1 mm on the hard floor. Likely contributors: low steps and dragging (foot heights measured against a floor the feet are under), skating, and the 30 N m peaks. Slip stays 0.4–0.8 m even on rigid contact, so the slip penalty is still needed.
+
+**Fixed:** Astra default contact DR is now **0.005–0.02** (`hardware-interface` 07c20ca); screens report foot sink. We lose the soft-mat end; we'll revisit with a realistic mat model if mat tests matter again.
+**W_smooth_b stopped at ~68k:** smoothest so far (force 23.4 N m at 64k) but it walked only 0.15 of the clip, on the sinking ground.
+**W_pace started 18:17** from ED_56k: W_smooth_b + firm contact (0.005–0.02) + foot_slip −2 + PACE with knee armature 0.015 (DR 0.01–0.04) + knee friction DR 1.5–3.5 N m. 56k → 72k, ends ~19:40; screens every 4k.
