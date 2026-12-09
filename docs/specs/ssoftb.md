@@ -1,5 +1,8 @@
 # ssoftb: Kamil-style fine-tune of P_dtight 60k, and three simulator fixes (9 Dec 2026)
 
+Checkpoints (ONNX, spec, test vectors, eval, training checkpoint): **https://huggingface.co/lair-nyu/Astra_policies**
+(`supermimic_astra_ssoftb-step*`, `supermimic_astra_ssoftb2-step*`).
+
 Run on the lab Linux box (RTX PRO 6000 Blackwell, torch 2.11, conda env `astra-sm`), the way Kamil ran his
 overnight runs: the vendored SuperMimic trainer (`sm-train`) directly, his clip pipeline, his override file.
 

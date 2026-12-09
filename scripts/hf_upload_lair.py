@@ -25,6 +25,7 @@ SPEC_FROM = QL / "policies" / "released" / "supermimic_astra_50k" / "policy_spec
 EVAL_DIR = QL / "docs" / "specs" / "ssoftb_eval"
 REPO = "lair-nyu/Astra_policies"
 BRANCH = "ssoftb-delay-fixes"
+GITHUB = "https://github.com/jhongover9000/quadruped-locomotion"
 BASE = "Sparterr/Astra_policies supermimic_astra_P_dtight-step60000"
 
 CLIPS = ("Kamil's Astra pipeline (data/npz/astra_hw/manifest_astra_p2.csv): 130 Astra hardware trot clips + synthetic "
@@ -86,14 +87,15 @@ def card(run: str, step: int, cfg: dict, overrides: dict, commit: str, evals: li
     L += ["SuperMimic motion-tracking policy for the Astra quadruped (12 joints, position control at 50 Hz). Same interface as "
           "Kamil's releases (obs 420, goal 340, action 12, q0 = HOME): see `policy_spec.json`.", "",
           "## Training provenance", "",
-          f"Code: `quadruped-locomotion`, branch `{BRANCH}`, commit `{commit}`; write-up `docs/specs/ssoftb.md`.",
+          f"Code: [`quadruped-locomotion` @ `{commit[:7]}`]({GITHUB}/tree/{commit}) (branch [`{BRANCH}`]({GITHUB}/tree/{BRANCH})); "
+          f"write-up [`docs/specs/ssoftb.md`]({GITHUB}/blob/{BRANCH}/docs/specs/ssoftb.md).",
           f"Fine-tuned from `{BASE}` (iterations 60000 -> {step}, 4096 envs) on {CLIPS}.",
           f"Action delay in training: **{'0-40 ms' if cfg['delay_trained'] else 'none (bug)'}**. Spec overrides (`SM_SPEC_OVERRIDES`):", "",
           "```json", json.dumps(overrides, indent=2), "```", "", "## Evaluation", ""]
     if evals:
         L += ["`eval/rollout_<screen>.json`: `scripts/eval_rollout.py`, 10 envs per clip, DR and observation noise on, PACE actuator "
               "and real mass: `accept` (stiff contact 0.01-0.02, 20 ms), `soft` (contact 0.005-0.08, 20 ms), `delay40` (stiff, 40 ms). "
-              "Summary and comparison with P_dtight 60k in `docs/specs/ssoftb.md` on GitHub.", ""]
+              f"Summary and comparison with P_dtight 60k in [`docs/specs/ssoftb.md`]({GITHUB}/blob/{BRANCH}/docs/specs/ssoftb.md).", ""]
     else:
         L += ["No rollout screen for this intermediate checkpoint (only the final step 70000 is screened).", ""]
     L += ["## Files", "", "- `policy.onnx`: actor, inputs `obs_hist` [B, 420] and `goal` [B, 340] (raw physical values), output `action` [B, 12]",
@@ -113,7 +115,8 @@ def index(rows: list[tuple[str, str, str]], commit: str) -> str:
          "# Astra policies (LAIR)", "",
          "SuperMimic motion-tracking policies for the Astra quadruped trained on the lab Linux box, continuing Kamil's "
          "releases in [Sparterr/Astra_policies](https://huggingface.co/Sparterr/Astra_policies) with the same folder layout and interface.",
-         "", f"Code and write-up: `quadruped-locomotion`, branch `{BRANCH}` (commit `{commit}`), `docs/specs/ssoftb.md`.", "",
+         "", f"Code: [`quadruped-locomotion`, branch `{BRANCH}`]({GITHUB}/tree/{BRANCH}) (commit `{commit[:7]}`). "
+         f"Write-up with the fixes, settings and results: [`docs/specs/ssoftb.md`]({GITHUB}/blob/{BRANCH}/docs/specs/ssoftb.md).", "",
          "| Folder | Notes |", "|---|---|"] + [f"| [`{s}`](./{s}) | {n} |" for s, n, _ in rows] + [
          "", "Download one folder:", "", "```bash", f'hf download {REPO} --include "supermimic_astra_ssoftb2-step70000/*" --local-dir .', "```", ""]
     return "\n".join(L)
