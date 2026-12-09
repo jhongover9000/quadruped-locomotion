@@ -1,0 +1,4 @@
+outputs/supermimic/motion_tracking/astra_v6_s0/ckpt_0020000.pt | 1 clips x 32 seeds | DR on, delay 10 ms, clean start
+hold-still: survival 1.00, foot lift 2.6 mm (< 10), max |hip| 3.7 deg (< 8): PASS
+STATIC PROBE |hip action| deg FR 1.57 FL 0.32 RR 1.01 RL 0.16: PASS (< 2)
+per clip: see eval/ (eval_per_clip_ckpt_0020000_dr_clean.csv as run)

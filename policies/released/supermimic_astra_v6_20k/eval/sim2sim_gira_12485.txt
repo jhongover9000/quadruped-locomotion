@@ -1,0 +1,65 @@
+SuperMimic sim2sim  20261209_101108
+policy: outputs/deliverables/astra_v6_20k  (run astra_v6_s0, iteration 20000)
+clip: astra_trot_gira_20261202t105609_12485 (189 frames), 3.78 s per run, seed 0
+robot model: configs/robots/astra.yaml; feet friction scene (1.0); ground rigid
+
+[training actuator, start default]  ok (4 s)
+  trunk height: steady mean 0.463 m (reference 0.457), min 0.433, final 0.466; max |z - z_ref| 0.024 m (training ends an episode at 0.16)
+  tilt: max 5.6 deg, steady mean 3.3 deg; max |g_z - g_z,ref| 0.004 (training ends at 0.5)
+  drift: 0.098 m, yaw -42.5 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 0.90 (2.7), thigh 8.86 (19.2), calf 15.35 (26.5)
+  torque, steady RMS / peak (continuous rating), N m: hip 5.7 / 18.9 (5), thigh 11.4 / 17.3 (5), calf 9.5 / 23.2 (13)
+  ! steady RMS above the continuous rating: hip, thigh (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 89% / 45%, FL 88% / 19%, RR 57% / 9%, RL 78% / 27%
+  action |a| steady mean 3.007, max 11.71; rate 0.0969 per tick; largest target step 17.5 deg; inference 0.46 ms mean, 0.88 max
+
+[training actuator, start noise]  ok (4 s)
+  trunk height: steady mean 0.463 m (reference 0.457), min 0.433, final 0.466; max |z - z_ref| 0.024 m (training ends an episode at 0.16)
+  tilt: max 5.5 deg, steady mean 3.2 deg; max |g_z - g_z,ref| 0.004 (training ends at 0.5)
+  drift: 0.095 m, yaw -43.0 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 0.91 (4.5), thigh 8.83 (19.3), calf 15.27 (26.3)
+  torque, steady RMS / peak (continuous rating), N m: hip 5.7 / 18.9 (5), thigh 11.3 / 17.3 (5), calf 9.5 / 30.0 (13)
+  ! steady RMS above the continuous rating: hip, thigh (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 90% / 45%, FL 83% / 19%, RR 58% / 9%, RL 78% / 27%
+  action |a| steady mean 3.002, max 11.62; rate 0.0964 per tick; largest target step 22.4 deg; inference 0.42 ms mean, 0.82 max
+
+[training actuator, start stance2]  ok (4 s)
+  trunk height: steady mean 0.463 m (reference 0.457), min 0.442, final 0.467; max |z - z_ref| 0.020 m (training ends an episode at 0.16)
+  tilt: max 5.4 deg, steady mean 3.2 deg; max |g_z - g_z,ref| 0.003 (training ends at 0.5)
+  drift: 0.096 m, yaw -42.7 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 0.94 (9.6), thigh 8.76 (19.5), calf 15.32 (26.4)
+  torque, steady RMS / peak (continuous rating), N m: hip 5.8 / 19.2 (5), thigh 11.5 / 17.3 (5), calf 9.5 / 23.7 (13)
+  ! steady RMS above the continuous rating: hip, thigh (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 89% / 45%, FL 88% / 19%, RR 68% / 10%, RL 77% / 26%
+  action |a| steady mean 3.011, max 11.69; rate 0.0963 per tick; largest target step 21.9 deg; inference 0.45 ms mean, 0.78 max
+
+[robot actuator, start default]  ok (4 s)
+  trunk height: steady mean 0.463 m (reference 0.457), min 0.428, final 0.466; max |z - z_ref| 0.029 m (training ends an episode at 0.16)
+  tilt: max 5.1 deg, steady mean 3.1 deg; max |g_z - g_z,ref| 0.003 (training ends at 0.5)
+  drift: 0.046 m, yaw -39.2 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 2.29 (5.6), thigh 8.51 (24.4), calf 15.03 (37.2)
+  torque, steady RMS / peak (continuous rating), N m: hip 4.9 / 19.3 (5), thigh 9.9 / 20.6 (5), calf 11.9 / 30.0 (13)
+  ! steady RMS above the continuous rating: thigh (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 96% / 39%, FL 83% / 21%, RR 70% / 15%, RL 78% / 25%
+  action |a| steady mean 2.945, max 10.42; rate 0.1007 per tick; largest target step 17.5 deg; inference 0.46 ms mean, 0.84 max
+
+[robot actuator, start noise]  ok (4 s)
+  trunk height: steady mean 0.460 m (reference 0.457), min 0.435, final 0.458; max |z - z_ref| 0.035 m (training ends an episode at 0.16)
+  tilt: max 9.6 deg, steady mean 4.4 deg; max |g_z - g_z,ref| 0.013 (training ends at 0.5)
+  drift: 0.059 m, yaw -38.0 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 2.41 (5.1), thigh 13.80 (21.0), calf 14.15 (35.7)
+  torque, steady RMS / peak (continuous rating), N m: hip 8.1 / 20.9 (5), thigh 13.0 / 30.0 (5), calf 21.6 / 30.0 (13)
+  ! steady RMS above the continuous rating: hip, thigh, calf (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 97% / 37%, FL 96% / 27%, RR 59% / 17%, RL 66% / 20%
+  action |a| steady mean 3.005, max 10.25; rate 0.1166 per tick; largest target step 18.9 deg; inference 0.47 ms mean, 0.81 max
+
+[robot actuator, start stance2]  ok (4 s)
+  trunk height: steady mean 0.462 m (reference 0.457), min 0.439, final 0.460; max |z - z_ref| 0.023 m (training ends an episode at 0.16)
+  tilt: max 5.2 deg, steady mean 3.7 deg; max |g_z - g_z,ref| 0.003 (training ends at 0.5)
+  drift: 0.124 m, yaw -34.8 deg
+  joint error vs reference, steady RMS (max over the run), deg: hip 1.20 (9.3), thigh 10.63 (19.1), calf 16.04 (26.4)
+  torque, steady RMS / peak (continuous rating), N m: hip 5.4 / 19.1 (5), thigh 9.6 / 24.6 (5), calf 11.0 / 30.0 (13)
+  ! steady RMS above the continuous rating: hip, thigh (the most loaded joint of the group)
+  feet, steady contact time / load share: FR 91% / 42%, FL 81% / 20%, RR 67% / 12%, RL 77% / 26%
+  action |a| steady mean 3.015, max 11.82; rate 0.1107 per tick; largest target step 21.9 deg; inference 0.48 ms mean, 0.94 max
+

@@ -1,0 +1,540 @@
+{
+  "format": "quadruped_rl.supermimic_policy_spec/1",
+  "robot": "astra",
+  "algorithm": "supermimic motion tracking (world model + policy trained through it)",
+  "source": {
+    "checkpoint": "ckpt_0020000.pt",
+    "checkpoint_sha256": "de678bd83556fd7d76bf92860a9a64916101380a1cd60b32cd600ab33ebc274b",
+    "run_name": "astra_v6_s0",
+    "iteration": 20000,
+    "policy_updates": 7984,
+    "training_clips": {
+      "manifest": "manifest.csv",
+      "groups": "train,hard",
+      "one_second_bins": 650,
+      "note": "the clip library is not in the repository"
+    },
+    "export_git_commit": "97816b4f222b028e8e849f9ac400f042d669ab89-dirty",
+    "exported_at": "2026-12-09T06:53:19"
+  },
+  "onnx": {
+    "file": "policy.onnx",
+    "opset": 17,
+    "input": {
+      "name": "obs",
+      "shape": [
+        "batch",
+        760
+      ],
+      "dtype": "float32"
+    },
+    "output": {
+      "name": "action",
+      "shape": [
+        "batch",
+        12
+      ],
+      "dtype": "float32"
+    },
+    "normalization": "baked in: fixed per-term scales (network_scale below) multiply the inputs inside the graph; feed raw values",
+    "deterministic": "yes (the actor has no sampling)",
+    "parameters": 7146028,
+    "network": {
+      "encoder_hidden": [
+        2048,
+        1024,
+        512,
+        256
+      ],
+      "decoder_hidden": [
+        2048,
+        1024,
+        512,
+        256
+      ],
+      "latent_dim": 32,
+      "activation": "SiLU",
+      "formula": "action = Decoder(cat[tanh(Encoder(goal * goal_scale)), history * history_scale])"
+    }
+  },
+  "observation": {
+    "dim": 760,
+    "history": {
+      "start": 0,
+      "end": 420,
+      "length": 10,
+      "values_per_step": 42,
+      "layout": "term-major: for each term in order, its values at steps t-9, ..., t (oldest first); a term's block is [start, end)",
+      "terms": [
+        {
+          "name": "joint_pos_rel",
+          "dim_per_step": 12,
+          "start": 0,
+          "end": 120,
+          "units": "rad",
+          "frame": "joint space, joint_names order, this project's convention",
+          "description": "q - default_joint_pos",
+          "hardware_source": "encoders, converted with hardware.sign/offset",
+          "network_scale": 1.0,
+          "training_noise_uniform_halfwidth": 0.01
+        },
+        {
+          "name": "joint_vel",
+          "dim_per_step": 12,
+          "start": 120,
+          "end": 240,
+          "units": "rad/s",
+          "frame": "joint space, joint_names order",
+          "description": "dq",
+          "hardware_source": "encoder velocity, multiplied by hardware.sign",
+          "network_scale": 0.2,
+          "training_noise_uniform_halfwidth": 0.5
+        },
+        {
+          "name": "base_ang_vel",
+          "dim_per_step": 3,
+          "start": 240,
+          "end": 270,
+          "units": "rad/s",
+          "frame": "trunk frame: x forward, y left, z up",
+          "description": "angular velocity of the trunk",
+          "hardware_source": "IMU gyro, rotated into the trunk frame",
+          "network_scale": 0.5,
+          "training_noise_uniform_halfwidth": 0.2
+        },
+        {
+          "name": "projected_gravity",
+          "dim_per_step": 3,
+          "start": 270,
+          "end": 300,
+          "units": "unit vector",
+          "frame": "trunk frame",
+          "description": "R^T [0, 0, -1]: gravity direction seen from the trunk; [0, 0, -1] when level",
+          "hardware_source": "IMU attitude, normalized",
+          "network_scale": 1.0,
+          "training_noise_uniform_halfwidth": 0.05
+        },
+        {
+          "name": "last_action",
+          "dim_per_step": 12,
+          "start": 300,
+          "end": 420,
+          "units": "dimensionless (raw policy output)",
+          "frame": "joint space, joint_names order",
+          "description": "the previous tick's ONNX output, before scaling (zeros at the start)",
+          "hardware_source": "kept by the policy runner",
+          "network_scale": 1.0,
+          "training_noise_uniform_halfwidth": null
+        }
+      ],
+      "at_start": "every step of the history is the first reading (last_action 0)"
+    },
+    "goal": {
+      "start": 420,
+      "end": 760,
+      "future_frames": 10,
+      "features_per_frame": 34,
+      "layout": "frame-major: frame j (0..9) is obs[start + j*34 : start + (j+1)*34], its features in the order below",
+      "frames": "reference frames n, n+1, ..., n+9 of the clip, n = control ticks since the clip started (0 at the first tick); indices past the clip's last frame use the last frame",
+      "clip_rate_hz": 50.0,
+      "features": [
+        {
+          "name": "joint_pos_rel",
+          "dim": 12,
+          "start": 0,
+          "end": 12,
+          "units": "rad",
+          "description": "q_ref - default_joint_pos: reference joint angles",
+          "network_scale": 1.0
+        },
+        {
+          "name": "joint_vel",
+          "dim": 12,
+          "start": 12,
+          "end": 24,
+          "units": "rad/s",
+          "description": "dq_ref: reference joint velocities",
+          "network_scale": 0.2
+        },
+        {
+          "name": "projected_gravity",
+          "dim": 3,
+          "start": 24,
+          "end": 27,
+          "units": "unit vector",
+          "description": "R_ref^T [0, 0, -1]: gravity seen from the reference trunk (its roll and pitch)",
+          "network_scale": 1.0
+        },
+        {
+          "name": "ang_vel_b",
+          "dim": 3,
+          "start": 27,
+          "end": 30,
+          "units": "rad/s",
+          "description": "reference trunk angular velocity in the reference trunk frame",
+          "network_scale": 0.5
+        },
+        {
+          "name": "lin_vel_heading",
+          "dim": 3,
+          "start": 30,
+          "end": 33,
+          "units": "m/s",
+          "description": "reference trunk linear velocity in the reference heading frame (rotated by the reference yaw only)",
+          "network_scale": 1.0
+        },
+        {
+          "name": "height",
+          "dim": 1,
+          "start": 33,
+          "end": 34,
+          "units": "m",
+          "description": "reference trunk height above the ground (world z)",
+          "network_scale": 0.3846153846153846
+        }
+      ],
+      "standing_height": 0.3886,
+      "standing_reference": "a clip that holds the default pose, trunk level at standing_height, all velocities 0"
+    },
+    "noise": "none at deployment (training added the uniform noise listed per term, and a constant encoder bias per joint)",
+    "not_measured_on_robot": "none: the robot's own trunk height, linear velocity and position are not inputs (the goal holds reference values from the clip)"
+  },
+  "joints": {
+    "names": [
+      "FR_hip_joint",
+      "FR_thigh_joint",
+      "FR_calf_joint",
+      "FL_hip_joint",
+      "FL_thigh_joint",
+      "FL_calf_joint",
+      "RR_hip_joint",
+      "RR_thigh_joint",
+      "RR_calf_joint",
+      "RL_hip_joint",
+      "RL_thigh_joint",
+      "RL_calf_joint"
+    ],
+    "default_joint_pos": [
+      0.0,
+      0.7854,
+      -1.5708,
+      0.0,
+      0.7854,
+      -1.5708,
+      0.0,
+      0.7854,
+      -1.5708,
+      0.0,
+      0.7854,
+      -1.5708
+    ],
+    "position_limits": [
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ],
+      [
+        -0.45379,
+        0.45379
+      ],
+      [
+        -3.6732051e-06,
+        1.57079633
+      ],
+      [
+        -2.74889265,
+        -0.174492654
+      ]
+    ],
+    "convention": "this project's: hip 0 = leg vertical, thigh 0 = straight down, calf 0 = in line with the thigh; positive about the joint axes of the MJCF model"
+  },
+  "action": {
+    "dim": 12,
+    "type": "joint_position_residual",
+    "scale_mode": "effort_relative",
+    "scale": 0.25,
+    "scale_per_joint": [
+      0.15,
+      0.15,
+      0.09375,
+      0.15,
+      0.15,
+      0.09375,
+      0.15,
+      0.15,
+      0.09375,
+      0.15,
+      0.15,
+      0.09375
+    ],
+    "formula": "q_target = default_joint_pos + scale_per_joint * action",
+    "clip": null,
+    "last_action": "the raw action (ONNX output before scaling) goes back into the next observation's history",
+    "source": "not stored in the checkpoint: the robot spec's action scale, 0.25 * torque_limit / kp per joint (robots/supermimic_port.py)"
+  },
+  "actuator": {
+    "model": "ideal_pd (MuJoCo position actuator, mjlab BuiltinPositionActuator)",
+    "kp": [
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0,
+      50.0,
+      50.0,
+      80.0
+    ],
+    "kd": [
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2,
+      2.0,
+      2.0,
+      3.2
+    ],
+    "torque_limit": [
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0,
+      30.0
+    ],
+    "velocity_limit": [
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0
+    ],
+    "armature": [
+      0.014,
+      0.012,
+      0.001,
+      0.014,
+      0.012,
+      0.001,
+      0.014,
+      0.012,
+      0.001,
+      0.014,
+      0.012,
+      0.001
+    ],
+    "frictionloss": [
+      0.75,
+      0.42,
+      2.5,
+      0.75,
+      0.42,
+      2.5,
+      0.75,
+      0.42,
+      2.5,
+      0.75,
+      0.42,
+      2.5
+    ],
+    "continuous_torque": [
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0,
+      5.0,
+      5.0,
+      13.0
+    ],
+    "pd_law": "tau = kp * (q_target - q) - kd * dq, clipped to +-torque_limit; evaluated every physics step in training (200 Hz)",
+    "units": {
+      "kp": "N m/rad",
+      "kd": "N m s/rad",
+      "torque": "N m",
+      "velocity": "rad/s",
+      "armature": "kg m^2"
+    },
+    "note": "velocity_limit and continuous_torque are from the robot YAML (safety layer, reports); see training.domain_randomization.robot_yaml for the torque-speed limit of training"
+  },
+  "timing": {
+    "physics_dt": 0.005,
+    "decimation": 4,
+    "control_dt": 0.02,
+    "control_hz": 50.0,
+    "action_delay_steps_in_training": [
+      0.25,
+      1.25
+    ]
+  },
+  "training": {
+    "episode_length_s": 10.0,
+    "episode_start": "a frame sampled inside a clip (1 s bins, sampling_mode 'return'), the robot set to that frame's trunk pose and velocities and joint angles, plus reset noise: joints U(-0.1, 0.1) rad, trunk position +-2.4 cm (x, y) and +-0.5 cm (z), roll and pitch +-0.1 rad, yaw +-0.2 rad, trunk velocities up to 0.35 m/s and 0.5-0.8 rad/s",
+    "terminations": {
+      "root_height_deviation_m": 0.16,
+      "gravity_z_deviation": 0.5,
+      "note": "|z - z_ref| > 0.16 m, or |g_z - g_z,ref| > 0.5 (60 deg from a level reference); also the clip's end (time-out) and the episode length"
+    },
+    "domain_randomization": {
+      "foot_friction": [
+        0.2999999999999998,
+        2.5
+      ],
+      "encoder_bias_halfwidth_rad": 0.02,
+      "trunk_com_offset_halfwidth_m": [
+        0.035,
+        0.035,
+        0.035
+      ],
+      "command_delay_physics_steps": [
+        1,
+        5
+      ],
+      "command_delay_ms": [
+        5.0,
+        25.0
+      ],
+      "joint_frictionloss_nm": {
+        "joints": 4,
+        "range": [
+          1.5,
+          3.5
+        ],
+        "note": "per joint and episode on the randomized joints (calf on Astra)"
+      },
+      "robot_yaml": {
+        "kp_scale": [
+          0.85,
+          1.1
+        ],
+        "kd_scale": [
+          0.85,
+          1.15
+        ],
+        "armature_scale": [
+          0.7,
+          1.4
+        ],
+        "reset_root_z": [
+          0.0,
+          0.01
+        ],
+        "torque_speed": {
+          "stall_torque": 250.0,
+          "no_load_speed": 26.4,
+          "power": {
+            ".*_hip_joint": 425.0,
+            ".*_thigh_joint": 425.0,
+            ".*_calf_joint": 765.0
+          }
+        },
+        "note": "from configs/robots/<robot>.yaml at export time (not stored in the checkpoint); torque_speed: |tau| <= min(effort, stall (1 - |w|/no_load), power/|w| while motoring), every physics step"
+      },
+      "action_noise_std": 0.1,
+      "observation_noise": true
+    }
+  },
+  "hardware": {
+    "urdf_joint_names": [
+      "FR_j1",
+      "FR_j2",
+      "FR_j3",
+      "FL_j1",
+      "FL_j2",
+      "FL_j3",
+      "RR_j1",
+      "RR_j2",
+      "RR_j3",
+      "RL_j1",
+      "RL_j2",
+      "RL_j3"
+    ],
+    "sign": [
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1,
+      1,
+      -1,
+      1,
+      -1,
+      -1,
+      1
+    ],
+    "offset": [
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927,
+      0,
+      1.5707963,
+      3.1415927
+    ],
+    "to_motor": "q_motor = offset + sign * q_policy;  dq_motor = sign * dq_policy",
+    "from_motor": "q_policy = sign * (q_motor - offset);  dq_policy = sign * dq_motor"
+  }
+}

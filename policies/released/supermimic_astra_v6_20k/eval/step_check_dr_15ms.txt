@@ -1,0 +1,11 @@
+outputs/supermimic/motion_tracking/astra_v6_s0/ckpt_0020000.pt | 131 clips x 32 seeds | DR on, delay 15 ms
+trot clips: survival 1.000
+  foot lift (mean over feet, median over clips): robot 31.3 mm, reference 55.2 mm
+  trunk travel / clip travel (clips moving > 0.1 m, n=115): median 0.96
+  turn / clip turn (clips turning > 20 deg, n=39): median 1.00
+  max |hip| 11.8 deg (<= 22), peak torque 30.0 N m (< 25)
+  after the first 0.5 s: foot lift 21.6 mm, peak torque 25.2 N m, steps above 25 N m 0.00%, clips whose worst seed exceeds 25 N m 1/130
+STEP CHECK (lift > 15 mm and travel ratio > 0.5): PASS
+hold-still: survival 1.00, foot lift 16.7 mm (< 10), max |hip| 7.6 deg (< 8): FAIL; after the first 0.5 s: foot lift 2.7 mm, peak torque 19.5 N m
+STATIC PROBE |hip action| deg FR 2.60 FL 2.89 RR 2.58 RL 0.58: FAIL (< 2)
+per clip: see eval/ (eval_per_clip_ckpt_0020000_dr.csv as run)

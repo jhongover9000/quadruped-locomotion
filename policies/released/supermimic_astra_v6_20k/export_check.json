@@ -1,0 +1,18 @@
+{
+  "tol": 0.0001,
+  "num_obs": 760,
+  "num_actions": 12,
+  "max_abs_diff_onnx_vs_torch_sampled": 5.245208740234375e-06,
+  "max_abs_diff_torch_vs_supermimic_sampled": 0.0,
+  "n_sampled": 512,
+  "action_abs_max_sampled": 10.92243480682373,
+  "inference_ms_this_machine": {
+    "mean": 0.2689783711684868,
+    "p99": 0.3274902648990973,
+    "max": 0.34510798286646605,
+    "runs": 300,
+    "threads": 1
+  },
+  "stand_height_fk_m": 0.3885527412556181,
+  "checked_against_supermimic_policy": true
+}

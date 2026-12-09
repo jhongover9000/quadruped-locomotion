@@ -2,6 +2,8 @@
 
 Most failed first deployments are interface mismatches, not RL problems.
 
+For the Astra SuperMimic policies, the step-by-step path is [deploy_supermimic_astra.md](deploy_supermimic_astra.md).
+
 ## Before the robot moves
 
 - [ ] Policy passes sim2sim (`scripts/sim2sim.py`) in plain MuJoCo

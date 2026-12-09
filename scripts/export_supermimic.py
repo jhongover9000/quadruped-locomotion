@@ -4,7 +4,8 @@
 
 writes <dir>/policy.onnx (input "obs" [batch, 760], output "action" [batch, 12]),
 policy_spec.json (observation layout, reference window, action mapping, gains, timing,
-training details), test_vectors.json (64 observations and their actions) and
+training details), test_vectors.json (64 observations and their actions; also as
+eval/test_vectors.npz with obs_hist / goal / action, the robot side's format) and
 export_check.json (the checks below and the inference time on this machine).
 
 The checkpoint is read with torch's restricted loader (weights_only). The ONNX graph is
@@ -44,6 +45,15 @@ def inference_time_ms(onnx_path: Path, obs: np.ndarray, runs: int = 300) -> dict
     t = 1e3 * np.asarray(t)
     return {"mean": float(t.mean()), "p99": float(np.percentile(t, 99)), "max": float(t.max()),
             "runs": runs, "threads": 1}
+
+
+def write_test_vectors_npz(vectors: dict, path: Path, n_hist: int = 420) -> None:
+    """The robot-side format (astra_robot_side/robot/astra_mimic.py, and the releases on
+    hardware-interface): obs_hist [64, 420], goal [64, 340], action [64, 12], float32."""
+    obs = np.asarray(vectors["obs"], np.float32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, obs_hist=obs[:, :n_hist], goal=obs[:, n_hist:],
+             action=np.asarray(vectors["action"], np.float32))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -87,12 +97,13 @@ def main(argv: list[str] | None = None) -> int:
 
     (out / "policy_spec.json").write_text(json.dumps(spec, indent=2) + "\n")
     (out / "test_vectors.json").write_text(json.dumps(vectors) + "\n")
+    write_test_vectors_npz(vectors, out / "eval" / "test_vectors.npz")
     (out / "export_check.json").write_text(json.dumps(check, indent=2) + "\n")
     for k, v in check.items():
         print(f"  {k}: {v}")
     print(f"action scale per joint: {spec['action']['scale_per_joint'][:3]} (hip, thigh, calf)")
     print(f"wrote {onnx_path} ({onnx_path.stat().st_size / 1e6:.1f} MB), policy_spec.json, "
-          f"test_vectors.json, export_check.json")
+          f"test_vectors.json, eval/test_vectors.npz, export_check.json")
     return 0
 
 
