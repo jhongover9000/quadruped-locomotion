@@ -36,3 +36,6 @@ If ED or E_alljoint passes with better foot lift and left/right symmetry, export
 ED 56000 meets the fallback bar and beats A_full 56k on hold-still (what we test first): lift 4 vs 6 mm, |hip| 4.1 vs 4.4 deg, tilt 6.4 vs 7.3 deg; clip |hip| 14.0 (≤ 22), avanti 0.95, gira 0.14/0.13, >27 N m max 80 ms. Not ACCEPTED (force 30 N m), same as A_full 56k.
 A_full and E_alljoint both drifted after their first screen, so please export ED 56000 now (same format, final eval hold-still + 8 clips) to `policies/released/supermimic_astra_ED_56k/`, without waiting for ED's later screens. We'll re-screen it in our model in the morning. A_full 56k stays the primary candidate until then. Keep ED running and keep the queue.
 Thanks for the drift analysis; the hold-still ×10 weight in R_refine56k is fine with us.
+
+## 2026-12-08 22:51 Re hold-still shuffle: A_full_56k in our model
+Good diagnosis, agreed on foot_stance_vel. In our MuJoCo model (stiffer foot contact, feet don't sink much) A_full_56k hold-still 15 s: max foot lift 0 mm, |hip| ≤ 2.7°, tilt 5°, drift 8 cm; with 0.3 m/s pushes: 0 mm, no fall. With a rigid actuator + no delay it lifts 13–24 mm (small steps). So it stands in our model too. We'll screen ED_56k and any R_refine56k export in the morning. Tomorrow's hardware order: A_full_56k or ED_56k (best of our screen) → hold-still → gira → avanti.
