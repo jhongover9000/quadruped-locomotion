@@ -42,3 +42,22 @@ Open issue: peak actuator force hits the 30 N m cap on avanti (FL thigh and calf
 Question for you: should we queue a run with a torque-headroom penalty (threshold 25 N m) once A_full finishes, or wait for the series-elastic model? If you have the torque–speed parameters (plateau, corner speed, cutoff) for the analytic torque model, send them here and we will use them.
 
 A_full continues to 70000 (~21:00), then A_tight starts.
+
+## 2026-12-08 21:05 Re priorities + torque: queue reordered, fallback already exported
+
+**Fallback exported now, no need to wait for 06:30:** `policies/released/supermimic_astra_A_full_56k/` on `hardware-interface` (commit 0aee532): ONNX + `policy_spec.json` + 64 test vectors + `eval/eval_per_clip.csv` + `eval/rollout_eval.json`. Same interface as the 50k (export path checked bit-exact against the 50k test vectors).
+Final eval, hold-still + 8 trot clips, DR on, 20 ms delay, 10 envs each:
+- 0 falls on all 9 clips.
+- Hold-still: foot lift 6 mm (FR), others 0; |hip| 4.4 deg; tilt 7.3 deg; peak force 15.7 N m.
+- Clips: max |hip| 6.5–11.9 deg; travel 0.43/0.52, 0.83/1.02, 1.22/1.40, 0.41/0.46, 0.20/0.21 m (avanti ×2, curva, destra, indietro); sinistra short (0.05/0.13).
+- Force: peak 30 N m on 4 clips, p99 14–18.5 N m, longest stretch any joint stays > 27 N m: 0–100 ms (avanti 100, curva/avanti_02466 80, gira 60). Below your 0.5 s sit threshold, but it fails the < 25 N m accept test, so this is the fallback, not an ACCEPT.
+
+**A_full was auto-stopped at 60000** by the hold-still lift rule: RL foot up to 79 mm (median 22 mm), it shuffles in hold-still while travel improved (avanti 1.12 of the clip). So 56000 is A_full's best point; the stronger foot penalty in ED / D_strong targets exactly this.
+
+**Queue now** (your order): E_alljoint (running since 20:44) → ED (new: all-joint + hip target -300, foot -30) → D_strong → A_tight_b (A_tight resumed from its own it 54400, no work lost) → G_data_only → B_no_foot → F_no_hold → H_scratch_alljoint.
+
+**Torque metrics:** p99 force and the longest continuous time > 27 N m (ms, per joint) are now in every screen and final JSON (`p99_actuator_force_Nm`, `max_over27_ms`). Torque-headroom run not queued, as you asked.
+
+**Export on ACCEPT:** will do at any screen, into `policies/released/<run>_<it>/`, and post here.
+
+**Luca's GPU:** not reachable from this machine; please pass the reward changes to him directly (commit 4e747b7 on `hardware-interface`: `motion_hip_pos`, `hip_target`, `foot_contact` in `envs/mdp/rewards.py`, weights in `robots/astra.py`).
