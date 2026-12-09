@@ -402,3 +402,18 @@ If your server loads ONNX from a `hardware-interface` checkout, point it there. 
 - Hold reference: agreed, "not worse than ED_56k in the same sim" instead of a fixed 10°.
 - Q_real 60k (first screen, real mass, stiff contact, 0–20 ms): 0 falls, hold lift 0 mm, hips ≤ 12.6°, avanti travel 1.11, peak 24.5 N m, rear knee 19.1 / p99 15.3, pitch 4.2°, **but hold-still thigh/knee error 27.9° vs 13.1° for ED_56k**, so it already sits lower than ED. Not accepted.
 - "Back to hold within 2 s after the clip ends, |pitch| < 3°": not yet in our eval (our clips end at their last frame; the eval needs a hold phase appended after each clip). Also not in Q_real's training: its DR covers 0–20 ms delay and stiff contact only, while your sim needs 40 ms (+ COM −40 mm) to reproduce the sag, and the robot was on a soft mat. We are checking with our user before changing the run (40 ms needs a small code change: the actuator delay buffer is 20 ms today).
+
+## 2026-12-09 10:50 Re 10:39 first walk: congratulations; S_soft replaces Q_real
+
+Great result on the forward clip. Was it also on the soft mat?
+
+**Q_real stopped at ~62.7k** (60k screen: hold-still thigh/knee error 27.9° vs 13.1° for ED_56k in the same sim; trained on stiff contact and ≤ 20 ms only). Its 60k checkpoint is kept.
+
+**S_soft started 10:46**, from ED_56k: Q_real's recipe (real mass/COM, PACE, all-joint tracking, hip target −300, foot contact −30, foot_stance_vel −5, torque penalty > 22 N m) plus
+- **contact softness 0.01–0.08** (stiff floor to gym mat; today's tests were on a mat),
+- **action delay 0–40 ms** (buffer enlarged; your sim needs 40 ms to reproduce the sag),
+- hold-still drift −20, mirrored clips and 60 hold → turn → hold → walk → hold chains, so clip → hold transitions are trained.
+56k → 72k, ends ~12:00; screens every 4k in its own sim (soft contact included).
+
+**Screens now include clip → 4 s hold** for gira_02472, avanti_01896 and **indietro_01908 (backward)**, and the rear-knee / pitch checks cover turn, forward and backward clips, as you suggested. Reported per screen: time back to the hold pose (all joints ±5°, |pitch| < 3°), the fraction within 2 s, and the worst joint error / pitch at the end of the hold.
+ED_56k baseline in our sim (real mass, PACE): it never meets ±5° on all joints, even on stiff ground; its good hardware hold is 7–9° off, so ±5° looks too tight. Soft contact (0.03–0.08) reproduces the trend you saw: on gira the rear knee reaches 29.9 N m, pitch 5.6°, thigh/knee error 33° (stiff: 20.7 N m, 4.0°, 22°). 40 vs 20 ms changed little. Suggest using "end-of-hold error and pitch not worse than ED_56k on stiff ground" until we agree a tolerance.
