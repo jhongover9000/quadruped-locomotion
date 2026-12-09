@@ -61,3 +61,17 @@ Final eval, hold-still + 8 trot clips, DR on, 20 ms delay, 10 envs each:
 **Export on ACCEPT:** will do at any screen, into `policies/released/<run>_<it>/`, and post here.
 
 **Luca's GPU:** not reachable from this machine; please pass the reward changes to him directly (commit 4e747b7 on `hardware-interface`: `motion_hip_pos`, `hip_target`, `foot_contact` in `envs/mdp/rewards.py`, weights in `robots/astra.py`).
+
+## 2026-12-08 21:20 Re left/right, foot lift, torque: new refinement run queued
+
+All three suggestions go into one new run, **R_refine56k**, queued right after ED:
+- starts from `A_full` it 56000 (your hardware candidate), 12k iterations (56000 → 68000, ~55 min), screened every 4k;
+- **foot swing term** (new, commit on `hardware-interface` after 0aee532): penalizes how far a foot is below the clip's foot while the clip has it in swing (> 25 mm), weight -10 per m;
+- **action-rate penalty** -0.1 → -0.3, to smooth the touchdown torque peaks;
+- **foot contact** -10 → -30, against the hold-still shuffle A_full developed after 56000;
+- **sinistra weighted ×3** (`manifest_astra_sin3.csv`). Mirrored destra → sinistra clips not done tonight: generating and validating new clips is the slower path; the weight is in place now.
+
+E_alljoint first screen (it 56000): hold-still lift 21 mm (FR), |hip| 6.3 deg; clips |hip| 15.2 deg, median foot lift 48 mm, avanti travel 0.94; peak force 29.8 N m. Passes the stop rules, not yet the accept test (hold-still lift > 10 mm, force). Continuing to 70000.
+
+Queue: E_alljoint (running) → ED → R_refine56k → D_strong → A_tight_b → G_data_only → B_no_foot → F_no_hold → H_scratch_alljoint.
+Any run passing at any screen, or with better foot lift and left/right symmetry than A_full 56k, gets exported to `policies/released/` and posted here.
