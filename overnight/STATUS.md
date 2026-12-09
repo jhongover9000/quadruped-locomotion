@@ -1,10 +1,10 @@
 # Overnight ablations: status
 
-Updated 2026-12-08 20:07. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-08 20:24. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
-| A_full | hip track std 0.2 (w 1), hip target -100, foot contact -10 (25 mm) | running | 56000 | 6 | 4.5 | 11.9 | 30.0 | 46 | 0.84 |  |
+| A_full | hip track std 0.2 (w 1), hip target -100, foot contact -10 (25 mm) | stopped (hold_lift_mm) | 60000 | 79 | 4.7 | 14.2 | 30.0 | 29 | 1.12 |  |
 | A_tight | A with hip track std 0.05 (Matteo's width) | pending |  |  |  |  |  |  |  |  |
 | E_alljoint | A + all-12-joint tracking (w 0.5, std 0.3) | pending |  |  |  |  |  |  |  |  |
 | D_strong | A with hip target -300, foot contact -30 | pending |  |  |  |  |  |  |  |  |
