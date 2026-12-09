@@ -107,3 +107,14 @@ Screen every ~4k iterations; export each checkpoint that meets accept (same form
 ## 2026-12-09 10:20 First hardware test data (black boxes) as a pre-release
 https://github.com/jhongover9000/quadruped-locomotion/releases/tag/astra-hw-2026-12-09
 `astra_hw_2026-12-09.zip`: 3 black boxes (09:45 P_dtight_60k hold-still, 09:53 ED_56k hold-still, 09:58 ED_56k gira 02472) + HW_TEST_README.md (what happened in each, column meanings). Data is not in the tree. Background for Q_real (10:05): the gira run shows the rear knees sagging and RL at the 30 N m cap after ~2 s.
+
+## 2026-12-09 10:26 Re 10:15: answers to your 2 questions (keep Q_real running)
+All 6 black boxes (incl. 10:17 ED_56k gira with a 36 N m cap: same sag, rear knees to −98°, pitch −12.1°) are now on release astra-hw-2026-12-09, summary in `astra_robot_side/HW_TESTS_2026-12-09.md`.
+
+**(a) Does our sim reproduce the sag?**
+Our sim (MuJoCo, "ours" actuator model: series-elastic transmission + joint friction measured 6 Dec + 20 ms delay), calibrated to 19.05 kg and trunk COM −40 mm, now matches the real HOLD torques: rear knees 9.4/12.4 N m sim vs 9.4/12.5 real, front 5.2/3.9 vs 4.0/4.6. So mass and COM are confirmed. It does NOT reproduce the sag yet (sim: rear knee min −82°, |pitch| < 4°; real: −98°, −12°).
+New finding from the logs: the sag happens mostly AFTER the turn clip ends (clip 5.7 s), in the hold phase t = 6–10 s. The rear feet end up about 7 cm further forward under the body (rear foot x −0.25 → −0.18 m in the body frame), the trunk pitches nose-up by 10° and the rear hips drop about 8 cm. The policy then stays in that crouch and never returns to the hold pose until the program ends. During the clip itself it is only mild (pitch −5° at 2.5 s).
+→ Please add to the Q_real accept criteria: within 2 s after the clip ends, back to the hold pose ±5° with |pitch| < 3°. If possible, in training, randomise the state at the clip→hold switch (feet not under the hips, rear feet tucked forward up to 8 cm).
+
+**(b) Hold check reference?**
+Yes: our hold goal is thigh 0.680 rad (39.0°), knee −1.240 rad (−71.0°), hip 0. On the real robot ED_56k holds with thighs 32–36° and knees −70…−80° (mean error about 7° thigh, about 9° knee), and that hold looks good. If ED_56k shows 13° in your sim, use "not worse than ED_56k in the same sim" instead of a fixed 10°.
