@@ -597,6 +597,55 @@ def test_astra_o4_trot_preset():
                     "foot_clearance"} & set(cfg.rewards), name
 
 
+def test_astra_o5_tall_preset():
+    preset_t, task_t, robot_t, trot = _preset_env_cfg("astra_O4_trot")
+    preset, task, robot, tall = _preset_env_cfg("astra_O5_tall")
+    # robot: astra_stance3_rigid with the taller default pose
+    assert preset["robot"] == "astra_stance4" and robot.name == "astra_stance4"
+    assert robot.default_joint_pos == [0.0, 0.65, -1.10] * 4
+    assert robot.base_height_nominal == pytest.approx(0.4592, abs=1e-4)
+    assert not any(k.startswith("foot_solref") for k in robot.domain_randomization)
+    assert robot.domain_randomization == robot_t.domain_randomization
+    assert robot.actuator == robot_t.actuator
+    assert not {"foot_solref", "foot_solref_step"} & set(tall.events)
+    assert set(tall.events) == set(trot.events)
+    # algo: O4's iterations, checkpoints every 50
+    assert preset["algo_set"] == {"max_iterations": 1500, "save_interval": 50}
+    # task: band around the new nominal, wider commands, interface unchanged
+    lo, hi = task["reward_params"]["base_height_band"]
+    assert lo == pytest.approx(robot.base_height_nominal - 0.02, abs=1e-4)
+    assert hi == pytest.approx(robot.base_height_nominal + 0.015, abs=1e-4)
+    c = task["commands"]
+    assert (c["lin_vel_x"], c["lin_vel_y"], c["ang_vel_z"]) == ([-0.3, 0.6], [-0.25, 0.25], [-0.8, 0.8])
+    assert {k: v for k, v in c.items() if k not in ("lin_vel_x", "lin_vel_y", "ang_vel_z")} == \
+        {k: v for k, v in task_t["commands"].items() if k not in ("lin_vel_x", "lin_vel_y", "ang_vel_z")}
+    assert task["observations"] == task_t["observations"] and task["action"] == task_t["action"]
+    # torques_rated: 5 N m on every joint (J's knee penalty); torque_rate keeps the rated 13 on the calves
+    r = tall.rewards
+    assert r["torques_rated"].params["tau_ref"] == [5.0] * 12
+    assert r["torque_rate"].params["tau_ref"] == [5.0, 5.0, 13.0] * 4
+    assert r["torque_rate"].params == trot.rewards["torque_rate"].params
+    assert r["base_height_band"].params == {"low": lo, "high": hi}
+    # every other term, the gait terms included, and every ramp as O4's
+    others = ("torques_rated", "base_height_band")
+    assert {n: (t.weight, t.params) for n, t in r.items() if n not in others} == \
+        {n: (t.weight, t.params) for n, t in trot.rewards.items() if n not in others}
+    assert r["torques_rated"].weight == trot.rewards["torques_rated"].weight
+    assert {n: t.params for n, t in tall.curriculum.items()} == \
+        {n: t.params for n, t in trot.curriculum.items()}
+
+
+def test_torques_rated_tau_ref():
+    robot = load_robot("astra_stance3")
+    assert R.torques_rated_tau_ref(robot, None) == R.rated_torque(robot) == [5.0, 5.0, 13.0] * 4
+    assert R.torques_rated_tau_ref(robot) == R.rated_torque(robot)
+    assert R.torques_rated_tau_ref(robot, [5, 6, 7]) == [5.0, 6.0, 7.0] * 4
+    per_joint = [float(i + 1) for i in range(12)]
+    assert R.torques_rated_tau_ref(robot, per_joint) == per_joint
+    with pytest.raises(ValueError, match="torques_rated_ref"):
+        R.torques_rated_tau_ref(robot, [1, 2, 3, 4, 5])
+
+
 def test_sim2sim_gait_pattern_stats():
     import numpy as np
 

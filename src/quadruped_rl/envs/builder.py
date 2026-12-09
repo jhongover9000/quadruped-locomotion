@@ -265,7 +265,8 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
         "base_height_band": lambda: _band(rp.get("base_height_band")),
         "knee_bend": lambda: {"joint_ids": reward_terms.calf_joint_ids(robot.joint_names),
                               "min_bend": _num(rp.get("knee_min_bend"))},
-        "torques_rated": lambda: {"tau_ref": reward_terms.rated_torque(robot)},
+        "torques_rated": lambda: {"tau_ref": reward_terms.torques_rated_tau_ref(
+            robot, rp.get("torques_rated_ref"))},
         "torque_rate": lambda: {"tau_ref": reward_terms.rated_torque(robot)},
         "feet_impact": lambda: {"k": _num(rp.get("impact_force_k"))},
     }

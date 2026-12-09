@@ -202,6 +202,22 @@ def rated_torque(robot) -> list[float]:
     return list(act.continuous_torque if act.continuous_torque is not None else act.torque_limit)
 
 
+def torques_rated_tau_ref(robot, ref=None) -> list[float]:
+    """tau_ref for torques_rated from reward_params.torques_rated_ref: null gives
+    rated_torque(robot); 3 values are [hip, thigh, calf], tiled over the legs in joint_names
+    order; one value per joint is kept as it is. Any other length raises ValueError."""
+    if ref is None:
+        return rated_torque(robot)
+    values = [float(v) for v in ref]
+    n = len(robot.joint_names)
+    if len(values) == 3 and n % 3 == 0:
+        return values * (n // 3)
+    if len(values) == n:
+        return values
+    raise ValueError(f"reward_params.torques_rated_ref needs 3 values [hip, thigh, calf] or {n}, "
+                     f"got {len(values)}")
+
+
 def torques_rated(env, tau_ref: list[float]) -> torch.Tensor:
     tau = _robot(env).actuator_force
     ref = _cached(env, ("tau_ref", tuple(tau_ref), str(tau.device)),
