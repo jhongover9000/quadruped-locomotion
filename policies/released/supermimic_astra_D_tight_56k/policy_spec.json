@@ -1,0 +1,275 @@
+{
+  "algorithm": "supermimic",
+  "robot": "astra",
+  "checkpoint": "ckpt_0056000.pt",
+  "run": "D_tight",
+  "training_iterations": 56000,
+  "num_envs": 4096,
+  "obs_hist_dim": 420,
+  "goal_dim": 340,
+  "action_dim": 12,
+  "joint_names": [
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint"
+  ],
+  "obs_layout": {
+    "description": "term-major, oldest-to-newest within each term. joint_pos is q - q0_home (not absolute).",
+    "terms": [
+      {
+        "name": "joint_pos_minus_q0",
+        "dims": 12,
+        "history": 10,
+        "total": 120,
+        "scale": 1.0,
+        "unit": "rad"
+      },
+      {
+        "name": "joint_vel",
+        "dims": 12,
+        "history": 10,
+        "total": 120,
+        "scale": 5.0,
+        "unit": "rad/s"
+      },
+      {
+        "name": "ang_vel_body",
+        "dims": 3,
+        "history": 10,
+        "total": 30,
+        "scale": 2.0,
+        "unit": "rad/s"
+      },
+      {
+        "name": "proj_gravity",
+        "dims": 3,
+        "history": 10,
+        "total": 30,
+        "scale": 1.0,
+        "unit": "unit_vec"
+      },
+      {
+        "name": "actions",
+        "dims": 12,
+        "history": 10,
+        "total": 120,
+        "scale": 1.0,
+        "unit": "action_units"
+      }
+    ],
+    "note": "Scale values are divisors baked into the ONNX; pass raw physical values. 'actions' is the raw network output from the previous step, before any clipping."
+  },
+  "proj_gravity_convention": {
+    "description": "Gravity direction (0,0,-1) expressed in the body frame via quat_apply_inverse(q_body_w, [0,0,-1]).",
+    "upright_robot": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "note": "Same as v1. NOT (0,0,+1)."
+  },
+  "goal_layout": {
+    "description": "10 future reference frames x 34 dims/frame, oldest-to-nearest. All fields are computed from the NPZ at load time.",
+    "dims_per_frame": 34,
+    "future_frames": 10,
+    "per_frame_terms": [
+      {
+        "name": "joint_pos_ref_minus_q0",
+        "dims": 12,
+        "scale": 1.0,
+        "unit": "rad",
+        "source": "npz['joint_pos'][frame] - q0_home"
+      },
+      {
+        "name": "joint_vel_ref",
+        "dims": 12,
+        "scale": 5.0,
+        "unit": "rad/s",
+        "source": "npz['joint_vel'][frame]"
+      },
+      {
+        "name": "proj_gravity_ref",
+        "dims": 3,
+        "scale": 1.0,
+        "unit": "unit_vec",
+        "source": "quat_apply_inverse(npz['body_quat_w'][frame,0], [0,0,-1])"
+      },
+      {
+        "name": "ang_vel_ref_body",
+        "dims": 3,
+        "scale": 2.0,
+        "unit": "rad/s",
+        "source": "quat_apply_inverse(npz['body_quat_w'][frame,0], npz['body_ang_vel_w'][frame,0])"
+      },
+      {
+        "name": "lin_vel_ref_heading",
+        "dims": 3,
+        "scale": 1.0,
+        "unit": "m/s",
+        "source": "quat_apply_inverse(yaw_quat(npz['body_quat_w'][frame,0]), npz['body_lin_vel_w'][frame,0])"
+      },
+      {
+        "name": "height_ref",
+        "dims": 1,
+        "scale": 2.6,
+        "unit": "m",
+        "source": "npz['body_pos_w'][frame,0,2]  (absolute world-frame trunk z, NOT relative to floor)"
+      }
+    ]
+  },
+  "npz_format": {
+    "fps": 50,
+    "joint_names_field": "joint_names (FR_hip, FR_thigh, FR_calf, FL_*, RR_*, RL_* \u2014 same order as joint_names above)",
+    "body_names_field": "body_names: index 0 is 'trunk' (the root used for height/lin_vel/ang_vel/quat)",
+    "fields": {
+      "joint_pos": "float32 (N, 12) \u2014 absolute joint angles, rad",
+      "joint_vel": "float32 (N, 12) \u2014 joint velocities, rad/s",
+      "body_pos_w": "float32 (N, 13, 3) \u2014 body positions in world frame, m; [frame,0] is trunk",
+      "body_quat_w": "float32 (N, 13, 4) \u2014 body quaternions wxyz in world frame; [frame,0] is trunk",
+      "body_lin_vel_w": "float32 (N, 13, 3) \u2014 body linear velocities in world frame, m/s; [frame,0] is trunk",
+      "body_ang_vel_w": "float32 (N, 13, 3) \u2014 body angular velocities in world frame, rad/s; [frame,0] is trunk",
+      "joint_names": "str (12,) \u2014 joint name strings matching joint_names above",
+      "body_names": "str (13,) \u2014 body name strings; body_names[0]='trunk'",
+      "fps": "float \u2014 50.0 for all astra clips"
+    }
+  },
+  "action": {
+    "formula": "q_target = q0_home + action * ACTION_SCALE",
+    "ACTION_SCALE": {
+      "hip": 0.15,
+      "thigh": 0.15,
+      "calf": 0.09375
+    },
+    "units": "rad/unit"
+  },
+  "q0_home_rad": {
+    "note": "Same position for all four legs.",
+    "hip": 0.0,
+    "thigh": 0.7854,
+    "calf": -1.5708
+  },
+  "stand_z_m": 0.3886,
+  "pd_gains": {
+    "kp": {
+      "hip": 50,
+      "thigh": 50,
+      "calf": 80
+    },
+    "kd": {
+      "hip": 2.0,
+      "thigh": 2.0,
+      "calf": 3.2
+    },
+    "effort_limit_Nm": 30,
+    "dt_s": 0.02
+  },
+  "onnx": {
+    "file": "policy.onnx",
+    "size_mb": 28.6,
+    "opset": 17,
+    "inputs": [
+      {
+        "name": "obs_hist",
+        "shape": [
+          "batch",
+          420
+        ],
+        "dtype": "float32"
+      },
+      {
+        "name": "goal",
+        "shape": [
+          "batch",
+          340
+        ],
+        "dtype": "float32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "action",
+        "shape": [
+          "batch",
+          12
+        ],
+        "dtype": "float32"
+      }
+    ],
+    "verify_max_abs_err": 4.77e-06,
+    "note": "Scaling (obs_term_scale, goal_term_scale) is baked into the graph; pass raw physical values."
+  },
+  "onnx_graph": {
+    "description": "Plain-numpy implementation: 10 Gemm, 8 SiLU (Sigmoid*Mul), 1 Tanh, 2 Mul (input scales), 1 Concat.",
+    "activation": "SiLU: y = x * sigmoid(x)  (NOT tanh; numpy: x / (1 + np.exp(-x)))",
+    "encoder": [
+      "x  = goal  *  encoder.scale                 # (B,340) element-wise",
+      "x  = silu( x  @ W0.T + b0 )                 # -> (B,2048)",
+      "x  = silu( x  @ W2.T + b2 )                 # -> (B,1024)",
+      "x  = silu( x  @ W4.T + b4 )                 # -> (B,512)",
+      "x  = silu( x  @ W6.T + b6 )                 # -> (B,256)",
+      "lat = tanh( x  @ W8.T + b8 )                # -> (B,32)   final layer: Tanh, not SiLU"
+    ],
+    "decoder": [
+      "x  = obs_hist * decoder.scale               # (B,420) element-wise",
+      "x  = np.concatenate([lat, x], axis=-1)      # (B,452)",
+      "x  = silu( x  @ W0.T + b0 )                 # -> (B,2048)",
+      "x  = silu( x  @ W2.T + b2 )                 # -> (B,1024)",
+      "x  = silu( x  @ W4.T + b4 )                 # -> (B,512)",
+      "x  = silu( x  @ W6.T + b6 )                 # -> (B,256)",
+      "act = x  @ W8.T + b8                        # -> (B,12)   no final activation"
+    ],
+    "weight_names_in_onnx": {
+      "encoder_scale": "encoder.scale",
+      "encoder_layers": [
+        "encoder.mlp.net.0.{weight,bias}",
+        "encoder.mlp.net.2.{weight,bias}",
+        "encoder.mlp.net.4.{weight,bias}",
+        "encoder.mlp.net.6.{weight,bias}",
+        "encoder.mlp.net.8.{weight,bias}"
+      ],
+      "decoder_scale": "decoder.scale",
+      "decoder_layers": [
+        "decoder.mlp.net.0.{weight,bias}",
+        "decoder.mlp.net.2.{weight,bias}",
+        "decoder.mlp.net.4.{weight,bias}",
+        "decoder.mlp.net.6.{weight,bias}",
+        "decoder.mlp.net.8.{weight,bias}"
+      ]
+    }
+  },
+  "training_dr": {
+    "note": "What was and was NOT in this training run (20261201_174429_astra_s0).",
+    "included": [
+      "friction [0.3, 1.5]",
+      "encoder_bias 0.015 rad",
+      "com_offset +/-0.035 m",
+      "observation noise",
+      "action noise 0.1"
+    ],
+    "not_included": [
+      "action delay (0 ms)",
+      "contact_solref (rigid contact only)",
+      "power limits",
+      "series elasticity",
+      "motor-side encoder model",
+      "friction > 1.5"
+    ]
+  },
+  "motion_library": {
+    "sources": [
+      "tencent_labrador",
+      "deepmimic_dog3d"
+    ],
+    "total_clips": 156,
+    "total_minutes_with_mirrors": 16.2
+  }
+}
