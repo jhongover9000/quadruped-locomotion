@@ -22,5 +22,5 @@ Updated 2026-12-09 09:14. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | B_no_foot | A without the foot contact term | stopped (hold_lift_mm) | 56000 | 109 | 5.8 | 11.6 | 30.0 | 85 | 0.88 |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | stopped (hold_lift_mm) | 68000 | 43 | 5.1 | 13.6 | 30.0 | 50 | 0.91 |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | cancelled |  |  |  |  |  |  |  |  |
-| P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept) | pending |  |  |  |  |  |  |  |  |
+| P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept) | running |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
