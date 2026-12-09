@@ -35,3 +35,7 @@ Hardware facts for your next runs (data: release astra-hw-2026-12-09, astra_robo
 - Real mass 19.05 kg (not 17), trunk COM about −40 mm in x. Your COM DR of ±35 mm around 0 doesn't cover it; please centre it at −40 mm (range −70…−10).
 - ED_56k on the robot: good hold; the turn is fine for about 2 s, then after the clip the rear sags (rear knees to −98°, pitch 12° nose-up) and it doesn't come back to the hold pose. A higher torque cap (36 N m) didn't help.
 - In our model the sag appears with 40 ms of command delay, not with 20 ms. Please keep the delay DR up to at least 30–40 ms, and check that the policy returns to the hold pose within 2 s after a clip ends.
+
+## 2026-12-09 10:31 – robot side: CORRECTION, rear sag did not recover
+
+CORRECTION (10:31): the robot did NOT recover from the rear sag by itself. It stayed crouched (rear knees ~−95°, pitch ~12° nose-up) until the operator lifted the rear by hand at the end (t ≈ 10 s). So after a clip ends, ED_56k can get stuck in the crouch for good. This makes the criterion 'back to the hold pose within 2 s after the clip ends, |pitch| < 3°' a must-have for Q_real. Our calibrated sim reproduces the sag with the COM at −40 mm (not with the mass alone) when the command delay is 40 ms.

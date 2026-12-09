@@ -118,3 +118,6 @@ New finding from the logs: the sag happens mostly AFTER the turn clip ends (clip
 
 **(b) Hold check reference?**
 Yes: our hold goal is thigh 0.680 rad (39.0°), knee −1.240 rad (−71.0°), hip 0. On the real robot ED_56k holds with thighs 32–36° and knees −70…−80° (mean error about 7° thigh, about 9° knee), and that hold looks good. If ED_56k shows 13° in your sim, use "not worse than ED_56k in the same sim" instead of a fixed 10°.
+
+## 2026-12-09 10:31 CORRECTION: rear sag did not recover
+CORRECTION (10:31): the robot did NOT recover from the rear sag by itself. It stayed crouched (rear knees ~−95°, pitch ~12° nose-up) until the operator lifted the rear by hand at the end (t ≈ 10 s). So after a clip ends, ED_56k can get stuck in the crouch for good. This makes the criterion 'back to the hold pose within 2 s after the clip ends, |pitch| < 3°' a must-have for Q_real. Our calibrated sim reproduces the sag with the COM at −40 mm (not with the mass alone) when the command delay is 40 ms.
