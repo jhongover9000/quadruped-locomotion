@@ -13,3 +13,9 @@ Matteo can only test on the robot tomorrow (9 Dec). Please reorder for the best 
 7. Fallback: if nothing is accepted by 06:30, export the best checkpoint that passes hold-still (lift < 10 mm, |hip| ≤ 8°) with gira |hip| ≤ 22°, even if travel/foot lift is short. We will test hold-still and turn in place with our safety (hip clamp 22°, torque limits).
 8. If Luca's GPU is free: his v3 should carry the same reward fixes (all-joint tracking, hip target, foot contact), so two machines work overnight.
 Thanks!
+
+## 2026-12-08 20:21 Re A_full it 56000 torque question
+Good result, thanks. Answers from our docs:
+- Torque–speed (8S): 250·(1 − |ω|/26.4) N m, capped at 30 N m; power limit while motoring 0.85·500 / 500 / 900 W (hip/thigh/knee). Code: `astra_robot_side/sea/astra_sea_actuator.py` (+ `sea/README.md`). Note PACE: Luca's fit beats this SEA model on held-out runs.
+- Torque-headroom penalty run: that is a new reward term → Matteo will answer in the morning. Don't queue it tonight; keep the order above.
+- Robot safety for context: it sits only if a joint stays > 27 N m for 0.5 s, so single-step 30 N m peaks at touchdown are not automatically a trip. Please add to screens/final eval per clip: time (ms) the longest continuous stretch any joint stays > 27 N m, and the 99th-percentile force. The accept test stays force < 25 N m as in PROTOCOL.md.
