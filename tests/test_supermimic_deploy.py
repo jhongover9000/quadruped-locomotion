@@ -117,10 +117,13 @@ def test_history_is_term_major_oldest_first_and_filled_at_start():
     np.testing.assert_allclose(g[:, 33], 0.3886, atol=1e-6)
 
 
-def test_goal_window_advances_per_tick_and_clamps_at_the_clip_end():
-    n = 4
+def test_goal_window_starts_one_frame_ahead_advances_per_tick_and_clamps_at_the_clip_end():
+    # SuperMimic's env advances its command once right after a reset, so with the robot at
+    # frame 0 the first window starts at frame 1 (checked against the env on a walking clip
+    # by scripts/sim2sim_supermimic.py --check-env).
+    n = 5
     motion = ReferenceMotion(joint_pos=np.tile(HOME, (n, 1)), joint_vel=np.zeros((n, 12)),
-                             root_pos_w=np.c_[np.zeros((n, 2)), [0.30, 0.31, 0.32, 0.33]],
+                             root_pos_w=np.c_[np.zeros((n, 2)), [0.30, 0.31, 0.32, 0.33, 0.34]],
                              root_quat_w=np.tile([1.0, 0, 0, 0], (n, 1)),
                              root_lin_vel_w=np.zeros((n, 3)), root_ang_vel_w=np.zeros((n, 3)),
                              default_joint_pos=HOME)
@@ -129,12 +132,15 @@ def test_goal_window_advances_per_tick_and_clamps_at_the_clip_end():
     for _ in range(3):
         obs = b.build(np.zeros(3), [0, 0, -1.0], None, HOME, np.zeros(12), None)
         heights.append(b.split(obs)["goal"][:, 33])
-    np.testing.assert_allclose(heights[0], [0.30, 0.31, 0.32] + [0.33] * 7, atol=1e-6)
-    np.testing.assert_allclose(heights[2], [0.32] + [0.33] * 9, atol=1e-6)
-    assert b.frame == 3 and b.last_frame == 2
+    np.testing.assert_allclose(heights[0], [0.31, 0.32, 0.33] + [0.34] * 7, atol=1e-6)
+    np.testing.assert_allclose(heights[2], [0.33] + [0.34] * 9, atol=1e-6)
+    assert b.frame == 4 and b.last_frame == 3
     b.reset()
     obs = b.build(np.zeros(3), [0, 0, -1.0], None, HOME, np.zeros(12), None)
-    np.testing.assert_allclose(b.split(obs)["goal"][0, 33], 0.30, atol=1e-6)
+    np.testing.assert_allclose(b.split(obs)["goal"][0, 33], 0.31, atol=1e-6)
+    b.reset(frame=2)
+    obs = b.build(np.zeros(3), [0, 0, -1.0], None, HOME, np.zeros(12), None)
+    np.testing.assert_allclose(b.split(obs)["goal"][:2, 33], [0.33, 0.34], atol=1e-6)
 
 
 def test_npz_clip_reads_the_root_body(tmp_path):
@@ -255,7 +261,8 @@ def test_policy_runner_with_supermimic_observation(tmp_path):
     robot = FakeRobot()
     runner = PolicyRunner(path, s, robot, SafetyLayer(s), builder=builder)
     recs = [runner.step() for _ in range(5)]
-    assert builder.frame == 5
+    assert builder.frame == 6       # the first window started at frame 1
+    assert builder.last_frame == 5
     # the last action goes back into the history: the newest last_action of tick k is tick k-1's
     for prev, cur in zip(recs, recs[1:]):
         np.testing.assert_allclose(builder.split(cur.obs)["last_action"][-1], prev.action, atol=1e-6)

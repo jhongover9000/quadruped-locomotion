@@ -14,7 +14,7 @@ exported as one ONNX graph (deploy/supermimic_export.py) with the scales inside 
                     projected_gravity  [270:300]  R^T [0, 0, -1], trunk frame
                     last_action        [300:420]  previous raw ONNX output
                   each term block is [step t-9, ..., step t] (12 or 3 values per step)
-    obs[420:760]  goal: reference frames n, n+1, ..., n+9 (clamped at the clip's last
+    obs[420:760]  goal: reference frames n+1, n+2, ..., n+10 (clamped at the clip's last
                   frame), frame-major, 34 features per frame:
                     [q_ref - default_joint_pos (12), dq_ref (12),
                      projected gravity of the reference trunk (3),
@@ -22,14 +22,19 @@ exported as one ONNX graph (deploy/supermimic_export.py) with the scales inside 
                      reference trunk linear velocity, heading (yaw-only) frame (3),
                      reference trunk height above the ground (1)]
 
-``n`` is the control tick since the clip started (0 at the first tick): a clip runs at the
-control rate, one frame per tick. As in training:
+``n`` is the control tick since the clip started (0 at the first tick, with the robot at
+frame 0): a clip runs at the control rate, one frame per tick. As in training:
 
 * the history is filled with the first reading at the start (mjlab's CircularBuffer after
   a reset), and the last action starts at zero;
-* the reference frame advances once per tick, after the observation is built
-  (supermimic envs/mdp/commands.py ``_update_command``); the window is
-  motion_library.py ``goal_window``, its features ``goal_features``;
+* the reference frame advances once right after a reset (mjlab's ``reset`` runs the command
+  manager before the first observation) and then once per tick, after the observation is
+  built (supermimic envs/mdp/commands.py ``_update_command``). So tick n's window starts at
+  frame n + 1, the frame the robot should reach by the end of the tick. The window is
+  motion_library.py ``goal_window``, its features ``goal_features``. (A standing clip looks
+  the same either way; on a walking clip, starting at frame n instead puts the policy one
+  frame, 20 ms, behind the clip, and the goal differs from training by up to ~10 rad/s in
+  the reference joint velocities);
 * no observation noise and no encoder bias at deployment (training added both).
 
 The policy sees no unmeasured quantity of the robot itself: its trunk height and linear
@@ -267,10 +272,13 @@ class SuperMimicObservation:
         self.reset()
 
     def reset(self, frame: int = 0) -> None:
-        """A new start: the next build fills the history with its reading and uses
-        reference frame ``frame``."""
+        """A new start with the robot at reference frame ``frame``: the next build fills the
+        history with its reading, and its window starts at ``frame + 1`` (SuperMimic's env
+        advances its command once right after a reset; see the module docstring).
+        ``last_frame`` is the first frame of the window last built, where the robot should be
+        at the end of that tick."""
         self._hist: np.ndarray | None = None
-        self.frame = int(frame)
+        self.frame = int(frame) + 1
         self.last_frame = int(frame)
 
     # ---- motor <-> project joint convention (as deploy/obs_builder.py) ------------------

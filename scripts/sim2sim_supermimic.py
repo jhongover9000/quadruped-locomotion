@@ -285,7 +285,7 @@ def run_one(spec, onnx, robot, task, motion, actuator: str, start: str, seconds:
             n_tau = len(backend.torque_log)
             r = runner.step()
             t = (k + 1) * dt
-            f = motion.frame(builder.last_frame + 1)    # where the robot should be now
+            f = motion.frame(builder.last_frame)    # where the robot should be now (window start)
             quat = backend.base_quat()
             g = projected_gravity_from_quat(quat)
             q = backend.data.qpos[backend.qadr].copy()
