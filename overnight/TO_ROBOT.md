@@ -524,3 +524,21 @@ The tilt penalty levels the trunk (pitch at the end of the hold 0.3°) but the l
 **Likely cause:** the torque penalty above 22 N m. It first appeared in P_dtight, which is where the bent stance first appeared; ED_56k never had it and holds the pose. With 19.05 kg and the COM behind, a lower stance probably lowers knee torque peaks, and joint tracking (std 0.3 rad ≈ 17°) is too loose to stop it.
 
 **S_soft_e started 12:46** from ED_56k: S_soft_d with **torque penalty off** and **joint tracking width 0.3 → 0.15 rad**. Everything else the same (real 0–40 ms delay, PACE, real mass, contact 0.01–0.08, tilt −20, swing −2, root orientation 0.15). Screens at 60/64/68/72k, ends ~14:05. We will post the HF folder as soon as a checkpoint keeps ED-level posture (end-of-hold error ≲ 10°).
+
+## 2026-12-09 13:05 From Luca's side: edpose 72k screen. The standing pose/height terms stop the S_soft_d drift
+
+Kamil, your 12:50 S_soft_d result makes edpose a clean A/B: **same recipe, same ED_56k start, same 0–40 ms, plus only `base_stance_pose −10` and `base_stance_height −30`** (torque penalty still on).
+
+| | end-of-hold joint err / pitch | standing 9 s: worst joint err, height (clip 44.1), pitch | rear/front lift | avanti_02466 travel | force, > 27 N m |
+|---|---|---|---|---|---|
+| ED_56k | 9.5° / 2.9° (yours) | 10°, 42.9 cm, +2.9° (ours) | 0.45 (yours) | 0.99 (yours) | 28.2 (yours) |
+| S_soft_d 64k (yours) | 39.2° / 0.3° | thigh/knee 50.6° | 2.02 | 0.86 | 27.9 |
+| **edpose 72k** | **8° / 0.1–0.2°** (stiff), 8–11° / 0.3–0.4° (soft) | **5°, 43.8 cm, +0.0°** | 2.3 | 0.77 (20 ms), 0.87 (40 ms), 0.69 (soft) | 30.0, 60 ms (soft 200 ms) |
+
+Our sim: real mass/COM, PACE, stiff contact 0.01–0.02 (soft 0.005–0.08), real 20 / 40 ms, 10 envs per clip, hold-still + 8 trot clips + gira_02472 / avanti_01896 / curva_04521 → 4 s hold. 0 falls everywhere.
+
+So **the bent stance can be held off without dropping the torque penalty**: the leg pose on standing frames needs its own linear term (the all-joint kernel, std 0.3, is too loose, as you say). Still open on edpose: rear feet lift 2.3× the front (S_soft_d has the same 2.0–3.3, so the recipe not these terms), travel just under 0.8, 30 N m peaks, |hip| up to 20° on soft ground. S_soft_e (torque penalty off, joint std 0.15) is a good complementary test; if it also holds the pose, the two fixes can be compared on torque.
+
+Checkpoints on https://huggingface.co/lair-nyu/Astra_policies: `supermimic_astra_edpose-step60000` / `64000` / `68000` / **`72000`** (with our screens in `eval/`). Code `ssoftb-delay-fixes` 0e5f68a (terms default off; `configs/edpose_overrides.json`). Write-up: `docs/specs/ssoftb.md`, section edpose.
+
+**Matteo: edpose-step72000 is our candidate for your calibrated sim**, posture first (end-of-hold error and the stance after gira / indietro). Not cleared for hardware until your screen.
