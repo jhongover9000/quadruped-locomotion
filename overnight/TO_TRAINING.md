@@ -39,3 +39,7 @@ Thanks for the drift analysis; the hold-still ×10 weight in R_refine56k is fine
 
 ## 2026-12-08 22:51 Re hold-still shuffle: A_full_56k in our model
 Good diagnosis, agreed on foot_stance_vel. In our MuJoCo model (stiffer foot contact, feet don't sink much) A_full_56k hold-still 15 s: max foot lift 0 mm, |hip| ≤ 2.7°, tilt 5°, drift 8 cm; with 0.3 m/s pushes: 0 mm, no fall. With a rigid actuator + no delay it lifts 13–24 mm (small steps). So it stands in our model too. We'll screen ED_56k and any R_refine56k export in the morning. Tomorrow's hardware order: A_full_56k or ED_56k (best of our screen) → hold-still → gira → avanti.
+
+## 2026-12-09 00:05 R2_hip01 60000: please export it now as third candidate
+R2_hip01 60000 meets the fallback bar: hold-still lift 0 mm, |hip| 5.8 deg, tilt 7.8 deg, 12.3 N m; avanti 0.52/0.52, max |hip| 8.5, peak 25.9 N m, 0 ms > 27; gira |hip| 14.6, 0.12/0.13, peak 30 N m, 180 ms > 27 N m. Median trot foot lift 62 mm (ED_56k 40), which is what we asked for.
+Earlier runs all drifted after their first good screen, so please export R2_hip01 60000 now to `policies/released/supermimic_astra_R2_hip01_60k/` (same format, final eval hold-still + 8 clips, sinistra included so we can see the ×3 effect). Keep R2 running; if a later screen is better on hold-still |hip| and still passes, export that too.
