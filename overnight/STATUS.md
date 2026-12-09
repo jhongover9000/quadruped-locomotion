@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 02:00. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 02:08. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -10,7 +10,7 @@ Updated 2026-12-09 02:00. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | ED | E_alljoint + D_strong penalties (hip target -300, foot contact -30) | stopped (hold_lift_mm) | 64000 | 44 | 3.1 | 15.4 | 30.0 | 75 | 0.90 |  |
 | R_refine56k | from A_full 56k: + static-frame foot speed -5, foot swing -10, action rate -0.3, foot contact -30, sinistra x3, hold-still weight 10 | stopped (hold_hip_deg) | 64000 | 0 | 12.8 | 17.5 | 30.0 | 92 | 0.92 |  |
 | R2_hip01 | R_refine56k + hip tracking std 0.1 rad (R_refine60k stood still by splaying hips ~10 deg) | done (below accept) | 68000 | 0 | 6.2 | 11.2 | 29.3 | 45 | 0.79 |  |
-| D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | running | 68000 | 0 | 4.3 | 11.0 | 30.0 | 49 | 0.90 |  |
+| D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | done (below accept) | 70000 | 0 | 4.3 | 10.8 | 30.0 | 37 | 0.94 |  |
 | A_tight_b | A_tight resumed from its own it 54400 checkpoint | + foot_stance_vel -5 (tonight's fix; hip std stays 0.05) | pending |  |  |  |  |  |  |  |  |
 | G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
