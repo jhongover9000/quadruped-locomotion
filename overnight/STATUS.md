@@ -15,7 +15,7 @@ Updated 2026-12-09 05:25. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | cancelled |  |  |  |  |  |  |  |  |
 | D_tight | D_strong with hip tracking std 0.05 (robot side request 03:35) | done (below accept) | 70000 | 0 | 2.8 | 11.7 | 30.0 | 41 | 0.91 |  |
 | G_data_only_b | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | cancelled |  |  |  |  |  |  |  |  |
-| P_dtight | from D_tight 56k: + PACE actuator (Luca), stiff foot contact (Matteo's fit, clamped at 2 dt), torque penalty above 22 N m | pending |  |  |  |  |  |  |  |  |
+| P_dtight | from D_tight 56k: + PACE actuator (Luca), stiff foot contact (Matteo's fit, clamped at 2 dt), torque penalty above 22 N m | running |  |  |  |  |  |  |  |  |
 | G_data_only_c | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
