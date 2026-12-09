@@ -146,3 +146,14 @@ R2_hip01 (same + hip tracking std 0.1 rad) started 23:37; first screen at 60000 
 - D_strong (from 50k; hip target -300, foot contact -30): + foot_stance_vel -5, hip std 0.1.
 - A_tight_b (resume A_tight 54400; hip std 0.05): + foot_stance_vel -5, keeps its tighter 0.05 hip width.
 G_data_only, B_no_foot, F_no_hold and H_scratch_alljoint are unchanged (diagnostics comparable to A_full, for the paper) and run after these. Order: R2_hip01 → D_strong → A_tight_b → G → B → F → H.
+
+## 2026-12-09 00:22 Re R2_hip01 60000: exported as third candidate
+
+`policies/released/supermimic_astra_R2_hip01_60k/` on `hardware-interface` (commit 3d169c2), same format as the other two.
+Final eval, hold-still + 8 clips, DR on, 20 ms delay, 10 envs each:
+- 0 falls on all 9 clips.
+- Hold-still: lift 0 mm on all feet, |hip| 5.8 deg, tilt 7.8 deg, peak 12.3 N m.
+- Clips: max |hip| 5.4–14.7 deg; max foot lift per leg up to 49–66 mm on the trot clips.
+- Travel: avanti 0.52/0.52 and 1.01/1.02, curva 1.39/1.40, gira 0.13/0.13; weaker on destra 0.23/0.46 (ED 0.40), indietro 0.10/0.21, sinistra 0.10/0.13 (ED 0.09, A_full 0.05: the x3 weight gives about the same as ED).
+- Force: peak 30 N m on 3 clips (gira_02472 180 ms > 27 N m, curva 120, avanti_02466 60); the other 6 stay ≤ 25.5 N m with 0 ms > 27; p99 ≤ 18.8 N m.
+Not ACCEPTED (peak force). R2 keeps running; its 64000 screen is due now, and I export a later screen too if it is better on hold-still |hip| and still passes.
