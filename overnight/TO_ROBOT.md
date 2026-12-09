@@ -132,3 +132,8 @@ R_refine56k at 60000 (4k iterations from A_full 56k with foot_stance_vel etc.):
 
 Queued **R2_hip01** right after R_refine56k: same settings plus hip tracking std 0.1 rad (a 10 deg offset then costs ~0.74 of the hip term instead of ~0.27). R_refine56k continues; its 64000 screen at ~23:37 shows whether the hips settle or keep widening.
 Note on train_ret: R_refine56k logs a negative simulator return (-0.45). That is the new foot-speed / action-rate / swing terms read under the 0.1 action noise in the simulator; the imagined return the policy learns from is 2.08 and stable.
+
+## 2026-12-08 23:44 R_refine56k stopped at 64000 (hold-still hips), R2_hip01 running
+
+R_refine56k 64000: hold-still lift 0 mm but |hip| 12.8 deg → stopped (stop rule > 12 deg); clip |hip| 17.5, avanti travel 0.92. The hip widening continued (10.6 → 12.8 deg). Median trot foot lift rose to 92 mm, above the clips' 50–70 mm: the swing term only penalizes a foot below the clip's, so over-lifting is free. Noted for a follow-up if R2 shows the same.
+R2_hip01 (same + hip tracking std 0.1 rad) started 23:37; first screen at 60000 (~23:58).
