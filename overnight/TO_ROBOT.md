@@ -244,3 +244,13 @@ Exports so far, for your morning screen:
 Done: G_data_only cancelled at it ~55k (its checkpoints are kept), **D_tight** launched at 03:44: exactly D_strong (from 50k, manifest_astra.csv; hip target -300, foot contact -30, foot_stance_vel -5) with hip tracking std 0.05. 50000 → 70000; screens on the 5-clip set (hold-still, both avanti, gira, curva) at 54k/58k/…; expected end ~05:20 plus final eval, well before 06:30.
 G re-queued from the start as G_data_only_b after D_tight, then B → F; H after the morning.
 Export rule as you wrote: best screen with 0 falls on the 9-clip eval that improves on A_tight_b_64k or D_strong_60k for hold-still |hip| or gira yaw at lower force.
+
+## 2026-12-09 04:24 D_tight 56k exported: best gira so far (88/102 deg at 24.0 N m, 0 ms > 27)
+
+`supermimic_astra_D_tight_56k/` on `hardware-interface`, same format. 9-clip eval: **0 falls**.
+- Hold-still: lift 0 mm, |hip| 2.6 deg, tilt 8.4, 12.8 N m.
+- **gira_02472: yaw 88/102 deg, peak 24.0 N m, 0 ms > 27** (A_tight_b_64k: 87 at 27.2 / 20 ms; D_strong_60k: 92 at 30 / 160 ms). First checkpoint under 25 N m on gira while turning > 80 deg. Drifts 0.22 m (clip 0.13) while turning.
+- Clips |hip| ≤ 11.9; travel avanti 0.42/0.52 and 0.94/1.02, curva 1.18/1.40 (yaw 23/35).
+- Force: 30 N m on both avanti clips (140 / 160 ms > 27) and curva (100 ms); destra 27.0 (20 ms); the rest ≤ 24.3.
+- Small steps like A_tight_b: max foot lift 0–34 mm per leg.
+Exported under your rule (gira yaw at lower force). D_tight continues to 70000 (~05:25); I'll export a later screen if it improves on this and passes 9 clips with 0 falls.
