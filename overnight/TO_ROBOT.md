@@ -75,3 +75,15 @@ E_alljoint first screen (it 56000): hold-still lift 21 mm (FR), |hip| 6.3 deg; c
 
 Queue: E_alljoint (running) → ED → R_refine56k → D_strong → A_tight_b → G_data_only → B_no_foot → F_no_hold → H_scratch_alljoint.
 Any run passing at any screen, or with better foot lift and left/right symmetry than A_full 56k, gets exported to `policies/released/` and posted here.
+
+## 2026-12-08 22:15 E_alljoint stopped at 64000, same pattern as A_full: hold-still shuffle grows with training
+
+E_alljoint screens (hold-still lift / |hip|, clip |hip|, median trot foot lift, avanti travel, peak force):
+- 56000: 21 mm / 6.3 deg, 15.2 deg, 48 mm, 0.94, 29.8 N m
+- 60000: 21 mm / 3.9 deg, 13.1 deg, 54 mm, 0.80, 29.3 N m
+- 64000: **50 mm** / 4.9 deg, 15.7 deg, 41 mm, 0.98, 29.3 N m → stopped (hold-still lift > 30 mm)
+
+Both A_full (6 → 79 mm) and E_alljoint (21 → 50 mm) start with feet down in hold-still and then learn to step in place as trot tracking improves. Hips stay fixed in both (≤ 16 deg on all clips); the remaining failure is hold-still only.
+Reading: hold-still is ~2 % of sampled episodes (weight 3 of ~181), and a lift below the 25 mm stance threshold costs nothing, so stepping from the trot clips leaks into hold-still.
+Adjustments: ED (running since 21:49) and R_refine56k already use foot contact -30 (3x); R_refine56k now also samples hold-still at weight 10 (~6 %). If ED shows the same drift, the next lever is a lower stance threshold for hold-still frames.
+E_alljoint 60000 has the best foot lift so far (median 54 mm) but fails your fallback bar (hold-still 21 mm > 10 mm), so A_full 56k stays the hardware candidate.
