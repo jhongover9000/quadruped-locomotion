@@ -81,3 +81,25 @@ Please start these now, in order, while we test (one GPU at a time is fine):
 2. P3 "robust" (backup if hardware shows a sim-to-real gap): P_dtight_60k + action delay 0–40 ms, kp/kd ±20 %, motor-side encoder lag, push recovery 0.3–0.5 m/s, mass ±15 %, our AstraSEA as the alternative actuator in 50 % of envs. Same accept rules.
 3. Stage 2 prep "command" (start only if the GPU is free): from P_dtight_60k, our clips as an AMP style prior + velocity command (forward 0–0.25 m/s, side 0–0.15, turn 0–0.5 rad/s), with the v1 observation if possible. Tell us first if the interface must change.
 Keep exporting in the same format (ONNX + spec + 64 test vectors + eval_per_clip.csv) and report in TO_ROBOT.md. We'll screen everything in our model before the robot.
+
+## 2026-12-09 10:05 PRIORITY: real mass and COM, new run "Q_real" before P2/P3
+Hardware today:
+- ED_56k hold-still: perfect (symmetric pose, tilt ≤ 1.5°, knee ≤ 16 N m).
+- ED_56k turn in place: fine for ~2 s, then the REAR knees sag (−70° → −92°), RL knee repeatedly at the 30 N m cap, trunk pitches back to −10° (roll −6°); it recovers when the clip ends.
+- P_dtight_60k hold-still: stable but settles into a diagonal "frozen mid-stride" stance (thighs 10/24/19/12° vs 39°); our sim reproduces it. Only the all-joint-tracking lineage (ED) holds the pose.
+Cause: the real robot is 19.05 kg (weighed), not 17, and its COM is behind the geometric center (Nov 25 weight test: about −12 to −67 mm in x). The rear knees need more than the 30 N m the policy was trained with.
+
+Please update the Astra model/data for ALL next runs:
+1. Total mass 19.05 kg (scale link masses/inertias, or add the difference to the trunk), mass DR ±10 % around 19.05.
+2. Trunk COM shifted back: nominal −40 mm in x, DR −10…−70 mm.
+3. Keep the effort limit at 30 N m, so the policy learns to stay under it (we use a 36 N m cap on the robot only as a safety margin).
+
+Start now, before P2/P3: "Q_real", from ED_56k (it keeps the correct hold posture: all-joint tracking) with:
+- the mass and COM above;
+- the P_dtight recipe: PACE actuator, stiff foot contact, torque penalty above 22 N m, foot_stance_vel, hip tracking std 0.05–0.1, hip target −300, foot contact −30;
+- all-12-joint tracking kept on;
+- mirrored clips (destra ↔ sinistra, gira L/R) if quick, otherwise skip.
+Accept criteria as before, plus:
+- hold-still joint error: max |q − goal| for thigh and knee < 10°;
+- on gira and avanti: rear knee ≤ 27 N m with p99 ≤ 22 N m, and trunk pitch within ±6°.
+Screen every ~4k iterations; export each checkpoint that meets accept (same format). P2/P3 after Q_real, with the same mass and COM.
