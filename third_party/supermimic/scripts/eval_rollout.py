@@ -85,6 +85,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         force_samples = []
         knee_samples = []  # rear knees (RR_calf, RL_calf)
         qerr_max = torch.zeros(n, 12, device=device)  # |q - clip q| per joint
+        qd_max = torch.zeros(n, 12, device=device)  # peak |joint speed|, robot and clip (swing overshoot / kick-out)
+        qd_ref_max = torch.zeros(n, 12, device=device)
         pitch_max = torch.zeros(n, device=device)
         pitch_sum = torch.zeros(n, device=device)  # signed, + = nose down (for the mean lean)
         pitch_n = torch.zeros(n, device=device)
@@ -128,6 +130,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
                 knee_samples.append(f_abs[upd][:, REAR_KNEE].flatten())
             tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
             qerr_max = torch.where(m, torch.maximum(qerr_max, (d.joint_pos - cmd.joint_pos).abs()), qerr_max)
+            qd_max = torch.where(m, torch.maximum(qd_max, d.joint_vel.abs()), qd_max)
+            qd_ref_max = torch.where(m, torch.maximum(qd_ref_max, cmd.joint_vel.abs()), qd_ref_max)
             pitch_signed = torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2]))  # trunk pitch from gravity in the body frame, + = nose down
             pitch = pitch_signed.abs()
             pitch_sum = torch.where(upd, pitch_sum + pitch_signed, pitch_sum)
@@ -168,6 +172,8 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
             yaw_deg=float(torch.rad2deg(yaw_acc).median()), ref_yaw_deg=float(torch.rad2deg(ref_yaw_acc).median()),
             joint_err_max_deg_by_joint=torch.rad2deg(qerr_max.max(0).values).tolist(),
+            # front thigh / knee (FR, FL): peak speed relative to the clip's peak (robot side measured 1.4-1.6 on T_mass_64k)
+            front_speed_ratio=float((qd_max.median(0).values[[1, 2, 4, 5]] / qd_ref_max.max(0).values[[1, 2, 4, 5]].clamp(min=0.5)).max()),
             thigh_knee_err_max_deg=float(torch.rad2deg(qerr_max[:, [j for j in range(12) if j % 3 != 0]].max())),
             rear_knee_peak_Nm=float(tau_max[:, REAR_KNEE].max()),
             rear_knee_p99_Nm=float(torch.quantile(torch.cat(knee_samples), 0.99)) if knee_samples else 0.0,
