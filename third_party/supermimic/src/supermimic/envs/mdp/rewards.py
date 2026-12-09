@@ -58,6 +58,7 @@ class TrackingRewardCfg:
     hip_target_limit: float = 0.384
     w_foot_contact: float = 0.0
     stance_height: float = 0.025
+    w_foot_swing: float = 0.0  # per metre a foot is below the clip's foot while the clip has it in swing
     hip_idx: tuple[int, ...] = ()
     hip_q0: tuple[float, ...] = ()
     hip_scale: tuple[float, ...] = ()
@@ -68,8 +69,9 @@ class TrackingRewardCfg:
 
     @staticmethod
     def from_robot(spec, dt: float = 0.02) -> "TrackingRewardCfg":
-        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact) else {}
+        geo = _quadruped_geometry(spec) if (spec.reward_w_hip_pos or spec.reward_w_hip_target or spec.reward_w_foot_contact or spec.reward_w_foot_swing) else {}
         return TrackingRewardCfg(
+            w_foot_swing=spec.reward_w_foot_swing,
             w_hip_pos=spec.reward_w_hip_pos,
             std_hip_pos=spec.reward_std_hip_pos,
             w_hip_target=spec.reward_w_hip_target,
@@ -114,6 +116,8 @@ class TrackingRewardCfg:
             names.append("hip_target")
         if self.w_foot_contact != 0.0:
             names.append("foot_contact")
+        if self.w_foot_swing != 0.0:
+            names.append("foot_swing")
         return tuple(names)
 
 
@@ -162,10 +166,14 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         sc = torch.tensor(cfg.hip_scale, device=action.device, dtype=action.dtype)
         target = q0 + sc * action[..., hip]
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
-    if cfg.w_foot_contact != 0.0:
-        stance = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).to(body_pos_w.dtype)
-        lift = (foot_clearance(body_pos_w, body_quat_w, cfg) - cfg.stance_height).clamp(min=0.0)
-        out["foot_contact"] = (stance * lift).sum(-1)
+    if cfg.w_foot_contact != 0.0 or cfg.w_foot_swing != 0.0:
+        ref_c = foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg)
+        rob_c = foot_clearance(body_pos_w, body_quat_w, cfg)
+        stance = (ref_c < cfg.stance_height).to(body_pos_w.dtype)
+        if cfg.w_foot_contact != 0.0:
+            out["foot_contact"] = (stance * (rob_c - cfg.stance_height).clamp(min=0.0)).sum(-1)
+        if cfg.w_foot_swing != 0.0:
+            out["foot_swing"] = ((1.0 - stance) * (ref_c - rob_c).clamp(min=0.0)).sum(-1)
     return out
 
 
@@ -309,6 +317,8 @@ def tracking_reward_terms(
         terms["hip_target"] = dt * cfg.w_hip_target * quad["hip_target"]
     if "foot_contact" in quad:
         terms["foot_contact"] = dt * cfg.w_foot_contact * quad["foot_contact"]
+    if "foot_swing" in quad:
+        terms["foot_swing"] = dt * cfg.w_foot_swing * quad["foot_swing"]
     total = terms["motion_global_root_pos"]
     for k, v in terms.items():
         if k != "motion_global_root_pos":

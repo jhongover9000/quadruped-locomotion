@@ -141,6 +141,7 @@ class RobotSpec:
     hip_target_limit: float = 0.384  # rad (22 deg)
     reward_w_foot_contact: float = 0.0
     foot_stance_height: float = 0.025  # m above the ground
+    reward_w_foot_swing: float = 0.0  # per metre a swing foot is below the clip's foot (0 = off)
     # Policy input scales: obs terms [q, qd, ang_vel, gravity, actions]; goal [q, qd, grav, ang_b, lin_h, height].
     obs_term_scale: tuple[float, float, float, float, float] = (1.0, 5.0, 2.0, 1.0, 1.0)
     goal_term_scale: tuple[float, float, float, float, float, float] = (1.0, 5.0, 1.0, 2.0, 1.0, 1.0)
