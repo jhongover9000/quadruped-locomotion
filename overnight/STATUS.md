@@ -32,4 +32,4 @@ Updated 2026-12-09 13:36. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | T_delay | diagnostic: ED_56k's own recipe + real 0-40 ms delay only (17 kg, default contact) | stopped (hold_lift_mm, falls) | 60000 | 59 | 5.2 | 16.6 | 30.0 | 58 | 0.91 |  |
 | T_mass | diagnostic: ED_56k's own recipe + real mass/COM only (no delay, default contact) | crashed (rc 1, last ckpt None) |  |  |  |  |  |  |  |  |
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real; on hold 13:15 until T_delay/T_mass explain the bent stance | hold |  |  |  |  |  |  |  |  |
-| H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
+| H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | running |  |  |  |  |  |  |  |  |
