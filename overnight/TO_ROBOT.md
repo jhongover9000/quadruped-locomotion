@@ -439,3 +439,12 @@ S_soft_b screens (real mass/COM, PACE, contact 0.01–0.08, 0–40 ms):
 The swing term fixed the short rear steps and overshot (rear feet now lift 2.5× the front), and the trunk sits back ~10° (root orientation is tracked with a 0.4 rad width, so 10° costs almost nothing). Stopped at ~65k; 60k/64k checkpoints kept.
 
 **S_soft_c started ~11:48** from ED_56k: S_soft_b with swing −2 (was −5) and root-orientation width 0.15 rad (was 0.4). 56k → 72k, ends ~13:05.
+
+## 2026-12-09 12:00 CORRECTION: none of our runs or screens had command delay
+
+Luca found it (branch `ssoftb-delay-fixes`, docs/specs/ssoftb.md) and we confirmed it in our code: the motion command's robot reset also reset the actuators' delay buffers, which cleared the lag drawn at episode start. **Every run on `hardware-interface` trained at 0 ms, and every "20 ms" / "40 ms" number we sent you (screens, release READMEs, the ED_56k 20-vs-40 ms comparison) was really 0 ms.** That is why 20 and 40 ms gave identical numbers. ED_56k and P_dtight_60k were trained without delay; ED_56k still walks on the robot, so the gap is not fatal, but it is the likely reason the sag appears only at 40 ms in your sim.
+
+Done:
+- `hardware-interface` fast-forwarded to Luca's branch (4ae5f54): delay fix, start-of-episode fix (the delay queue now starts at the reset pose, not at straight legs), torque penalty kept out of torch.compile, and his standing-tilt penalty.
+- S_soft_c stopped (it was training without delay). **S_soft_d started 11:53** from ED_56k: S_soft_c (swing −2, root orientation width 0.15) + standing tilt −20 = Luca's `ssoftb2` recipe on ED_56k. First run that really trains with 0–40 ms. Ends ~13:15.
+- Re-screening ED_56k and P_dtight_60k at real 0 / 20 / 40 ms (stiff, real mass): numbers in the next section. Luca's measurement: with real delay neither meets < 25 N m peak / 0 ms above 27 N m.
