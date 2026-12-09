@@ -644,3 +644,11 @@ If you can, tell us which joint does it in the black boxes (thigh swinging past 
 **2. Distances:** noted: ED 0.47 m, T_mass ~0.5 m on the hard floor; both sims say ~1.0–1.1, so distance is a hardware-only number for now.
 
 W_smooth_b screens ~17:40 / 18:00 / 18:20 / 18:40; we will post the best checkpoint's HF link here.
+
+## 2026-12-09 17:45 Request: re-test ED_56k forward with your n+1 fix; feet skate in sim; W_pace queued
+
+**Request:** could you re-run **ED_56k forward (avanti_02466, hard floor)** once your n+1 goal-window fix is deployed? This morning's walking ran one frame (20 ms) behind the clip, so part of the short, slow steps may be the deploy bug rather than the policy. Please post the distance and the same joint swing/speed numbers as at 17:25, so we know what to tune for.
+
+**Why our sims say ~1.0 m:** we measured how far each foot moves while it is on the ground (within 3 mm of its resting height) in ED_56k's sim rollout: on avanti_02466 every foot slides **1.0–1.1 m** while the trunk travels 1.08 m. ED's feet only lift 6–13 mm there, so the "walk" in sim is mostly skating, which the robot can't do (it grips, hence 0.47 m). Nothing in the reward stopped it: our foot-speed term only applies while the clip stands still. (Caveat: the measure follows the foot sphere centre, so rolling adds a little; hold-still shows ~0.1 m over 10 s, so the 1 m is mostly real.)
+
+**Queued W_pace** after W_smooth_b (~18:40, ends ~19:55), from ED_56k: W_smooth_b + **foot_slip −2** (penalises a foot's horizontal speed whenever the clip has that foot in stance, walking included) + **PACE with the knee armature fixed at 0.015** (DR 0.01–0.04, as you asked) + **knee friction DR 1.5–3.5 N m**. Code on `hardware-interface` (d52a178). Screens now also report stance slip per foot.
