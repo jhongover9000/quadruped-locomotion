@@ -7,7 +7,7 @@ Updated 2026-12-08 21:49. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | A_full | hip track std 0.2 (w 1), hip target -100, foot contact -10 (25 mm) | stopped (hold_lift_mm) | 60000 | 79 | 4.7 | 14.2 | 30.0 | 29 | 1.12 |  |
 | A_tight | A with hip track std 0.05 (Matteo's width) | cancelled |  |  |  |  |  |  |  |  |
 | E_alljoint | A + all-12-joint tracking (w 0.5, std 0.3) | stopped (hold_lift_mm) | 64000 | 50 | 4.9 | 15.7 | 29.3 | 41 | 0.98 |  |
-| ED | E_alljoint + D_strong penalties (hip target -300, foot contact -30) | pending |  |  |  |  |  |  |  |  |
+| ED | E_alljoint + D_strong penalties (hip target -300, foot contact -30) | running |  |  |  |  |  |  |  |  |
 | R_refine56k | from A_full 56k: + foot swing -10, action rate -0.3, foot contact -30, sinistra x3 | pending |  |  |  |  |  |  |  |  |
 | D_strong | A with hip target -300, foot contact -30 | pending |  |  |  |  |  |  |  |  |
 | A_tight_b | A_tight resumed from its own it 54400 checkpoint | pending |  |  |  |  |  |  |  |  |
