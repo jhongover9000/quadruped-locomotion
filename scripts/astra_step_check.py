@@ -70,6 +70,7 @@ def main(argv=None) -> int:
     p.add_argument("--pattern", default=r".*\.npz", help="regex on clip file names (default: all)")
     p.add_argument("--seeds", type=int, default=1, help="environments per clip")
     p.add_argument("--dr", action="store_true", help="domain randomization, observation and reset noise on")
+    p.add_argument("--clean-start", action="store_true", help="with --dr: no reset noise (start exactly on the clip)")
     p.add_argument("--delay-substeps", type=int, default=None, help="pin the command lag (5 ms steps); needs --dr")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--out", type=Path, default=None, help="output directory (default: next to the checkpoint)")
@@ -90,13 +91,13 @@ def main(argv=None) -> int:
     spec = get_robot_spec(robot_name)
     out_dir = a.out or a.checkpoint.parent
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = a.checkpoint.stem + ("_dr" if a.dr else "")
+    tag = a.checkpoint.stem + ("_dr" if a.dr else "") + ("_clean" if a.dr and a.clean_start else "")
 
     n_clips = len(files)
     num_envs = n_clips * a.seeds
     env = make_env(SuperMimicEnvCfgArgs(
         npz_files=files, robot=robot_name, num_envs=num_envs, future_frames=cfg["env"]["future_frames"],
-        episode_length_s=1.0e5, action_noise_std=0.0, obs_noise=a.dr, reset_noise=a.dr, domain_randomization=a.dr,
+        episode_length_s=1.0e5, action_noise_std=0.0, obs_noise=a.dr, reset_noise=a.dr and not a.clean_start, domain_randomization=a.dr,
         sampling_mode="start", record_transitions=False, seed=0, anchor_obs=cfg["env"].get("anchor_obs", False),
     ), device=a.device)
     results = []
@@ -199,7 +200,8 @@ def main(argv=None) -> int:
             w.writerow({k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in r.items()})
 
     lines = [f"{a.checkpoint} | {n_clips} clips x {a.seeds} seeds | DR {'on' if a.dr else 'off'}"
-             + (f", delay {a.delay_substeps * spec.sim.timestep * 1000:.0f} ms" if a.delay_substeps is not None else "")]
+             + (f", delay {a.delay_substeps * spec.sim.timestep * 1000:.0f} ms" if a.delay_substeps is not None else "")
+             + (", clean start" if a.dr and a.clean_start else "")]
     trot = [r for r in results if "hold" not in r["clip"]]
     holdr = [r for r in results if "hold" in r["clip"]]
     if trot:

@@ -35,6 +35,10 @@ python scripts/astra_step_check.py <ckpt> --dr --delay-substeps 4 --seeds 10
 python scripts/astra_step_check.py <ckpt> --pattern "astra_trot_gira.*|synthetic_hold_still.npz"
 ```
 
+`--clean-start` (with `--dr`) turns the reset noise off, so every episode starts exactly on the clip:
+use it to separate the policy's response to the physics randomization and delay from its recovery
+from a perturbed start.
+
 Options: `--npz-dir` (clip folder), `--out` (output folder; default next to the checkpoint),
 `--device`. `--delay-substeps` pins the command lag in 5 ms physics steps and needs `--dr`.
 
