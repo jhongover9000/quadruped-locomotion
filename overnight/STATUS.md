@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 10:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 10:46. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -23,7 +23,7 @@ Updated 2026-12-09 10:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | F_no_hold | A without the hold-still clip in training (still screened on it) | stopped (hold_lift_mm) | 68000 | 43 | 5.1 | 13.6 | 30.0 | 50 | 0.91 |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | cancelled |  |  |  |  |  |  |  |  |
 | P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept); cancelled ~it 72k for priority Q_real (force >= 28 N m at every screen) | cancelled | 68000 | 0 | 1.6 | 12.4 | 28.2 | 59 | 0.90 |  |
-| Q_real | Matteo 10:05 priority: ED_56k + real mass 19.05 kg (DR +-10%) and COM -40 mm (DR -10..-70) + P_dtight recipe + all-joint tracking + mirrored clips; cancelled ~10:50 for S_soft (60k hold error 27.9 vs ED 13.1; no soft contact / 40 ms delay) | cancel | 60000 | 0 | 3.9 | 12.6 | 24.5 | 28 | 1.11 |  |
+| Q_real | Matteo 10:05 priority: ED_56k + real mass 19.05 kg (DR +-10%) and COM -40 mm (DR -10..-70) + P_dtight recipe + all-joint tracking + mirrored clips; cancelled ~10:50 for S_soft (60k hold error 27.9 vs ED 13.1; no soft contact / 40 ms delay) | stopped (cancelled for S_soft) | 60000 | 0 | 3.9 | 12.6 | 24.5 | 28 | 1.11 |  |
 | S_soft | Q_real + soft-to-stiff contact (0.01-0.08, robot was on a soft mat) + delay 0-40 ms + hold-still drift -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains (clip->hold transitions); screens add clip->4 s hold | running |  |  |  |  |  |  |  |  |
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
