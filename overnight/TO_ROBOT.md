@@ -334,3 +334,8 @@ Every clip stays under 25 N m except avanti_02466, which peaks at 27.7–28.6 N 
 
 G_data_only (from 50k, corrected data and q0, Astra clips only, but no hip tracking / hip-target / foot-contact terms) at its first screen, 56000: hold-still lift 36 mm and |hip| 19.2°, clip |hip| 26.8° (at the hard stop), median foot lift 166 mm, falls. Stopped by every rule.
 So the data and q0 fixes alone do not prevent the hip splay and 3-leg gait; the reward terms do. That is the control the paper needed. B_no_foot (A_full without the foot-contact term) started 07:12.
+
+## 2026-12-09 07:44 Diagnostic B_no_foot: hips stay fixed, but a foot lifts in hold-still
+
+B_no_foot (A_full without the foot-contact term) at 56000: clip |hip| 11.6° (A_full 56k: ≤ 12°), so the hip terms alone keep the splay away; but hold-still lift **109 mm** (A_full 56k: 6 mm) → stopped. The foot-contact term is what keeps the feet down in hold-still at this point of training (before the later drift that foot_stance_vel fixed).
+F_no_hold (A_full trained without the hold-still clip) started 07:42.
