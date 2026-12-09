@@ -311,6 +311,11 @@ class MultiClipMotionCommand(CommandTerm):
         self.robot.reset(env_ids=env_ids)
         for k, b in bufs.items():
             b.set_lags(saved[k], env_ids)
+        # Entity.reset also zeroes the joint position targets. The scene writes the targets once more after the
+        # reset, and that write fills the delay queue: with a lag, the first commands of the episode were then
+        # "all joints at 0 rad" (straight legs), a kick of up to ~100 mm foot lift and a 30 N m spike in the first
+        # 0.3 s (found 9 Dec). On the robot the queue holds the pose it stands in, so start from the written pose.
+        self.robot.data.joint_pos_target[env_ids] = joint_pos
 
     def _resample_command(self, env_ids: torch.Tensor):
         # Episode bookkeeping for the envs being reset (terminal reward is already in reward_buf).

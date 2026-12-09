@@ -139,6 +139,13 @@ def main(argv=None) -> int:
         max_hip = torch.zeros(num_envs, 4, device=a.device)
         peak_tau = torch.zeros(num_envs, device=a.device)
         peak_w = torch.zeros(num_envs, device=a.device)
+        # The first SETTLE steps (0.5 s) are the response to the start (reset noise, the drop onto the ground):
+        # also report lift and torque after them, and the share of steps above 25 N m.
+        SETTLE = 25
+        lift_late = torch.full_like(lift, -1.0)
+        peak_tau_late = torch.zeros(num_envs, device=a.device)
+        over25 = torch.zeros(num_envs, device=a.device)
+        late_steps = torch.zeros(num_envs, device=a.device)
         end_pos = start_pos.clone()
         end_quat = robot.data.root_link_quat_w.clone()
         while alive.any():
@@ -152,6 +159,12 @@ def main(argv=None) -> int:
             max_hip = torch.where(live[:, None], torch.maximum(max_hip, robot.data.joint_pos[:, hip].abs()), max_hip)
             peak_tau = torch.where(live, torch.maximum(peak_tau, env.sim.data.actuator_force[:, ctrl].abs().amax(-1)), peak_tau)
             peak_w = torch.where(live, torch.maximum(peak_w, robot.data.joint_vel.abs().amax(-1)), peak_w)
+            late = live & (steps >= SETTLE)
+            tau_now = env.sim.data.actuator_force[:, ctrl].abs().amax(-1)
+            lift_late = torch.where(late[:, None], torch.maximum(lift_late, h), lift_late)
+            peak_tau_late = torch.where(late, torch.maximum(peak_tau_late, tau_now), peak_tau_late)
+            over25 += (late & (tau_now > 25.0)).float()
+            late_steps += late.float()
             end_pos = torch.where(live[:, None], robot.data.root_link_pos_w[:, :3], end_pos)
             end_quat = torch.where(live[:, None], robot.data.root_link_quat_w, end_quat)
             steps += live.long()
@@ -171,6 +184,8 @@ def main(argv=None) -> int:
         dpos = (end_pos - start_pos)[:, :2].cpu().numpy()
         dyaw = wrap(yaw_of(end_quat.cpu().numpy()) - start_yaw.cpu().numpy())
         lift_np, hip_np = lift.cpu().numpy(), max_hip.rad2deg().cpu().numpy()
+        lift_late_np, tau_late_np = lift_late.cpu().numpy(), peak_tau_late.cpu().numpy()
+        over_np, late_np = over25.cpu().numpy(), late_steps.cpu().numpy()
         for ci, f in enumerate(files):
             e = np.arange(ci, num_envs, n_clips)
             z = np.load(f)
@@ -188,6 +203,9 @@ def main(argv=None) -> int:
                 yaw_deg=float(np.degrees(np.median(dyaw[e]))), ref_yaw_deg=float(np.degrees(ry)),
                 **{f"max_hip_{leg}_deg": float(hip_np[e, i].max()) for i, leg in enumerate(LEGS)},
                 peak_torque_nm=float(peak_tau[e].max()), peak_speed_rad_s=float(peak_w[e].max()),
+                foot_lift_after_0p5s_mm=1000 * float(np.median(lift_late_np[e].mean(-1))),
+                peak_torque_after_0p5s_nm=float(tau_late_np[e].max()),
+                steps_over_25nm_after_0p5s=int(over_np[e].sum()), steps_after_0p5s=int(late_np[e].sum()),
             ))
     finally:
         env.close()
@@ -217,12 +235,17 @@ def main(argv=None) -> int:
             f"  trunk travel / clip travel (clips moving > 0.1 m, n={len(moving)}): median {np.nanmedian(ratio):.2f}",
             f"  turn / clip turn (clips turning > 20 deg, n={len(turning)}): median {np.nanmedian(yratio):.2f}",
             f"  max |hip| {hipmax:.1f} deg (<= 22), peak torque {max(r['peak_torque_nm'] for r in trot):.1f} N m (< 25)",
+            f"  after the first 0.5 s: foot lift {np.median([r['foot_lift_after_0p5s_mm'] for r in trot]):.1f} mm, "
+            f"peak torque {max(r['peak_torque_after_0p5s_nm'] for r in trot):.1f} N m, steps above 25 N m "
+            f"{100 * sum(r['steps_over_25nm_after_0p5s'] for r in trot) / max(1, sum(r['steps_after_0p5s'] for r in trot)):.2f}%, "
+            f"clips whose worst seed exceeds 25 N m {sum(r['peak_torque_after_0p5s_nm'] > 25 for r in trot)}/{len(trot)}",
             f"STEP CHECK (lift > 15 mm and travel ratio > 0.5): {'PASS' if np.median(lift) > 15 and np.nanmedian(ratio) > 0.5 else 'FAIL'}",
         ]
     for r in holdr:
         hipm = max(r[f"max_hip_{leg}_deg"] for leg in LEGS)
         lines.append(f"hold-still: survival {r['survival']:.2f}, foot lift {r['foot_lift_mm']:.1f} mm (< 10), max |hip| {hipm:.1f} deg (< 8): "
-                     f"{'PASS' if r['foot_lift_mm'] < 10 and hipm < 8 and r['survival'] == 1 else 'FAIL'}")
+                     f"{'PASS' if r['foot_lift_mm'] < 10 and hipm < 8 and r['survival'] == 1 else 'FAIL'}"
+                     f"; after the first 0.5 s: foot lift {r['foot_lift_after_0p5s_mm']:.1f} mm, peak torque {r['peak_torque_after_0p5s_nm']:.1f} N m")
     if probe is not None:
         lines.append("STATIC PROBE |hip action| deg " + " ".join(f"{leg} {v:.2f}" for leg, v in zip(LEGS, probe))
                      + f": {'PASS' if probe.max() < 2 else 'FAIL'} (< 2)")
