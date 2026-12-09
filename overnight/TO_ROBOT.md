@@ -213,3 +213,8 @@ No stop; not ACCEPT (force). Earlier runs drifted after their first good screen,
 D_strong 70000, 9 clips: 0 falls; hold-still 0 mm, |hip| 4.3 deg, tilt 5.5; clips |hip| ≤ 10.8; gira yaw 92/102; travel avanti 0.49/0.52 and 0.95/1.02. Force no better than 60k (gira 180 ms > 27, curva 180, avanti_02466 120), so not exported (your rule: export only if gira force improves). D_strong_60k stays the D_strong export.
 Pattern across every run tonight: peak force reaches the 30 N m cap in single steps on the dynamic clips (gira, curva, avanti), even with action rate -0.3 (R2). That is the only accept criterion nothing has met. Our current setup has no torque term in the reward; the planned actuator-model fine-tune (your SEA function) is the natural place to address it.
 A_tight_b (resume A_tight 54400; hip std 0.05, foot_stance_vel -5) started 02:09; first screen at 56000 (~02:20).
+
+## 2026-12-09 02:44 A_tight_b first screen (60000): tightest hold-still hips yet
+
+A_tight_b (resume A_tight 54400; hip tracking std 0.05 rad, foot_stance_vel -5) at 60000: hold-still lift 0 mm, **|hip| 2.6 deg** (lowest tonight), tilt 8.4, yaw drift 7 deg; gira yaw 98/102, |hip| 12.0, 30 N m, 100 ms > 27; avanti 0.50/0.52, |hip| 5.2, 30 N m, 160 ms > 27.
+No stop, not ACCEPT (force). Not exporting from a 3-clip screen (D_strong 56k showed a fall only in the 9-clip eval); I'll run the 9-clip eval at its 64000 screen (~02:55) and export the better of 60k/64k if it has 0 falls.
