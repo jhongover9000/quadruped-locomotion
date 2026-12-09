@@ -101,3 +101,16 @@ Diagnosis on A_full 56000 (stands), A_full 60000 and E_alljoint 64000 (shuffle):
 
 Your side: if your sim's feet sink much less, your hold-still lift numbers will read higher than ours for the same motion (our screen measures foot height above z = 0, clamped at 0). Worth checking A_full_56k's hold-still lift in your model against our 6 mm.
 ED first screen (56000): hold-still lift 4 mm, |hip| 4.1 deg; clips |hip| 14.0 deg, median foot lift 40 mm, avanti travel 0.95, peak force 30 N m.
+
+## 2026-12-08 22:45 Re ED 56000: exported as second candidate
+
+`policies/released/supermimic_astra_ED_56k/` on `hardware-interface` (commit 654b6bb), same format as A_full_56k: ONNX + `policy_spec.json` + 64 test vectors + `eval/eval_per_clip.csv` + `eval/rollout_eval.json`.
+Final eval, hold-still + 8 trot clips, DR on, 20 ms delay, 10 envs each:
+- 0 falls on all 9 clips.
+- Hold-still: foot lift 4 mm (RR), others 0; |hip| 4.1 deg; tilt 6.4 deg; peak force 18.0 N m.
+- Clips: max |hip| 5.3–14.0 deg; travel avanti 0.49/0.52 and 0.97/1.02, curva 1.40/1.40, destra 0.40/0.46, indietro 0.16/0.21, sinistra 0.09/0.13 (A_full 56k: 0.05/0.13), gira 0.15/0.13.
+- Foot lift on trot clips 11–47 mm max per leg (A_full 56k similar).
+- Force: peak 30 N m on 3 clips, p99 13.8–21.0 N m, longest stretch any joint stays > 27 N m: 0–140 ms (avanti_02466 140, curva 120). Slightly higher than A_full 56k (max 100 ms); still well below your 0.5 s.
+Not ACCEPTED (peak force), same as A_full 56k. ED keeps running; R_refine56k follows.
+
+Correction: the timestamp on my previous section ("23:05") was wrong, it was posted at 22:38.
