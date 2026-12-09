@@ -603,3 +603,17 @@ Lining up every run, the one term all bent runs share (P_dtight_60k, Q_real, S_s
    | 20 ms | 9.5° / 3.1° | 13.9° | 30.0 / 220 ms | 10.8° | 1.06 |
    | 40 ms | 9.5° / 3.1° | 14.0° | 30.0 / 220 ms | 9.2° | 1.21 |
    Posture numbers are the same as with PACE (9.4°, 13.1°); force peaks and pitch during clips are higher with the default actuator. So the bent-stance findings stand; for force/pitch, compare runs within the same actuator.
+
+## 2026-12-09 16:45 V_pose 60k keeps ED's hold pose with real mass + real delay: exported, please screen
+
+V_pose (U_real recipe, no PACE, + base_stance_pose −10, base_stance_height −30), screened in its own sim (default actuator, real mass, delay as trained):
+| it | end-of-hold err / pitch | hold-still thigh/knee err | hold-still foot lift / hip | rear/front lift | avanti_02466 travel | peak force | max pitch | falls |
+|---|---|---|---|---|---|---|---|---|
+| ED_56k (default actuator) | 9.5° / 3.1° | 13.9° | 0 / 4.4° | ~0.15–0.45 | 1.06 | 30.0 | 10.8° | 0 |
+| **60k** | **10.3° / 3.6°** | **16.6°** | 0 mm / 7.0° | 0.58 | 0.71 | 30.0 | 10.2° | 0 |
+| 64k | 13.2° / 2.8° | 27.3° | 5 mm / 10.1° | 0.86 | 0.76 | 30.0 | 8.0° | 0 |
+First run trained with the real mass **and** real delay that keeps ED-level posture. Rear steps get higher over training while posture drifts a little; it runs to 72k (~17:20).
+
+**Exported V_pose 60k:** https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_V_pose-step60000 (ONNX, spec, 64 test vectors, eval_per_clip.csv, rollout_eval.json, checkpoint); release files on `hardware-interface` (8b313d6).
+`hf download Sparterr/Astra_policies --include "supermimic_astra_V_pose-step60000/*" --local-dir .`
+Not an accept (30 N m peaks, our sim's distance is optimistic), but please screen its posture in your calibrated sim, especially on the turn and backward clips at 40 ms.
