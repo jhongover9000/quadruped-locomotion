@@ -195,7 +195,8 @@ def foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg: 
 
 
 def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg: "TrackingRewardCfg",
-                    body_lin_vel_w=None, body_ang_vel_w=None, ref_joint_vel=None) -> dict[str, torch.Tensor]:
+                    body_lin_vel_w=None, body_ang_vel_w=None, ref_joint_vel=None,
+                    ref_body_lin_vel_w=None, ref_body_ang_vel_w=None) -> dict[str, torch.Tensor]:
     """Unweighted hip-tracking kernel, hip-target excess cost and foot-stance mismatch costs (N,) each."""
     out = {}
     hip = list(cfg.hip_idx)
@@ -209,9 +210,13 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
         out["hip_target"] = ((target.abs() - cfg.hip_target_limit).clamp(min=0.0) ** 2).sum(-1)
     if cfg.w_foot_slip != 0.0:
         # Skating: in sim a dragged foot slides forward and still counts as travel; on the robot it grips.
+        # Only foot speed BEYOND the clip's own foot speed counts: the clips' feet are low (median 1-17 mm) and
+        # moving (0.2 m/s) in most frames under the stance height, so raw foot speed there punished stepping.
+        assert ref_body_lin_vel_w is not None, "foot_slip needs the reference body velocities"
         in_stance = (foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg) < cfg.stance_height).to(body_pos_w.dtype)
-        v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)
-        out["foot_slip"] = (in_stance * v[..., :2].norm(dim=-1)).sum(-1)
+        v = foot_velocity(body_pos_w, body_quat_w, body_lin_vel_w, body_ang_vel_w, cfg)[..., :2].norm(dim=-1)
+        v_ref = foot_velocity(ref_body_pos_w, ref_body_quat_w, ref_body_lin_vel_w, ref_body_ang_vel_w, cfg)[..., :2].norm(dim=-1)
+        out["foot_slip"] = (in_stance * (v - v_ref - 0.05).clamp(min=0.0)).sum(-1)
     if (cfg.w_foot_stance_vel != 0.0 or cfg.w_base_stance_vel != 0.0 or cfg.w_base_stance_tilt != 0.0
             or cfg.w_base_stance_pose != 0.0 or cfg.w_base_stance_height != 0.0):
         # Only while the clip stands still (all feet down, every reference joint slower than 0.2 rad/s):
@@ -390,7 +395,7 @@ def tracking_reward_terms(
         e_qd = ((ref_joint_vel - joint_vel) ** 2).mean(-1)
         terms["motion_joint_vel"] = dt * cfg.w_joint_vel * torch.exp(-e_qd / cfg.std_joint_vel**2)
     quad = quadruped_terms(joint_pos, ref_joint_pos, action, robot_body_pos_w, robot_body_quat_w, ref_body_pos_w, ref_body_quat_w, cfg,
-                           robot_body_lin_vel_w, robot_body_ang_vel_w, ref_joint_vel)
+                           robot_body_lin_vel_w, robot_body_ang_vel_w, ref_joint_vel, ref_body_lin_vel_w, ref_body_ang_vel_w)
     if "motion_hip_pos" in quad:
         terms["motion_hip_pos"] = dt * cfg.w_hip_pos * quad["motion_hip_pos"]
     terms["action_rate_l2"] = dt * cfg.w_action_rate * action_rate
@@ -480,7 +485,7 @@ def quadruped_term(env: "ManagerBasedRlEnv", command_name: str, term: str, cfg: 
     cmd = env.command_manager.get_term(command_name)
     action = env.action_manager.get_term(action_name).raw_action
     out = quadruped_terms(cmd.robot_joint_pos, cmd.joint_pos, action, cmd.robot_body_pos_w, cmd.robot_body_quat_w, cmd.body_pos_w, cmd.body_quat_w, cfg,
-                          cmd.robot_body_lin_vel_w, cmd.robot_body_ang_vel_w, cmd.joint_vel)
+                          cmd.robot_body_lin_vel_w, cmd.robot_body_ang_vel_w, cmd.joint_vel, cmd.body_lin_vel_w, cmd.body_ang_vel_w)
     return out[term]
 
 
