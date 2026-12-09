@@ -1,0 +1,29 @@
+# astra_stance3_v8b: astra_stance3_v8 (the measured robot: 19.05 kg, whole-body COM ~-40 mm,
+# PACE actuator values, 0-40 ms command delay, soft-ground draw) with the robot team's
+# retrain numbers of 12-09 (Matteo, robot side; docs/specs/r_team_retrain.md item 1). For
+# presets astra_R1_ft and astra_R2_scratch.
+#   - knee armature 0.015, not PACE's 0.001: the fitted value is an artefact of the
+#     series-elastic knee and makes the sim knee nearly massless (the O4 v8soft fine-tune's
+#     joint_acc cost went from -0.05 to -1.91).
+#   - foot friction 0.3-1.2 (team: hard floor first plus some soft; v8 had 0.3-2.5).
+#   - mass 19.05 kg, DR 18-20.5 kg: added_base_mass [-1.05, 1.45] around the nominal.
+#   - whole-body COM x -41 mm, DR -70...-10 mm (team). v8's trunk COM x DR +-66 mm (trunk 8.65
+#     of 19.05 kg) gives -71...-11 mm at the nominal mass, but mass added at the trunk COM
+#     (behind the whole-body COM) moves it back: with +1.45 kg the corner reached -81 mm. Trunk
+#     COM x [-45, +66] mm keeps the whole-body range at -70...-11 mm over the mass DR
+#     (standing pose; tests/test_r_team.py).
+# Kept from v8: delay 0-8 physics steps (0-40 ms), PACE frictionloss [0.75, 0.42, 2.5] (team:
+# hip ~0.7, thigh 0.2-0.45, knee 2-3) with the knee DR 1.5-3.5, viscous damping, the ground
+# softness draw, kp/kd/armature scales.
+inherit: robots/astra_stance3_v8.yaml
+name: astra_stance3_v8b
+
+actuator:
+  armature: [0.014, 0.012, 0.015]       # [team 12-09] kg*m^2 [hip, thigh, calf]; knee 0.015, not PACE's 0.001
+
+domain_randomization:
+  friction: [0.3, 1.2]                  # [team 12-09] foot sliding friction
+  added_base_mass: [-1.05, 1.45]        # [team 12-09] kg at the trunk COM: total 18.0-20.5 around 19.05
+  # m, trunk COM x [-45, +66] mm around v8's shifted trunk COM (whole body -70...-11 mm, see
+  # above); y and z +-35 mm as v8. Per axis: [[x], [y], [z]].
+  base_com_offset: [[-0.045, 0.066], [-0.035, 0.035], [-0.035, 0.035]]

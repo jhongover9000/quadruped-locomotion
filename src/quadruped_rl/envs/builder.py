@@ -266,9 +266,13 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     # Cap on each touchdown's (air time - target); null: no cap, and no extra parameter.
     max_bonus = rp.get("air_time_max_bonus")
     air_time_cap = {} if max_bonus is None else {"max_bonus": _num(max_bonus)}
+    # track_ang_vel_z's own sigma (null: tracking_sigma). Small, it makes a yaw drift at
+    # wz* = 0 and an under-tracked turn cost (at 0.05 a 0.065 rad/s drift still earns 92%).
+    ang_sigma = rp.get("ang_tracking_sigma")
     params_for = {
         "track_lin_vel_xy": lambda: {"sigma": rp["tracking_sigma"]},
-        "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"]},
+        "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"] if ang_sigma is None
+                                    else _num(ang_sigma)},
         "feet_air_time": lambda: {"target": rp["air_time_target"], "min_command": air_time_min,
                                   **air_time_cap},
         "low_support": lambda: {"min_feet": None if rp.get("support_min_feet") is None
@@ -299,6 +303,7 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
         "torques_rated": lambda: {"tau_ref": reward_terms.torques_rated_tau_ref(
             robot, rp.get("torques_rated_ref"))},
         "torque_rate": lambda: {"tau_ref": reward_terms.rated_torque(robot)},
+        "torque_budget": lambda: {"budget": _num(rp.get("torque_budget_nm", 22.0))},
         "feet_impact": lambda: {"k": _num(rp.get("impact_force_k"))},
     }
     rewards = {}

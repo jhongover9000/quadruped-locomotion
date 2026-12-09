@@ -1,0 +1,40 @@
+# astra_R1_ft: astra_O4_v8soft (O4's model_1500 fine-tuned on the measured robot and soft
+# ground, zero-reward stop) on the robot team's retrain numbers, with a torque budget, a yaw
+# drift cost and no "move" commands slow enough for standing to win them (12-09, deadline,
+# docs/specs/r_team_retrain.md).
+#
+# Why. On hardware (12-09, Matteo) v4 (O4 model_1500) holds still perfectly but at 0.3 m/s
+# barely travels, turns ~30 deg left and sits back (rear knee -91 deg, knees at the 30 N m
+# cap); the measured-robot sim predicted it. The O4 fine-tune on astra_stance3_v8 was ended by
+# the zero-reward stop at 2050, and its reward breakdown (2001-2050 against O4's 1451-1500) had
+# joint_acc -1.91 vs -0.05: the PACE knee armature 0.001 makes the sim knee nearly massless.
+# The team says that is an artefact of their series-elastic knee: use 0.015. Interface
+# unchanged (45 obs, action = default + 0.25 a, kp 50/50/80, kd 2/2/3.2, 50 Hz, stance3 pose).
+#   - robot astra_stance3_v8b: astra_stance3_v8 with knee armature 0.015, foot friction
+#     0.3-1.2, mass DR 18-20.5 kg, whole-body COM x DR -70...-11 mm (sources in the YAML).
+#   - torque_budget -0.5 (budget 22 N m, the team's torque budget above ~22 with the cap at
+#     30): sum_j (max(0, |tau| - 22) / 22)^2. One joint at 30 N m: (8/22)^2 = 0.13, x 0.5 =
+#     0.066 per step; two knees at the cap half the time ~-0.07 per second, the size of O4's
+#     joint_acc (-0.05) and base_height_band (-0.14) costs. Ramped as torques_rated (0 until
+#     7200 env steps, full at 24000); a resumed run starts past the end (1500 x 24 = 36000).
+#   - ang_tracking_sigma 0.02 (tracking_sigma 0.05 stays for track_lin_vel_xy): yaw drift at
+#     wz* = 0 costs. At 0.05 a 0.065 rad/s drift still earned 92% of track_ang_vel_z, at
+#     0.02 it earns 81%; 0.1 rad/s: 61%.
+#   - commands.min_moving_speed 0.1: a non-standing command with |v_xy| and |wz| both below
+#     0.1 has its v_xy scaled up to 0.1 m/s, so standing still never wins a "move" command
+#     (the team's slowest is 0.1 m/s). Standing envs (20%) still stand.
+#   - commands.heading_fraction 0.3 (O4 0.7): more envs see a raw sampled wz*, wz* = 0
+#     included, as the robot does; heading envs' wz* comes from the heading error.
+# Kept: commands vx [-0.2, 0.3], vy +-0.15, wz +-0.5 (contain the team's vx 0.1-0.3, vy +-0.1,
+# wz +-0.4), O4's rewards and ramps, clipped_stop {0.35, 50, 300}, max_iterations 1500 on top
+# of O4's model_1500 (to 3000), save_interval 50.
+#   python scripts/train.py --algo ppo --preset astra_R1_ft --resume outputs/ppo/rough_velocity/astra_O4_trot/checkpoints/model_1500.pt --run-dir outputs/ppo/rough_velocity/astra_R1_ft
+inherit: experiments/astra_O4_v8soft.yaml
+robot: astra_stance3_v8b
+task:
+  rewards.torque_budget: -0.5
+  reward_ramps.torque_budget: {start_steps: 7200, end_steps: 24000, start_scale: 0.0}
+  reward_params.torque_budget_nm: 22.0
+  reward_params.ang_tracking_sigma: 0.02
+  commands.min_moving_speed: 0.1
+  commands.heading_fraction: 0.3

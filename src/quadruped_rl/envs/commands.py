@@ -24,6 +24,14 @@ independently, with probability slow_fraction, draws its (vx*, vy*, wz*) from sl
 instead of the full ranges, so a share of training happens at deployment speeds while the
 maximum stays. Standing envs still stand and heading envs still get their wz* from the
 heading controller (clipped to the full ang_vel_z range). Works with or without the ramp.
+
+Minimum moving command (``min_moving_speed`` m/s, default 0: off): at every resample, after
+the slow mix and before the ramp, a non-standing env whose new command has |v*_xy| and |w*_z|
+both below min_moving_speed gets its (vx*, vy*) scaled up to |v*_xy| = min_moving_speed in
+the same direction (+x if it is zero), so a "move" command is never so slow that standing
+still wins it. Heading envs (whose wz* comes from the heading controller each step): the
+rule looks at |v*_xy| only. Standing envs are left alone (they stand); forward-only envs are
+already at |vx*| >= 0.3.
 """
 
 from __future__ import annotations
@@ -69,8 +77,14 @@ class MixedVelocityCommand(UniformVelocityCommand):
         # flags; the standing and heading behaviour is applied per step in _update_command,
         # on top of whatever vel_command_b holds, so it carries over to the slow draws.
         super()._resample_command(env_ids)
-        if self.cfg.slow_fraction <= 0.0 or len(env_ids) == 0:
+        if len(env_ids) == 0:
             return
+        if self.cfg.slow_fraction > 0.0:
+            self._slow_mix(env_ids)
+        if self.cfg.min_moving_speed > 0.0:
+            self._min_moving(env_ids)
+
+    def _slow_mix(self, env_ids: torch.Tensor) -> None:
         r = torch.empty(len(env_ids), device=self.device)
         slow = r.uniform_(0.0, 1.0) < self.cfg.slow_fraction
         slow &= ~self.is_forward_env[env_ids]          # forward-only envs keep mjlab's rule
@@ -82,6 +96,22 @@ class MixedVelocityCommand(UniformVelocityCommand):
             self.vel_command_b[slow_ids, axis] = s.uniform_(*self.cfg.slow_ranges[key])
         self.vel_command_w[slow_ids] = self.vel_command_b[slow_ids]
 
+    def _min_moving(self, env_ids: torch.Tensor) -> None:
+        """Scale tiny moving commands' v*_xy up to min_moving_speed (see the module doc)."""
+        vmin = self.cfg.min_moving_speed
+        cmd = self.vel_command_b[env_ids]
+        speed = torch.norm(cmd[:, :2], dim=1)
+        tiny = (speed < vmin) & ~self.is_standing_env[env_ids]
+        tiny &= self.is_heading_env[env_ids] | (cmd[:, 2].abs() < vmin)
+        ids = env_ids[tiny]
+        if len(ids) == 0:
+            return
+        v, s = self.vel_command_b[ids, :2], speed[tiny][:, None]
+        plus_x = torch.tensor([1.0, 0.0], device=self.device, dtype=v.dtype).expand_as(v)
+        direction = torch.where(s > 1e-9, v / s.clamp(min=1e-9), plus_x)
+        self.vel_command_b[ids, :2] = direction * vmin
+        self.vel_command_w[ids] = self.vel_command_b[ids]
+
 
 @dataclass(kw_only=True)
 class MixedVelocityCommandCfg(UniformVelocityCommandCfg):
@@ -89,6 +119,8 @@ class MixedVelocityCommandCfg(UniformVelocityCommandCfg):
     """Probability that an env's resample draws from slow_ranges; 0: off."""
     slow_ranges: dict | None = None
     """{lin_vel_x, lin_vel_y, ang_vel_z}: (low, high) for the slow draws."""
+    min_moving_speed: float = 0.0
+    """m/s: non-standing commands with |v_xy| and |wz| below it get |v_xy| = it; 0: off."""
 
     def build(self, env) -> MixedVelocityCommand:
         return MixedVelocityCommand(self, env)
@@ -185,6 +217,14 @@ def _slow_mix(cmd_cfg: dict) -> dict:
     return {"slow_fraction": fraction, "slow_ranges": ranges}
 
 
+def _min_moving(cmd_cfg: dict) -> dict:
+    """{} when min_moving_speed is 0 / absent, else the validated value."""
+    value = float(cmd_cfg.get("min_moving_speed") or 0.0)
+    if value < 0.0:
+        raise ValueError(f"commands.min_moving_speed must be >= 0 (0: off), got {value}")
+    return {"min_moving_speed": value} if value > 0.0 else {}
+
+
 def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
     interval = float(cmd_cfg.get("resample_interval_s", 10.0))
     heading_fraction = float(cmd_cfg.get("heading_fraction", 0.0))
@@ -196,10 +236,11 @@ def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
     ramp = {k: _ramp_value(cmd_cfg, k) for k in RAMP_KEYS}
     ramped = any(v is not None for v in ramp.values())
     slow = _slow_mix(cmd_cfg)
+    min_moving = _min_moving(cmd_cfg)
     if ramped:
         cls = RampedVelocityCommandCfg
     else:
-        cls = MixedVelocityCommandCfg if slow else UniformVelocityCommandCfg
+        cls = MixedVelocityCommandCfg if slow or min_moving else UniformVelocityCommandCfg
     return cls(
         entity_name="robot",
         resampling_time_range=(interval, interval),
@@ -214,4 +255,5 @@ def make_velocity_command(cmd_cfg: dict) -> UniformVelocityCommandCfg:
         **heading,
         **(ramp if ramped else {}),
         **slow,
+        **min_moving,
     )

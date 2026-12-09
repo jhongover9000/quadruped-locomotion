@@ -11,6 +11,7 @@ in one place.
 
     track_lin_vel_xy    exp(-||v*_xy - v_xy||^2 / sigma)       follow the velocity command
     track_ang_vel_z     exp(-(w*_z - w_z)^2 / sigma)           follow the turn-rate command
+                        (sigma: reward_params.ang_tracking_sigma, else tracking_sigma)
     lin_vel_z           v_z^2                                   bouncing
     ang_vel_xy          ||w_xy||^2                              rolling / pitching
     flat_orientation    ||g_b,xy||^2                            body tilt
@@ -39,6 +40,9 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
                         continuous (thermal) rating, else its torque limit
     torque_rate         sum_j ((tau_j,t - tau_j,t-1) / tau_ref,j)^2   torque jitter, in
                         the same units as torques_rated; 0 on the first step of an episode
+    torque_budget       sum_j (max(0, |tau_j| - B) / B)^2, B = torque_budget_nm (22)
+                        torque above a budget only: free below it, so it leaves
+                        holding and walking alone and costs peaks near the 30 N m cap
     feet_impact         sum_feet (max(0, |F_z| - k m g / 4) / (m g))^2   hard footfalls,
                         m = the robot's total mass
     stand_still         sum_j |q_j - q_default,j|, only while ||v*_xy|| and |w*_z| are
@@ -225,6 +229,17 @@ def torques_rated(env, tau_ref: list[float]) -> torch.Tensor:
     ref = _cached(env, ("tau_ref", tuple(tau_ref), str(tau.device)),
                   lambda: torch.tensor(tau_ref, dtype=tau.dtype, device=tau.device))
     return torch.sum(torch.square(tau / ref), dim=1)
+
+
+def torque_budget_kernel(tau: torch.Tensor, budget: float) -> torch.Tensor:
+    """sum_j (max(0, |tau_j| - budget) / budget)^2 over the last axis."""
+    return torch.sum(torch.square(torch.relu(tau.abs() - budget) / budget), dim=-1)
+
+
+def torque_budget(env, budget: float) -> torch.Tensor:
+    """Actuator torque above ``budget`` N m on any joint (reward_params.torque_budget_nm;
+    actuator_force, as torques_rated). At |tau| 30 on one joint and budget 22: 0.13."""
+    return torque_budget_kernel(_robot(env).actuator_force, budget)
 
 
 class torque_rate:

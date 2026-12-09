@@ -1,0 +1,13 @@
+# astra_R2_scratch: astra_R1_ft's task and robot (astra_stance3_v8b, torque_budget, yaw drift
+# cost, min_moving_speed 0.1, heading_fraction 0.3) trained from scratch, 1500 iterations
+# (12-09, deadline, docs/specs/r_team_retrain.md item 3). Run next to R1 in case the
+# fine-tune cannot unlearn O4's sit-back; see astra_R1_ft.yaml for the why of each change.
+#   - from scratch, so the reward ramps apply (torque_budget as torques_rated: 0 until 7200
+#     env steps, full at 24000).
+#   - clipped_stop after 600 (R1: 300): the ramps and the early policy keep the zero-reward
+#     share high in a fresh run's first few hundred iterations.
+#   python scripts/train.py --algo ppo --preset astra_R2_scratch --run-dir outputs/ppo/rough_velocity/astra_R2_scratch
+inherit: experiments/astra_R1_ft.yaml
+algo_set:
+  max_iterations: 1500
+  clipped_stop: {threshold: 0.35, window: 50, after: 600}

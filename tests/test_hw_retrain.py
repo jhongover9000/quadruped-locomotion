@@ -815,6 +815,7 @@ P1_NEUTRAL_NEW = {
     "curriculum.promote_rule": "distance",
     "reward_params.min_command": 0.1, "reward_params.air_time_min_command": None,
     "reward_params.air_time_max_bonus": None, "reward_params.torques_rated_ref": None,
+    "commands.min_moving_speed": 0.0, "reward_params.ang_tracking_sigma": None,
 }
 # New reward_params read only by a new term (the value), which must have weight 0
 P1_ZERO_TERM_PARAMS = {
@@ -824,6 +825,7 @@ P1_ZERO_TERM_PARAMS = {
     "reward_params.long_swing_max_air": "long_swing",
     "reward_params.support_min_feet": "low_support",
     "reward_params.swing_height_target": "swing_height",
+    "reward_params.torque_budget_nm": "torque_budget",
 }
 # Algorithm keys added since J's run, at values that leave its training as it was
 P1_ALGO_NEUTRAL_NEW = {"clipped_stop": None}

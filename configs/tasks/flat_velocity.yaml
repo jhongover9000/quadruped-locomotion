@@ -30,6 +30,10 @@ commands:
   # heading envs keep their behaviour. 0: off (slow_ranges unused).
   slow_fraction: 0.0
   slow_ranges: null
+  # Minimum moving command: a resampled command with |v_xy| and |wz| both below this (non-
+  # standing envs) gets its v_xy scaled up to it (direction kept, +x if zero), so no "move"
+  # command is so slow that standing wins it. Heading envs: |v_xy| alone. 0: off.
+  min_moving_speed: 0.0       # m/s
 
 observations:
   # Actor: only what the real robot can measure. Terms live in envs/observations.py.
@@ -71,6 +75,7 @@ rewards:                      # term -> weight; terms live in envs/rewards.py. 0
                               #     leg's calf; swing legs never pay (standing counts too)
   torques_rated: 0.0          # - : sum of (tau / continuous_torque)^2, torque_limit if no rating
   torque_rate: 0.0            # - : sum of ((tau_t - tau_t-1) / continuous_torque)^2 (as torques_rated)
+  torque_budget: 0.0          # - : sum of (max(0, |tau| - torque_budget_nm) / torque_budget_nm)^2: peaks only
   feet_impact: 0.0            # - : sum of (max(0, |F_z| - impact_force_k * m g / 4) / (m g))^2
   stand_still: 0.0            # - : sum of |q - q_default| (rad) while the command is ~zero
   stand_feet_load: 0.0        # + : mean over feet of min(1, |F_z| / (half of m g / 4)) while the command is ~zero
@@ -92,6 +97,7 @@ reward_ramps: {}
 
 reward_params:
   tracking_sigma: 0.25        # exp(-error^2 / sigma)
+  ang_tracking_sigma: null    # track_ang_vel_z's sigma only (null: tracking_sigma); small: yaw drift costs
   air_time_target: 0.5        # s; feet_air_time rewards (t_air - target) at each touchdown
   base_height_target: null    # m
   foot_clearance_target: 0.07 # m, swing height above the last touchdown point (Astra)
@@ -104,6 +110,7 @@ reward_params:
   impact_force_k: 1.5         # feet_impact: vertical foot force above k x a quarter of the weight
   torques_rated_ref: null     # N m per joint for torques_rated only: [hip, thigh, calf] (tiled over the legs)
                               # or 12 values; null: continuous_torque, else torque_limit (torque_rate keeps those)
+  torque_budget_nm: 22.0      # N m: torque_budget costs |tau| above this on any joint (cap 30)
   min_command: 0.1            # m/s, rad/s: below this the command means "stand" (stand_still,
                               # stand_feet_load) and "not moving" (feet_air_time, foot_clearance)
   air_time_min_command: null   # m/s: feet_air_time and low_support only above this (null: min_command)
