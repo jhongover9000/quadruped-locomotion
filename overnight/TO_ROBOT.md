@@ -565,3 +565,17 @@ Whichever one bends tells us what to counter. P2_full is on hold until then. ED_
 So neither delay nor mass alone does it. The one ingredient every bent run shares (P_dtight_60k, Q_real, S_soft_b–e, Luca's ssoftb2) and that ED_56k, T_delay and T_mass all lack is the **PACE actuator** (fitted armature / friction / damping). Note P_dtight (PACE, 17 kg) also stood bent on your real robot, while ED (no PACE) holds. Queued **T_pace** (ED recipe + PACE only, 17 kg, 0–5 ms) after T_mass: starts ~14:25, screens ~14:45 and ~15:05.
 
 If PACE is it, the likely fix is not to train with it (or to fit it again), since ED's default actuator transfers better on your robot. Your series-elastic model and friction measurements would tell us which PACE parameter is off: any comparison you have of PACE vs your measured knee friction / damping would help.
+
+## 2026-12-09 14:45 Diagnostics 2–3: PACE degrades the hold pose; real mass alone fixes the rear steps
+
+All from ED_56k with ED's own recipe + one change; our sim (stiff, real mass, PACE in the eval, real delay), worst over the screen clips:
+| run | change | end-of-hold err | hold-still thigh/knee err | pitch | rear/front lift | avanti_02466 travel | falls |
+|---|---|---|---|---|---|---|---|
+| ED_56k | – | 9.4° | 13.1° | 5.0° | 0.45 | 0.99 | 0 |
+| T_delay 60k | real 0–40 ms | 10.5° | 14.7° | 57° (1 fall) | 1.38 | 0.95 | 1 |
+| T_mass 64k (final) | 19.05 kg, COM −40 mm | 11.8° | 19.7° | 6.9° | **0.99** | 1.04 | 0 |
+| T_pace 60k | PACE actuator | 15.4° | **31.9°** | **12.5°** | 1.79 | 0.88 | 0 |
+
+- **PACE is the main cause of the bent stance**: after only 4k iterations the hold-still thigh/knee error is 31.9° and pitch 12.5°; combined with the stance/tilt terms (S_soft_d/e) it reaches 37–50°. Delay and mass alone barely move the pose.
+- **Training with the real mass fixes the short rear steps** (rear/front clearance 0.45 → 0.99, as you asked) without losing the pose. T_mass 64k is not an accept (hold-still foot lift 17 mm, force peak 30 N m, trained at 0–5 ms), but it is the first checkpoint that improves on ED_56k where it failed on the robot. We can export it for your sim if you want it.
+- Next: **U_real** (queued after T_pace, ~15:05 → ~15:55): ED recipe + real mass + real 0–40 ms delay + the stance terms (T_delay fell without them), **no PACE**, default contact. Screens at 60/64/68k.
