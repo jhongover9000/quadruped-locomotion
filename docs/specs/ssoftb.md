@@ -22,7 +22,7 @@ The other SuperMimic commits on `supermimic-astra-pace` are Luca's own reward an
 * Clips: Kamil's pipeline into `data/npz/astra_hw` (gitignored): `scripts/data/astra_hw_manifest.py` (130 Astra
   trot clips + Kamil's committed `synthetic_hold_still`), then `mirror_astra_clips.py` (130 mirrors, all checks
   pass) and `chain_astra_clips.py` (60 chains) → `manifest_astra_p2.csv`, 321 clips (299 train, 22 holdout).
-* Overrides: `configs/runs/ssoftb_overrides.json`: PACE actuator, real mass/COM, soft contact 0.01–0.08, delay
+* Overrides: `configs/ssoftb_overrides.json`: PACE actuator, real mass/COM, soft contact 0.01–0.08, delay
   0–40 ms, hip std 0.1, hip target −300, foot contact −30, foot stance speed −5, trunk stance speed −20,
   foot swing −5, torque headroom −0.05 above 22 N m.
 * 60000 → 70000 iterations, 4096 envs, checkpoints every 4000, 23 min alone on the GPU (7.7 it/s).
@@ -32,7 +32,7 @@ Retrain it on this branch to get the run its overrides describe.
 
 ```bash
 cd third_party/supermimic
-SM_SPEC_OVERRIDES="$(cat configs/runs/ssoftb_overrides.json)" PYTHONPATH=src python -m supermimic.scripts.train \
+SM_SPEC_OVERRIDES="$(cat configs/ssoftb_overrides.json)" PYTHONPATH=src python -m supermimic.scripts.train \
   --run-name ssoftb --robot astra --seed 0 --tf32 \
   --data.npz-dir data/npz/astra_hw --data.manifest data/npz/astra_hw/manifest_astra_p2.csv --data.group train,hard \
   --env.num-envs 4096 --schedule.total-iterations 70000 --schedule.checkpoint-interval 4000 \
