@@ -24,6 +24,8 @@ API errors with their status unreported.
   keep it in step with this file.
 - Detail lives in the guides, not here: `docs/robot_import.md`, `docs/measurement_protocol.md`,
   `docs/supermimic.md`, `docs/deployment_checklist.md`, `docs/setup_wsl2.md`, `hpc/README.md`.
+- Training in native Windows Python instead of WSL (env, commands, what does not port):
+  `docs/windows_transfer.md`.
 
 ## Goal
 
@@ -73,6 +75,30 @@ Still open:
 State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The rest of
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
+
+### Phase R: retrain for the robot team (12-09, deadline): committed, runs not started
+
+Spec `docs/specs/r_team_retrain.md`. Commits on `ppo-tuning`, all on GitHub as of 17:56:
+- 455c1cb: a colleague's SuperMimic deploy fix.
+- 97483de: phase R itself, rebased onto 455c1cb.
+- 7811bee: floor_compare, the sim2sim team tour and floor friction, and release v3.
+
+Tests on 7811bee: 86 passed, plus 5 sim tests in test_courses.py passed.
+
+Two ways to run it:
+- **WSL (preferred, about 48k steps/s):** `python scripts/dev/queue_phaseR.py`. It runs the
+  tests, trains R1 then R2, and runs a floor comparison after each.
+- **Native Windows, by hand (about 16.8k steps/s, 2.9x slower):** the steps in
+  `docs/windows_transfer.md`. The Windows env was set up and smoke-tested on CUDA on 12-09,
+  including the R1 resume from O4's model_1500. The job queue does not run on Windows (it
+  uses `/proc`, `killpg` and `SIGHUP`).
+
+floor_compare (implementer report, 12-09): its first `--accept team` run, on
+O4_v8soft@2050, FAILs vx at 0.2, yaw drift (15-20 deg), walking pitch (7.8 deg), knee RMS
+(13.4-14.0 N m) and knee > 27 N m (180-295 ms). Still to review there: which value counts as
+"best" in its tables (largest swing, pitch closest to 0, least folded rear calf), and how it
+defines drift. Yaw drift skips each segment's first second, like rmse. Lateral drift on
+segments with no linear command is the whole horizontal displacement.
 
 ### O3 to O6, phase P and the O4 soft fine-tune (12-08 to 12-09)
 
@@ -1055,3 +1081,17 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   mujoco_warp's many small kernels queue behind DWM; a large matmul still ran normally).
   The same slowness with the code from e001887 ruled out the code. Hybrid mode restored the
   speed. O4 on the measured robot: stays up, barely walks forward (see Work in flight).
+- 2026-12-09 evening: GitHub's `ppo-tuning` had a colleague's commit (455c1cb), so the
+  local phase R commit was rebased onto it (`git rebase --autostash`). Afterwards the
+  colleague's three files (deploy/supermimic.py, sim2sim_supermimic.py,
+  test_supermimic_deploy.py) were back at their 38766ab versions in both the working tree
+  and the index. A floor_compare implementer from the session before /clear was still
+  working in the tree at the time, and the cause was not found. The files were restored
+  from HEAD (identical blobs checked first) and their tests pass. After any rebase or pull,
+  compare the tree with HEAD before committing. GitHub Desktop has this WSL repo open: it
+  fetches on its own and pushed 97483de and 7811bee within minutes.
+- 2026-12-09 evening: native Windows training set up in
+  `C:\Users\mainj\miniconda3\envs\mujoco`. mujoco went from 4.0.1 to 3.11.0 and torch
+  from +cpu to +cu132, and mjlab 1.6.0, mujoco-warp 3.11.0, rsl-rl-lib 5.4.2 and the repo
+  (editable, Windows clone) were added. Smoke tests pass on CUDA. Speed is 16.8k steps/s
+  against WSL's 48k. Guide: `docs/windows_transfer.md`.
