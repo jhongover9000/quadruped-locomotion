@@ -36,7 +36,7 @@ public repo with the same layout: **https://huggingface.co/lair-nyu/Astra_polici
 
 | Hugging Face folder | Notes |
 |---|---|
-| `supermimic_astra_ssoftb2-step64000` / `-step68000` / `-step70000` | P_dtight 60k + PACE, real mass, soft contact, **real 0–40 ms delay** (the three sim fixes), standing-pitch penalty |
+| `supermimic_astra_ssoftb2-step64000` / `-step68000` / `-step70000` | P_dtight 60k + PACE, real mass, soft contact, **real 0–40 ms delay** (the three sim fixes), standing-pitch penalty. **Not for hardware**: level, but stands 4.5 cm tall on straightened knees |
 | `supermimic_astra_ssoftb-step64000` / `-step68000` / `-step70000` | **Not for hardware**: trained without delay (bug), stands ~8° nose-down. Kept for the comparison |
 
     hf download lair-nyu/Astra_policies --include "supermimic_astra_ssoftb2-step70000/*" --local-dir .

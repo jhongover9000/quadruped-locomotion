@@ -45,8 +45,10 @@ RUNS = {
         overrides=SM / "configs" / "ssoftb2_overrides.json",
         steps=(64000, 68000, 70000),
         delay_trained=True,
-        warning="",
-        summary="ssoftb + real 0-40 ms delay (all three sim fixes) + standing-pitch penalty and tighter trunk orientation",
+        warning=("**Not for hardware.** Level trunk when standing (|pitch| 1.2-1.4 deg on a stiff floor), but it gets there by "
+                 "straightening its knees: it stands 4.5 cm above the clip with the rear-right knee 57 deg straighter than the hold "
+                 "pose, and joints end 55-60 deg off the hold pose after a clip. See docs/specs/ssoftb.md (ssoftb2)."),
+        summary="ssoftb + real 0-40 ms delay + standing-pitch penalty; level (<1.5 deg) but stands tall on straightened knees",
     ),
 }
 

@@ -66,3 +66,40 @@ Each cell is ssoftb 70k / P_dtight 60k.
 * Neither returns to the hold pose after a clip (robot side's mark: every joint within 5°, |pitch| < 3°).
 * Neither meets the < 25 N m peak / 0 ms > 27 N m accept limits once the delay is real. Kamil's
   release numbers were measured without delay.
+
+## ssoftb2: real delay and a standing-pitch penalty
+
+`configs/ssoftb2_overrides.json` = ssoftb + `reward_w_base_stance_tilt: -20` (new term: per rad of trunk tilt off the
+clip's, only on frames where the clip stands still; 8° costs 43 % of the best step reward there) +
+`reward_std_root_ori: 0.15` (was 0.4 rad). Same start (P_dtight 60k), clips and length (to 70k), and the first run
+on this branch that trained with the 0–40 ms delay. Pass mark (`scripts/check_static_pitch.py`): |pitch| < 3° standing
+and at the end of each clip → hold, no falls.
+
+Each cell is ssoftb2 70k / ssoftb 70k / P_dtight 60k (same screens as above).
+
+| | Stiff, 20 ms | Soft ground, 20 ms | Stiff, 40 ms |
+|---|---|---|---|
+| Falls | 0 / 0 / 0 | 0 / 0 / 3 of 80 | 0 / 0 / 0 |
+| Hold-still max \|pitch\| (mean, + = nose down) | **1.4 (+0.2)** / 7.8 / 3.4° | 3.0 (+0.5) / 9.0 / 20.0° | **1.2 (+0.2)** / 7.7 / 2.9° |
+| Pitch at the end of each hold | **0.1–0.2** / 7.2–8.0 / 1.5–1.7° | **0.3–0.4** / 7.6–8.1 / 1.9–2.8° | – |
+| Joint error at the end of each hold | **58–60** / 32–34 / 38–39° | **55–56** / 34–35 / 38–39° | – |
+| Peak force / longest > 27 N m | 28.4 N m, 60 ms / 29.1, 40 / 27.8, 20 | 30.0, 80 / 30.0, 100 / 30.0, 120 | 28.1, 40 / 30.0, 80 / 29.5, 100 |
+| Travel, avanti_01896 (clip 0.52 m) | 0.42 / 0.51 / 0.59 m | 0.28 / 0.45 / 0.57 m | 0.46 / 0.52 / 0.63 m |
+
+Pitch check: every check passes except soft-ground hold-still, at 3.0° (on the limit).
+
+**The trunk is level, but the legs are not in the hold pose.** Standing 9 s on hold-still (stiff, 20 ms, mean of 10 envs):
+
+| | Trunk height (clip 44.1 cm) | Pitch | Knee (calf) error, FR / FL / RR / RL (+ = straighter) |
+|---|---|---|---|
+| ssoftb2 70k | **48.6 cm** | +0.1° | +24 / +33 / **+57** / +21° |
+| ssoftb 70k | 45.9 cm | +6.5° | −4 / −2 / +35 / +21° |
+| P_dtight 60k | 45.1 cm | +1.7° | +2 / +18 / +39 / +12° |
+
+ssoftb2 trades the forward lean for straightened knees, standing 4.5 cm tall with the rear-right knee close to
+straight. All three already straighten the rear knees somewhat; the penalty made it the way to stay level.
+It also travels less on the trot clips (0.42 of 0.52 m, 0.28 on soft ground). **Not for hardware.**
+
+Next: hold the leg pose as well as the trunk on standing frames: a static-gated joint-position term (same gate),
+or a tighter `reward_std_joint_pos` there, plus a trunk-height term, keeping `base_stance_tilt`. The pass mark
+should then also check the joints (robot side: every joint within 5° of the hold pose).
