@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 14:59. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 15:23. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -33,5 +33,5 @@ Updated 2026-12-09 14:59. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real; on hold 13:15 until T_delay/T_mass explain the bent stance | hold |  |  |  |  |  |  |  |  |
 | T_mass | diagnostic: ED_56k's own recipe + real mass/COM only; delay 0-5 ms (a [0, 0] range drops the world model's delay input -> checkpoint shape mismatch, crashed 13:36) | done (below accept) | 64000 | 17 | 5.3 | 17.5 | 30.0 | 45 | 1.12 |  |
 | T_pace | diagnostic: ED_56k's own recipe + PACE actuator only (17 kg, delay 0-5 ms). PACE is common to every bent run (P_dtight, Q_real, S_soft_b..e, ssoftb2); ED, T_delay, T_mass have it off and hold the pose | done (hold_lift_mm) | 64000 | 48 | 3.6 | 16.4 | 30.0 | 51 | 0.90 |  |
-| U_real | ED recipe + real mass/COM + real 0-40 ms delay + stance terms (foot_stance_vel -5, base_stance_vel -20); NO PACE (T_pace bends), default contact. T_mass kept the pose and fixed rear steps; T_delay held pose but fell without stance terms | running |  |  |  |  |  |  |  |  |
+| U_real | ED recipe + real mass/COM + real 0-40 ms delay + stance terms (foot_stance_vel -5, base_stance_vel -20); NO PACE (T_pace bends), default contact. T_mass kept the pose and fixed rear steps; T_delay held pose but fell without stance terms | running | 60000 | 0 | 6.5 | 17.8 | 30.0 | 43 | 0.82 |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
