@@ -27,6 +27,8 @@ SM_OUT = QL / "outputs" / "supermimic" / "motion_tracking"
 
 # release dir -> (folder name, step, training checkpoint, overnight run name or None, one-line summary)
 RELEASES = {
+    "supermimic_astra_T_mass_64k": ("supermimic_astra_T_mass", 64000, RUNS / "T_mass" / "ckpt_0064000.pt", "T_mass",
+                                    "diagnostic: ED_56k + real mass/COM only; rear feet lift as high as the front (0.99), pose kept"),
     "supermimic_astra_P_dtight_60k": ("supermimic_astra_P_dtight", 60000, RUNS / "P_dtight" / "ckpt_0060000.pt", "P_dtight",
                                       "PACE actuator, stiff contact, torque penalty; passes every sim accept check (24.1 N m peak)"),
     "supermimic_astra_ED_56k": ("supermimic_astra_ED", 56000, RUNS / "ED" / "ckpt_0056000.pt", "ED",
@@ -170,6 +172,7 @@ def main() -> None:
     ap.add_argument("--repo", required=True, help="<user or org>/<name>")
     ap.add_argument("--stage", required=True)
     ap.add_argument("--upload", action="store_true")
+    ap.add_argument("--only", nargs="*", help="release dirs to upload (others keep their Hub folders); the index lists all")
     a = ap.parse_args()
     stage = Path(a.stage)
     if stage.exists():
@@ -179,6 +182,9 @@ def main() -> None:
     for rel, (name, step, ckpt, run, note) in RELEASES.items():
         src = REL / rel
         sub = f"{name}-step{step}"
+        if a.only and rel not in a.only:
+            rows.append((sub, note))
+            continue
         d = stage / sub
         d.mkdir()
         for f in src.rglob("*"):
