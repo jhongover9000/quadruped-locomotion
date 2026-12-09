@@ -30,8 +30,8 @@ class TorqueModelSpec:
     a PD servo with common gains on all joints whose output is clipped to a torque–speed curve.
     tau = clip(kp (q0 + scale a - q) - kd qd, +-min(curve(qd), effort_limit))."""
 
-    kp: float
-    kd: float
+    kp: float | dict  # one gain for every joint, or {joint-name regex: gain} (e.g. Astra's knee 80 vs hip 50)
+    kd: float | dict
     effort_limit: float
     plateau_torque: float
     corner_speed: float

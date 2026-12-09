@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales
+from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales, TorqueModelSpec
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "astra"
 XML = ASSET_DIR / "astra.xml"
@@ -73,6 +73,15 @@ FRICTIONLOSS: dict[str, float] | None = {
     "RL_hip_joint": 0.2, "RL_thigh_joint": 0.2, "RL_calf_joint": 2,
 }
 VISCOUS_DAMPING: dict[str, float] | None = None
+
+# PACE actuator identification (Luca Macesanu, branch pace-sysid / supermimic-astra-pace, 8 Dec 2026):
+# chirp 0.1-8 Hz at the policy gains, one leg per run, one value per joint type. Held-out joint RMS error
+# 0.31 / 0.24 / 0.48 deg (hip / thigh / knee) against 0.78 / 1.22 / 1.32 deg for the values above.
+# Opt-in per run: SM_SPEC_OVERRIDES='{"actuator": "pace"}'.
+_PACE_TYPE = {"hip": (0.014, 0.75, 0.10), "thigh": (0.012, 0.42, 0.14), "calf": (0.001, 2.5, 0.0)}  # armature, friction, viscous
+PACE_ARMATURE = {j: _PACE_TYPE[j.split("_")[1]][0] for j in KP}
+PACE_FRICTIONLOSS = {j: _PACE_TYPE[j.split("_")[1]][1] for j in KP}
+PACE_VISCOUS_DAMPING = {j: _PACE_TYPE[j.split("_")[1]][2] for j in KP}
 ACTION_SCALE: dict[str, float] = {
     "FR_hip_joint": 0.15, "FR_thigh_joint": 0.15, "FR_calf_joint": 0.09375,
     "FL_hip_joint": 0.15, "FL_thigh_joint": 0.15, "FL_calf_joint": 0.09375,
@@ -103,13 +112,20 @@ def _collision_cfg():
     )
 
 
-def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0):
+def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0, actuator: str = "default"):
     """Fresh EntityCfg: one position actuator per joint with the YAML's gains.
     ``stiffness_scale`` multiplies every kp and keeps the damping ratio (kd x sqrt(scale));
-    it is 1 except for the open-loop feasibility screen."""
+    it is 1 except for the open-loop feasibility screen. ``actuator="pace"`` swaps in the PACE-fitted
+    armature, joint friction and viscous damping (gains and effort limit unchanged)."""
     from mjlab.actuator import BuiltinPositionActuatorCfg
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
+    if actuator == "pace":
+        armature, friction, viscous = PACE_ARMATURE, PACE_FRICTIONLOSS, PACE_VISCOUS_DAMPING
+    elif actuator == "default":
+        armature, friction, viscous = ARMATURE, FRICTIONLOSS, VISCOUS_DAMPING
+    else:
+        raise ValueError(f"unknown actuator model {actuator!r}")
     k, d = stiffness_scale, stiffness_scale**0.5
     delay_kwargs = {"delay_max_lag": 4, "delay_hold_prob": 1.0} if domain_randomization else {}
     actuators = tuple(
@@ -118,9 +134,9 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
             stiffness=KP[j] * k,
             damping=KD[j] * d,
             effort_limit=EFFORT[j],
-            armature=ARMATURE[j],
-            frictionloss=None if FRICTIONLOSS is None else FRICTIONLOSS[j],
-            viscous_damping=None if VISCOUS_DAMPING is None else VISCOUS_DAMPING[j],
+            armature=armature[j],
+            frictionloss=None if friction is None else friction[j],
+            viscous_damping=None if viscous is None else viscous[j],
             **delay_kwargs,
         )
         for j in JOINT_NAMES
@@ -215,6 +231,11 @@ SPEC = RobotSpec(
     hip_target_limit=0.384,
     reward_w_foot_contact=-10.0,
     foot_stance_height=0.025,
+    # Analytic PD torque for the optional torque_headroom term (off until reward_w_torque_headroom and
+    # torque_threshold are set). Torque-speed: 250 (1 - |w| / 26.4) N m reaches the 30 N m cap at 23.2 rad/s;
+    # the exponential below approximates the line above that. Clip joint speeds stay under ~4 rad/s.
+    torque_model=TorqueModelSpec(kp=dict(KP), kd=dict(KD), effort_limit=30.0, plateau_torque=30.0,
+                                 corner_speed=23.2, decay_speed=1.5, cutoff_speed=26.4),
     obs_term_scale=(1.0, 5.0, 2.0, 1.0, 1.0),
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.6),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
@@ -243,10 +264,15 @@ def astra_spec(stiffness: float | None = None) -> RobotSpec:
 
     spec = replace(SPEC, mirror_body_map=_mirror_body_map())
     # Per-run reward overrides for ablation queues, e.g. SM_SPEC_OVERRIDES='{"reward_w_foot_contact": 0.0}'.
+    # Two non-field keys: "actuator" ("default" / "pace") and "dr" (fields of DomainRandomization, lists as tuples).
     overrides = json.loads(os.environ.get("SM_SPEC_OVERRIDES", "{}"))
+    actuator = overrides.pop("actuator", "default")
+    dr = overrides.pop("dr", None)
+    if dr:
+        spec = replace(spec, dr=replace(spec.dr, **{k: tuple(v) if isinstance(v, list) else v for k, v in dr.items()}))
     if overrides:
         spec = replace(spec, **overrides)
-    if stiffness is not None:
-        scale = float(stiffness) / KP["FR_hip_joint"]
-        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale))
+    scale = 1.0 if stiffness is None else float(stiffness) / KP["FR_hip_joint"]
+    if stiffness is not None or actuator != "default":
+        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale, actuator=actuator))
     return spec
