@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 07:41. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 07:42. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -20,5 +20,5 @@ Updated 2026-12-09 07:41. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | P_dtight_b | P_dtight continued 60k -> 70k; screens now run in the run's own sim (PACE + stiff contact) | done (below accept) | 70000 | 0 | 1.5 | 11.9 | 28.2 | 38 | 0.90 |  |
 | G_data_only_d | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | stopped (hold_lift_mm, hold_hip_deg, clip_hip_deg, falls) | 56000 | 36 | 19.2 | 26.8 | 30.0 | 166 | 0.83 |  |
 | B_no_foot | A without the foot contact term | stopped (hold_lift_mm) | 56000 | 109 | 5.8 | 11.6 | 30.0 | 85 | 0.88 |  |
-| F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
+| F_no_hold | A without the hold-still clip in training (still screened on it) | running |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
