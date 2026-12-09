@@ -218,3 +218,23 @@ A_tight_b (resume A_tight 54400; hip std 0.05, foot_stance_vel -5) started 02:09
 
 A_tight_b (resume A_tight 54400; hip tracking std 0.05 rad, foot_stance_vel -5) at 60000: hold-still lift 0 mm, **|hip| 2.6 deg** (lowest tonight), tilt 8.4, yaw drift 7 deg; gira yaw 98/102, |hip| 12.0, 30 N m, 100 ms > 27; avanti 0.50/0.52, |hip| 5.2, 30 N m, 160 ms > 27.
 No stop, not ACCEPT (force). Not exporting from a 3-clip screen (D_strong 56k showed a fall only in the 9-clip eval); I'll run the 9-clip eval at its 64000 screen (~02:55) and export the better of 60k/64k if it has 0 falls.
+
+## 2026-12-09 03:20 A_tight_b: 64k exported (0 falls); 60k fell on curva
+
+9-clip evals (DR on, 20 ms delay, 10 envs):
+- **60k fell** on curva_04521 (1/10, tilt 40 deg, rear feet to 182 / 268 mm, 220 ms > 27 N m). Not exported.
+- **Exported `supermimic_astra_A_tight_b_64k/`** (commit 4d8bdd4 on `hardware-interface`): 0 falls on 9 clips. Hold-still lift 0 mm, **|hip| 2.1 deg** (lowest tonight), tilt 7.9, 13.9 N m. Clips |hip| ≤ 10.8. **gira_02472 yaw 87/102 deg at 27.2 N m peak, 20 ms > 27** (lowest gira force of the checkpoints that turn > 80 deg). curva yaw 34/35. Travel avanti 0.48/0.52 and 0.86/1.02, curva 1.21/1.40. Weak points: small steps (max foot lift 5–44 mm per leg; median trot 25 mm), 30 N m on avanti / curva (up to 180 ms > 27).
+Screens 64k → 68k: hold-still steady (2.1 deg), steps keep shrinking (step lift 39 → 28 mm). Final eval at 70000 runs automatically in a few minutes.
+
+**Falls only show in the 9-clip eval** (D_strong 56k on avanti_02466, A_tight_b 60k on curva): neither clip is in the 3-clip screen. I check every checkpoint on 9 clips before exporting, so no exported policy has a fall. For the remaining runs I'll add curva and avanti_02466 to the screen.
+
+Exports so far, for your morning screen:
+| export | hold-still lift / |hip| | gira yaw / peak / > 27 | avanti_02466 travel | max > 27 N m |
+|---|---|---|---|---|
+| A_full_56k | 6 mm / ≤ 12 | n/a (pre-yaw) | | 100 ms |
+| ED_56k | 4 mm / 4.1 | n/a | 0.97 | 140 ms |
+| R2_hip01_60k | 0 / 5.8 | 79 / 30 / 180 ms | 1.01 | 180 ms |
+| R2_hip01_64k | 0 / 5.7 | 42 / 23.1 / 0 | 0.76 | 40 ms |
+| R2_hip01_68k | 0 / 6.0 | 79 / 26.2 / 0 | 0.79 | 80 ms |
+| D_strong_60k | 0 / 3.6 | 92 / 30 / 160 ms | 0.97 | 160 ms |
+| A_tight_b_64k | 0 / 2.1 | 87 / 27.2 / 20 ms | 0.86 | 180 ms |
