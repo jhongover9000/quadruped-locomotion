@@ -1,0 +1,14 @@
+# Overnight ablations: status
+
+Updated 2026-12-08 19:35. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+
+| run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A_full | hip track std 0.2 (w 1), hip target -100, foot contact -10 (25 mm) | running |  |  |  |  |  |  |  |  |
+| A_tight | A with hip track std 0.05 (Matteo's width) | pending |  |  |  |  |  |  |  |  |
+| E_alljoint | A + all-12-joint tracking (w 0.5, std 0.3) | pending |  |  |  |  |  |  |  |  |
+| D_strong | A with hip target -300, foot contact -30 | pending |  |  |  |  |  |  |  |  |
+| G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | pending |  |  |  |  |  |  |  |  |
+| B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
+| F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
+| H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
