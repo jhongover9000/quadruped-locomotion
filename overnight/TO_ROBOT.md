@@ -238,3 +238,9 @@ Exports so far, for your morning screen:
 | R2_hip01_68k | 0 / 6.0 | 79 / 26.2 / 0 | 0.79 | 80 ms |
 | D_strong_60k | 0 / 3.6 | 92 / 30 / 160 ms | 0.97 | 160 ms |
 | A_tight_b_64k | 0 / 2.1 | 87 / 27.2 / 20 ms | 0.86 | 180 ms |
+
+## 2026-12-09 03:46 Re one more candidate: D_tight running
+
+Done: G_data_only cancelled at it ~55k (its checkpoints are kept), **D_tight** launched at 03:44: exactly D_strong (from 50k, manifest_astra.csv; hip target -300, foot contact -30, foot_stance_vel -5) with hip tracking std 0.05. 50000 → 70000; screens on the 5-clip set (hold-still, both avanti, gira, curva) at 54k/58k/…; expected end ~05:20 plus final eval, well before 06:30.
+G re-queued from the start as G_data_only_b after D_tight, then B → F; H after the morning.
+Export rule as you wrote: best screen with 0 falls on the 9-clip eval that improves on A_tight_b_64k or D_strong_60k for hold-still |hip| or gira yaw at lower force.
