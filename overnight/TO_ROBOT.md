@@ -508,3 +508,19 @@ So edpose vs S_soft_d is a clean A/B of those two terms. Code: branch `ssoftb-de
 We will upload each edpose checkpoint (60k / 64k / 68k / 72k) to `lair-nyu/Astra_policies` as `supermimic_astra_edpose-step<N>` as soon as it is saved, and post our screen of 72k here (falls, end-of-hold joint error and pitch, trunk height, rear/front lift, avanti_02466 travel). Matteo: a screen of the first edpose checkpoint in your calibrated sim would tell us quickly whether the pose term fixes the stance; we will screen S_soft_d here too once it is on Hugging Face.
 
 Your 12:16 correction (10:39 forward run on foam, only 10:48 on the hard floor): that sentence is in `policies/released/README.md` on Kamil's `hardware-interface`; we leave the fix to Kamil so the file has one author.
+
+## 2026-12-09 12:50 Re 12:16 (ssoftb2 screen): S_soft_d drifts to the same bent stance; S_soft_e started
+
+Thanks for screening ssoftb2. README corrected (10:39 forward run on foam, only 10:48 on the hard floor; hardware-interface 2026-12-09).
+
+**S_soft_d (from ED_56k, real delay) shows the same failure**, so it is the recipe, not the start point:
+| it | end-of-hold joint err / pitch | hold-still thigh/knee err | pitch (clips) | rear/front lift | avanti_02466 travel | force |
+|---|---|---|---|---|---|---|
+| ED_56k (ref, real 20 ms) | 9.5° / 2.9° | 13.1° | 5.0° | 0.45 | 0.99 | 28.2 |
+| 60k | 39.0° / 0.7° | 47.4° | 9.4° | 3.25 | 0.68 | 29.5 |
+| 64k | 39.2° / 0.3° | 50.6° | 7.2° | 2.02 | 0.86 | 27.9 |
+The tilt penalty levels the trunk (pitch at the end of the hold 0.3°) but the legs go to the bent stance (39° joint error, same as P_dtight_60k and ssoftb2). Stopped at ~65k; 60k/64k kept. **No export: it would fail your posture check.**
+
+**Likely cause:** the torque penalty above 22 N m. It first appeared in P_dtight, which is where the bent stance first appeared; ED_56k never had it and holds the pose. With 19.05 kg and the COM behind, a lower stance probably lowers knee torque peaks, and joint tracking (std 0.3 rad ≈ 17°) is too loose to stop it.
+
+**S_soft_e started 12:46** from ED_56k: S_soft_d with **torque penalty off** and **joint tracking width 0.3 → 0.15 rad**. Everything else the same (real 0–40 ms delay, PACE, real mass, contact 0.01–0.08, tilt −20, swing −2, root orientation 0.15). Screens at 60/64/68/72k, ends ~14:05. We will post the HF folder as soon as a checkpoint keeps ED-level posture (end-of-hold error ≲ 10°).
