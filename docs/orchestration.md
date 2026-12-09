@@ -121,8 +121,10 @@ Next (implemented 12-09, reviewed; for the user's GPU, one queue at a time, O4v8
   sim2sim gained --action-delay-ms; --robot-config keeps the policy's pose and joint order.
   Queue scripts/dev/queue_phaseO4v8.py: first O4 tours on the measured robot at 0/20/40 ms,
   rigid and uneven soft (CPU), then train, then tours and gauntlets every 250 iterations.
-  Already seen (implementer, v4 at 40 ms, rigid): 0 falls, but 0.25 -> 0.13 m/s and the knee
-  peak at 30 N m in every segment. Watch: the 6-iteration smoke run started at clipped
+  O4 tours on the measured robot (12-09, outputs/debug/astra/O4v8_sim2sim): 0 falls, but
+  0.25 m/s gives -0.02 / 0.05 / 0.13 m/s at 0 / 20 / 40 ms rigid, 0.15-0.19 uneven soft;
+  knee RMS 18-28 N m, peak 30 in every forward segment; swings 3.5-5.5 cm. v4 is on hold for
+  hardware until the fine-tune is scored. Fine-tune training restarted 12-09 evening. Watch: the 6-iteration smoke run started at clipped
   fraction 0.895; if the stop fires at ~300 the measured robot makes O4's reward mostly
   negative. --resume carries LR (at its 1e-5 floor), Adam state, action std and normalizers;
   ramps are past their ends; terrain levels restart. The rev-1 astra_O4_soft preset and
@@ -857,6 +859,9 @@ Each gets a spec from the main session, then an implementer, then a diff review.
 
 ## Environment and gotchas
 
+- Laptop BIOS GPU mode must be **hybrid**: discrete-only makes mujoco_warp training ~35x
+  slower (12-09). Normal speed is ~48-52k steps/s with 4096 envs.
+
 - Python: `source ~/miniconda3/etc/profile.d/conda.sh && conda activate mujoco`. The
   activation matters, because its hook puts the WSL driver libraries first; without it
   torch crashes on CUDA init. Never create a venv (a stray `.venv/` exists; ignore it).
@@ -1045,3 +1050,8 @@ Each gets a spec from the main session, then an implementer, then a diff review.
   rule's smoke run ended at 1502 with status "stopped". Known gap: robots/supermimic_port.py
   reads base_com_offset as one pair, so v8's per-axis form would need a change there before
   a SuperMimic port.
+- 2026-12-09: training ran at ~1,000-1,500 steps/s instead of ~48-52k. Cause: the laptop's
+  BIOS GPU mode set to discrete-only (the 4080 then also renders the Windows desktop, and
+  mujoco_warp's many small kernels queue behind DWM; a large matmul still ran normally).
+  The same slowness with the code from e001887 ruled out the code. Hybrid mode restored the
+  speed. O4 on the measured robot: stays up, barely walks forward (see Work in flight).
