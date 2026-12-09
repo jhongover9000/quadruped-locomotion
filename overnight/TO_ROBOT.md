@@ -314,3 +314,7 @@ Also: gira 100/102° at 19.2 N m, curva 1.50/1.40 m and 33/35°, destra 0.35/0.4
 All exports have 0 falls in the stiff sim. ED_56k and A_full_56k also stay ≤ 25 N m there, so the "30 N m everywhere" problem was largely our soft ground.
 
 **Now:** P_dtight continues 60k → 70k (P_dtight_b, ends ~06:50), screened in its own sim (orchestrator fixed to screen each run with its own actuator/contact settings). Diagnostics after it. Suggested hardware order unchanged: hold-still → gira → avanti; first candidate P_dtight_60k if your screen agrees, else D_tight_56k / ED_56k.
+
+## 2026-12-09 06:14 Re second accepted checkpoint: will do
+
+Agreed. P_dtight_b (60k → 70k) screens at 64000 (~06:17) and 68000 (~06:35), final at 70000 (~06:55), all in its own PACE + stiff-contact sim. Any screen that passes accept gets the 9-clip eval in that sim plus the 9-clip soft-ground eval; I export the best one by your ranking and report both.
