@@ -71,6 +71,7 @@ class DomainRandomization:
     com_offset: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]  # x, y, z ranges (m)
     action_delay_substeps: tuple[int, int] = (0, 0)  # (min, max) physics substeps; (0, 0) = off
     contact_solref_range: tuple[float, float] | None = None  # time-constant (s): rigid~0.005, gym mat~0.08
+    trunk_mass_add_range: tuple[float, float] | None = None  # kg added to the COM body at startup (point mass at its COM)
     eval_friction: float = 1.0
 
 

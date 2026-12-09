@@ -73,6 +73,10 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         over_run = torch.zeros(n, 12, device=device)  # current run of control steps with |force| > 27 N m
         over_max = torch.zeros(n, 12, device=device)
         force_samples = []
+        knee_samples = []  # rear knees (RR_calf, RL_calf)
+        qerr_max = torch.zeros(n, 12, device=device)  # |q - clip q| per joint
+        pitch_max = torch.zeros(n, device=device)
+        REAR_KNEE = [8, 11]
 
         def _yaw(q):  # wxyz
             return torch.atan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
@@ -101,7 +105,11 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             over_max = torch.maximum(over_max, over_run)
             if upd.any():
                 force_samples.append(f_abs[upd].flatten())
+                knee_samples.append(f_abs[upd][:, REAR_KNEE].flatten())
             tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
+            qerr_max = torch.where(m, torch.maximum(qerr_max, (d.joint_pos - cmd.joint_pos).abs()), qerr_max)
+            pitch = torch.rad2deg(torch.atan2(g[:, 0], -g[:, 2])).abs()  # trunk pitch from gravity in the body frame
+            pitch_max = torch.where(upd, torch.maximum(pitch_max, pitch), pitch_max)
             root_end = torch.where(m, d.root_link_pos_w[:, :2], root_end)
             ref_end = torch.where(m, cmd.root_pos_w[:, :2], ref_end)
             y, ry = _yaw(d.root_link_quat_w), _yaw(cmd.body_quat_w[:, 0])
@@ -126,6 +134,11 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             max_over27_ms_by_joint=(over_max.max(0).values * 20.0).tolist(),
             travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
             yaw_deg=float(torch.rad2deg(yaw_acc).median()), ref_yaw_deg=float(torch.rad2deg(ref_yaw_acc).median()),
+            joint_err_max_deg_by_joint=torch.rad2deg(qerr_max.max(0).values).tolist(),
+            thigh_knee_err_max_deg=float(torch.rad2deg(qerr_max[:, [j for j in range(12) if j % 3 != 0]].max())),
+            rear_knee_peak_Nm=float(tau_max[:, REAR_KNEE].max()),
+            rear_knee_p99_Nm=float(torch.quantile(torch.cat(knee_samples), 0.99)) if knee_samples else 0.0,
+            pitch_max_abs_deg=float(pitch_max.max()),
         )
     finally:
         env.close()
@@ -153,7 +166,8 @@ def main():
         res.append(r)
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
-              f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m  yaw {r['yaw_deg']:.0f}/{r['ref_yaw_deg']:.0f} deg", flush=True)
+              f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m  yaw {r['yaw_deg']:.0f}/{r['ref_yaw_deg']:.0f} deg  "
+              f"qerr(thigh/knee) {r['thigh_knee_err_max_deg']:.1f}  rear knee {r['rear_knee_peak_Nm']:.1f} p99 {r['rear_knee_p99_Nm']:.1f}  pitch {r['pitch_max_abs_deg']:.1f}", flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(dict(ckpt=str(a.ckpt), delay_ms=a.delay_ms, envs=a.envs, results=res), indent=2))
 

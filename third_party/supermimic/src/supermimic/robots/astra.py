@@ -17,6 +17,7 @@ Where the numbers come from:
 from __future__ import annotations
 
 import re
+from functools import partial
 from pathlib import Path
 
 from supermimic.robots.spec import DomainRandomization, ObsNoise, ResetNoise, RobotSpec, SimSettings, StateScales, TorqueModelSpec
@@ -90,10 +91,34 @@ ACTION_SCALE: dict[str, float] = {
 }  # rad per unit action, as in the velocity tasks
 
 
-def get_spec():
+def get_spec(trunk_mass_add: float = 0.0, trunk_com_dx: float = 0.0):
+    """The MJCF. ``trunk_mass_add`` (kg) is added to the trunk with its inertia scaled in proportion;
+    ``trunk_com_dx`` (m) moves the trunk COM along x. Both 0 = the MJCF as delivered (17.0 kg)."""
     import mujoco
 
-    return mujoco.MjSpec.from_file(str(XML))
+    spec = mujoco.MjSpec.from_file(str(XML))
+    if trunk_mass_add or trunk_com_dx:
+        b = spec.body(ROOT_BODY)
+        if trunk_mass_add:
+            k = (b.mass + trunk_mass_add) / b.mass
+            b.mass = b.mass * k
+            if b.fullinertia is not None and any(b.fullinertia):
+                b.fullinertia = [x * k for x in b.fullinertia]
+            else:
+                b.inertia = [x * k for x in b.inertia]
+        if trunk_com_dx:
+            b.ipos = [b.ipos[0] + trunk_com_dx, b.ipos[1], b.ipos[2]]
+    return spec
+
+
+# Robot side, 9 Dec 2026: the real Astra weighs 19.05 kg (MJCF 17.0) and its whole-body COM is ~40 mm
+# behind the hip centre (MJCF -13 mm). Putting the 2.05 kg in the trunk, a trunk COM shift of -62.4 mm
+# gives -40 mm; the measured -10...-70 mm spread is +3.6...-128.5 mm of trunk COM shift (DR around -62.4).
+# Opt-in per run: SM_SPEC_OVERRIDES='{"real_mass": true}'.
+REAL_TRUNK_MASS_ADD = 2.05
+REAL_TRUNK_COM_DX = -0.0624
+REAL_COM_DR_X = (-0.066, 0.066)
+REAL_MASS_DR = (-1.905, 1.905)  # +-10 % of 19.05 kg, as a point mass at the trunk COM
 
 
 def _collision_cfg():
@@ -112,7 +137,7 @@ def _collision_cfg():
     )
 
 
-def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0, actuator: str = "default"):
+def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1.0, actuator: str = "default", real_mass: bool = False):
     """Fresh EntityCfg: one position actuator per joint with the YAML's gains.
     ``stiffness_scale`` multiplies every kp and keeps the damping ratio (kd x sqrt(scale));
     it is 1 except for the open-loop feasibility screen. ``actuator="pace"`` swaps in the PACE-fitted
@@ -146,7 +171,7 @@ def get_entity_cfg(domain_randomization: bool = True, stiffness_scale: float = 1
         # joint_pos here is also q0 (obs / goal / action offset): keep HOME. Episodes start from the clip's frame.
         init_state=EntityCfg.InitialStateCfg(pos=(0.0, 0.0, STAND_Z + 0.01), joint_pos=dict(HOME), joint_vel={".*": 0.0}),
         collisions=(_collision_cfg(),),
-        spec_fn=get_spec,
+        spec_fn=partial(get_spec, REAL_TRUNK_MASS_ADD, REAL_TRUNK_COM_DX) if real_mass else get_spec,
         articulation=EntityArticulationInfoCfg(actuators=actuators, soft_joint_pos_limit_factor=1.0),
     )
 
@@ -267,12 +292,17 @@ def astra_spec(stiffness: float | None = None) -> RobotSpec:
     # Two non-field keys: "actuator" ("default" / "pace") and "dr" (fields of DomainRandomization, lists as tuples).
     overrides = json.loads(os.environ.get("SM_SPEC_OVERRIDES", "{}"))
     actuator = overrides.pop("actuator", "default")
+    real_mass = bool(overrides.pop("real_mass", False))
     dr = overrides.pop("dr", None)
+    if real_mass:
+        # nominal mass / COM go into the model (so DR-off evaluation uses them too); DR around them
+        c = spec.dr.com_offset
+        spec = replace(spec, dr=replace(spec.dr, com_offset=(REAL_COM_DR_X, c[1], c[2]), trunk_mass_add_range=REAL_MASS_DR))
     if dr:
         spec = replace(spec, dr=replace(spec.dr, **{k: tuple(v) if isinstance(v, list) else v for k, v in dr.items()}))
     if overrides:
         spec = replace(spec, **overrides)
     scale = 1.0 if stiffness is None else float(stiffness) / KP["FR_hip_joint"]
-    if stiffness is not None or actuator != "default":
-        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale, actuator=actuator))
+    if stiffness is not None or actuator != "default" or real_mass:
+        spec = replace(spec, entity_cfg_fn=partial(get_entity_cfg, stiffness_scale=scale, actuator=actuator, real_mass=real_mass))
     return spec

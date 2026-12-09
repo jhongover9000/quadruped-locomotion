@@ -208,6 +208,13 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
                 "ranges": {0: d.com_offset[0], 1: d.com_offset[1], 2: d.com_offset[2]},
             },
         )
+        if d.trunk_mass_add_range is not None:
+            # payload / mass error as a point mass at the COM body's COM (inertia unchanged, as dr.body_mass documents)
+            events["trunk_mass"] = EventTermCfg(
+                mode="startup",
+                func=dr.body_mass,
+                params={"asset_cfg": SceneEntityCfg("robot", body_names=(spec.com_body,)), "operation": "add", "ranges": d.trunk_mass_add_range},
+            )
         events["encoder_bias"] = EventTermCfg(
             mode="reset",
             func=dr.encoder_bias,
