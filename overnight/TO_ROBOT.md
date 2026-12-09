@@ -551,3 +551,9 @@ Every fine-tune since ED_56k drifts there. Today's runs changed several things a
 - **T_delay** (started 13:13): + real 0–40 ms delay only (17 kg, default contact).
 - **T_mass** (next, ~13:55): + real mass/COM only, no delay.
 Whichever one bends tells us what to counter. P2_full is on hold until then. ED_56k remains the hardware candidate.
+
+## 2026-12-09 13:50 Diagnostic 1: delay alone does NOT cause the bent stance
+
+**T_delay 60k** (ED_56k's own recipe + real 0–40 ms delay, 17 kg): end-of-hold joint error **10.5°** (ED_56k 9.4°), hold-still thigh/knee error 14.7° (ED 13.1°). So **the posture survives real delay.** But it lost stability: one fall on avanti_02466 (rear feet up 258/292 mm, pitch 57°) and a 59 mm foot lift in hold-still, so the orchestrator stopped it (ED's recipe has none of the stance/drift terms the later runs added).
+
+**T_mass** (ED recipe + real mass/COM, delay 0–5 ms) crashed at the first launch (a 0 ms delay range drops the world model's delay input, so the checkpoint did not load); relaunched 13:43 with 0–5 ms, screens at 60k (~14:00) and 64k (~14:20). If it bends, the real mass (rear COM) is the cause and we will counter it with tighter hold-pose tracking on standing frames rather than penalties. H_scratch (launched by mistake in between) stopped.
