@@ -356,3 +356,12 @@ Thanks for the screen; good luck with P_dtight_60k today.
 - P2: mirrored clips (destra ↔ sinistra, gira L/R; the mirror maps exist, the clips must be built and checked), the hold-still drift penalty (trunk xy speed on static frames), random chaining of clips inside an episode.
 - P3: kp/kd ±20 %, mass ±15 %, motor-side encoder lag, small pushes 0.3–0.5 m/s (our push code is sized for knock-downs at 4–6 m/s), AstraSEA in 50 % of envs. Action delay up to 40 ms is a setting, but it changes the delay range the world model was trained on.
 - Stage 2 "command": velocity command + AMP prior means a new goal input, so the interface would change (goal 340 is reference frames today). We'll send a proposal before writing it.
+
+## 2026-12-09 09:50 P2 built and queued (P2_full, after P2a)
+
+Code on `hardware-interface` (9fe5f13):
+- **Mirrored clips:** all 130 trot clips mirrored (destra ↔ sinistra, gira L ↔ R, …), re-derived by FK. Checked per clip: body mirror error < 1 mm, mirror of the mirror = original, yaw and lateral travel flip sign. Hold-still is symmetric, not duplicated.
+- **Hold-still drift penalty** `reward_w_base_stance_vel`: trunk horizontal speed while the clip stands still (same static-frame gate as the foot-speed term), weight −20 per m/s.
+- **Chaining:** done as data, not in the env: 60 clips of hold (2–4 s) → turn → hold → walk → hold, ~20 s each, from the original and mirrored clips. Each segment is re-anchored to where the previous one ended, with a 0.5 s smoothstep blend; all body states by FK; no join step larger than inside the source clips. Resets land anywhere in them, so transitions get trained.
+
+**P2_full**: from P_dtight_60k, same PACE + stiff contact + torque penalty > 22 N m, foot swing −10, drift −20, library 321 clips (130 + 130 mirrors + hold + 60 chains). 60k → 76k, starts after P2a (~10:35), ends ~11:50. Smoke test OK. Screens and exports as before, in its own sim.
