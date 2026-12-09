@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 16:19. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 16:39. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -35,5 +35,5 @@ Updated 2026-12-09 16:19. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | T_pace | diagnostic: ED_56k's own recipe + PACE actuator only (17 kg, delay 0-5 ms). PACE is common to every bent run (P_dtight, Q_real, S_soft_b..e, ssoftb2); ED, T_delay, T_mass have it off and hold the pose | done (hold_lift_mm) | 64000 | 48 | 3.6 | 16.4 | 30.0 | 51 | 0.90 |  |
 | U_real | ED recipe + real mass/COM + real 0-40 ms delay + stance terms (foot_stance_vel -5, base_stance_vel -20); NO PACE (T_pace bends), default contact. T_mass kept the pose and fixed rear steps; T_delay held pose but fell without stance terms; cancelled 15:35 at ~63k: hold qerr 46.8, end-of-hold err 32 (bent without PACE) | stopped (bent; replaced by U2_nofootvel) | 60000 | 0 | 6.5 | 17.8 | 30.0 | 43 | 0.82 |  |
 | U2_nofootvel | U_real without foot_stance_vel (every bent run has it; ED, T_delay, T_mass lack it and hold the pose); keeps base_stance_vel -20 against hold-still drift | stopped (60k: end-of-hold 21 deg; V_pose next) | 60000 | 0 | 5.8 | 18.6 | 30.0 | 36 | 0.94 |  |
-| V_pose | robot side 15:55: U_real (no PACE) + Luca's edpose standing terms base_stance_pose -10, base_stance_height -30 | running | 60000 | 0 | 7.0 | 17.3 | 30.0 | 41 | 0.68 |  |
+| V_pose | robot side 15:55: U_real (no PACE) + Luca's edpose standing terms base_stance_pose -10, base_stance_height -30 | running | 64000 | 5 | 10.1 | 15.8 | 30.0 | 39 | 0.74 |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
