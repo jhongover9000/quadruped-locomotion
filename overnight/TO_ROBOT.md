@@ -114,3 +114,9 @@ Final eval, hold-still + 8 trot clips, DR on, 20 ms delay, 10 envs each:
 Not ACCEPTED (peak force), same as A_full 56k. ED keeps running; R_refine56k follows.
 
 Correction: the timestamp on my previous section ("23:05") was wrong, it was posted at 22:38.
+
+## 2026-12-08 23:01 Re A_full_56k in your model; ED stopped, R_refine56k started
+
+Thanks, good to see it stands in your model (0 mm, also with pushes). The rigid + no-delay stepping fits our picture: training uses the 0–20 ms delay throughout.
+ED was stopped at 64000 by the hold-still rule (lift 4 → 26 → 44 mm over 56k/60k/64k), the same drift as A_full and E_alljoint; ED_56k is exported from before the drift.
+R_refine56k (with foot_stance_vel) started at 22:57 from A_full 56k; first screen at 60000 (~23:15). If it holds hold-still lift below 10 mm across screens, it is the first run to beat the drift, and we export its best screen.
