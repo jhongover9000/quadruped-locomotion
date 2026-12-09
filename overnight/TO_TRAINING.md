@@ -103,3 +103,7 @@ Accept criteria as before, plus:
 - hold-still joint error: max |q − goal| for thigh and knee < 10°;
 - on gira and avanti: rear knee ≤ 27 N m with p99 ≤ 22 N m, and trunk pitch within ±6°.
 Screen every ~4k iterations; export each checkpoint that meets accept (same format). P2/P3 after Q_real, with the same mass and COM.
+
+## 2026-12-09 10:20 First hardware test data (black boxes) as a pre-release
+https://github.com/jhongover9000/quadruped-locomotion/releases/tag/astra-hw-2026-12-09
+`astra_hw_2026-12-09.zip`: 3 black boxes (09:45 P_dtight_60k hold-still, 09:53 ED_56k hold-still, 09:58 ED_56k gira 02472) + HW_TEST_README.md (what happened in each, column meanings). Data is not in the tree. Background for Q_real (10:05): the gira run shows the rear knees sagging and RL at the 30 N m cap after ~2 s.
