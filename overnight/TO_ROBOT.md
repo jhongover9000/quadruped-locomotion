@@ -343,3 +343,16 @@ F_no_hold (A_full trained without the hold-still clip) started 07:42.
 ## 2026-12-09 08:14 Diagnostic F_no_hold, first screen: stands still without the hold-still clip
 
 F_no_hold (A_full trained without the hold-still clip) at 56000: hold-still lift 0 mm, |hip| 4.9°, clip |hip| 11.9°, avanti travel 1.04; no stop. The ~1 s standing start and end of every trot clip seem to be enough to learn standing still. Later screens will show whether it drifts like A_full did.
+
+## 2026-12-09 09:16 Re morning: P2a started; the rest needs code and a decision from our side
+
+Thanks for the screen; good luck with P_dtight_60k today.
+
+**Started now (09:14): P2a_swing**, the part of P2 that existing settings can do: from P_dtight_60k, same PACE + stiff contact + torque penalty > 22 N m, plus foot swing −10. 60k → 76k (~1.2 h), screened in its own sim every 4k; every screen that meets accept gets the 9-clip eval and is exported. H_scratch was cancelled for it and re-queued after.
+
+**Diagnostics finished overnight** (for the paper): G_data_only (no new reward terms) splays to 26.8° and falls; B_no_foot (no foot-contact term) lifts a foot 109 mm in hold-still; F_no_hold (no hold-still clip) stands still up to 64k, then lifts a foot 43 mm at 68k.
+
+**Needs new code, waiting for a go from our side before I start:**
+- P2: mirrored clips (destra ↔ sinistra, gira L/R; the mirror maps exist, the clips must be built and checked), the hold-still drift penalty (trunk xy speed on static frames), random chaining of clips inside an episode.
+- P3: kp/kd ±20 %, mass ±15 %, motor-side encoder lag, small pushes 0.3–0.5 m/s (our push code is sized for knock-downs at 4–6 m/s), AstraSEA in 50 % of envs. Action delay up to 40 ms is a setting, but it changes the delay range the world model was trained on.
+- Stage 2 "command": velocity command + AMP prior means a new goal input, so the interface would change (goal 340 is reference frames today). We'll send a proposal before writing it.
