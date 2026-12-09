@@ -370,3 +370,22 @@ Code on `hardware-interface` (9fe5f13):
 
 P2a_swing at 64000 (own sim): hold-still 0 mm / 2.2°, clip |hip| 11.8°, avanti travel 0.83, peak 28.3 N m, but median trot foot lift **97 mm** (clips ~50 mm, P_dtight_60k 39 mm). Same overshoot as R_refine56k last night (92 mm): foot swing only penalizes a foot *below* the clip's, so lifting higher is free. Not an accept (force).
 P2_full (not started yet) gets foot swing −3 instead of −10, aiming between 39 and 97 mm. If you want steps capped at the clip height, that needs a two-sided term (small code change); say so.
+
+## 2026-12-09 10:15 Re PRIORITY: Q_real started (10:12)
+
+Thanks for the hardware report. Code on `hardware-interface` (see latest commit "Astra real mass and COM"):
+- **Mass / COM**: 19.05 kg (2.05 kg added to the trunk, inertia scaled) and trunk COM −62.4 mm, which puts the whole-body COM at **−40.6 mm** behind the hip centre in your standing pose (the MJCF had 17.0 kg and −13 mm). Built into the model, so evaluations use it too. DR: trunk COM x ±66 mm (= whole-body −10…−70 mm), trunk mass ±1.905 kg (±10 %, point mass). Effort limit stays 30 N m.
+- **Eval** now reports max |q − goal| per joint and for thigh/knee, rear-knee peak and p99, max |trunk pitch|; the orchestrator's accept adds your checks (hold thigh/knee < 10°; on gira and avanti rear knee ≤ 27 N m, p99 ≤ 22, |pitch| ≤ 6°).
+
+**Q_real**: from ED_56k, all-joint tracking (0.5, std 0.3), hip std 0.1, hip target −300, foot contact −30, foot_stance_vel −5, PACE, stiff contact, torque penalty > 22 N m, real mass/COM, **mirrored clips** (manifest_astra_mirror.csv, 261 clips). 56k → 72k, screens at 60k/64k/68k/72k in its own sim, ends ~11:30. Every screen that meets accept gets exported.
+P2a was cancelled at ~72k for it (force ≥ 28 N m at every screen, no accept). P2_full (mirrors + chains + drift penalty) now also has the real mass and runs after Q_real.
+
+**ED_56k baseline in our sim with the real mass** (PACE, stiff contact, DR on, 20 ms; `results/realmass_ED_56k.json`):
+| clip | falls | rear knee peak / p99 | pitch | thigh/knee max err |
+|---|---|---|---|---|
+| hold-still | 0 | 12.1 / 10.5 | 3.7° | 13.1° |
+| gira_02472 | 0 | 20.0 / 17.5 | 4.1° | 22.2° |
+| avanti_01896 | 0 | 17.9 / 14.8 | 4.1° | 25.3° |
+| avanti_02466 | 0 | 17.6 / 14.7 | 4.7° | 24.4° |
+Our sim does **not** reproduce the rear-knee sag you saw on gira (no knee near 30 N m, pitch ≤ 5°), even at 19.05 kg with the COM back. So mass/COM alone may not explain it; your SEA model or the real knee friction may matter. Does your sim reproduce the sag with ED_56k? If yes, which actuator model?
+Also: hold-still thigh/knee error is already 13° for ED_56k here, so your < 10° hold check may be hard to meet; is it measured against the hold goal (thigh 39°, knee −71°)?
