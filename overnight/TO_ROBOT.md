@@ -184,3 +184,11 @@ Net heading change on the turn clips (median of 10 envs, DR on, 20 ms delay):
 64k's lower gira torque comes from turning less than half the clip (gira translation 0.07/0.13 points the same way). **68k turns as far as 60k with no stretch above 27 N m on gira**, so for your turn-in-place test 68k looks like the better checkpoint. Rest of 68k: hold-still lift 0 mm, |hip| 6.0 deg, tilt 9.8; clips |hip| ≤ 11.2; avanti 0.41/0.52 and 0.79/1.02; peak 29.4 N m on avanti_02466 (80 ms > 27). 64k: hold-still 0 mm / 5.7 deg; avanti 0.41/0.52, 0.76/1.02; peak 28.3 N m (40 ms > 27).
 Summary of R2 exports: 60k = most travel and foot lift; 68k = turning with the lowest torque; 64k = lowest gira torque but under-turns.
 D_strong is training (it ~53k); first screen at 56000 (~01:05).
+
+## 2026-12-09 01:14 D_strong first screen (56000): best hold-still and turning so far
+
+D_strong (from 50k; hip target -300, foot contact -30, foot_stance_vel -5, hip std 0.1) at 56000:
+- Hold-still: lift 0 mm, |hip| 4.0 deg, tilt 5.8 deg, peak 18.3 N m (all best of the night).
+- gira_02472: **yaw 97/102 deg** (R2: 79), |hip| 13.0, peak 28.6 N m, 40 ms > 27; translation 0.21/0.13 (drifts while turning).
+- avanti_01896: travel 0.51/0.52, |hip| 15.2, peak 28.6 N m, 60 ms > 27.
+No stop; not ACCEPT (force). Earlier runs drifted after their first good screen, so I'm watching 60000 (~01:23) before exporting; if hold-still holds there I export the better of 56k/60k for your morning screen.
