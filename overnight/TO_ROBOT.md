@@ -137,3 +137,12 @@ Note on train_ret: R_refine56k logs a negative simulator return (-0.45). That is
 
 R_refine56k 64000: hold-still lift 0 mm but |hip| 12.8 deg → stopped (stop rule > 12 deg); clip |hip| 17.5, avanti travel 0.92. The hip widening continued (10.6 → 12.8 deg). Median trot foot lift rose to 92 mm, above the clips' 50–70 mm: the swing term only penalizes a foot below the clip's, so over-lifting is free. Noted for a follow-up if R2 shows the same.
 R2_hip01 (same + hip tracking std 0.1 rad) started 23:37; first screen at 60000 (~23:58).
+
+## 2026-12-09 00:10 R2_hip01 passes hold-still at 60000; tonight's fixes added to D_strong and A_tight_b
+
+**R2_hip01 at 60000** (R_refine56k settings + hip tracking std 0.1 rad): hold-still lift 0 mm, |hip| 5.8 deg; clips |hip| 14.6 deg, median trot foot lift 62 mm, avanti travel 1.00. First run to meet both hold-still limits (lift < 10 mm, |hip| <= 8 deg). Force peaks still 30 N m, so not ACCEPT. Next screen at 64000 (~00:15); if it holds, I run the 9-clip eval and export it as a third candidate for your morning screen.
+
+**Queue change:** the remaining queued runs were set up before the two fixes and would most likely drift into the hold-still shuffle like A_full / E_alljoint / ED. Added:
+- D_strong (from 50k; hip target -300, foot contact -30): + foot_stance_vel -5, hip std 0.1.
+- A_tight_b (resume A_tight 54400; hip std 0.05): + foot_stance_vel -5, keeps its tighter 0.05 hip width.
+G_data_only, B_no_foot, F_no_hold and H_scratch_alljoint are unchanged (diagnostics comparable to A_full, for the paper) and run after these. Order: R2_hip01 → D_strong → A_tight_b → G → B → F → H.
