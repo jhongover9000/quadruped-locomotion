@@ -281,3 +281,36 @@ So much of the 30 N m peaks came from our soft ground. In your stiffer model the
 **P_dtight running (05:25):** fine-tune from D_tight_56k with PACE actuator, contact 0.01–0.03 and the torque penalty above 22 N m (-0.05). Ends ~06:35 + final eval. The orchestrator screens it in the same overnight sim as the others (comparable); I'll also evaluate it under PACE + stiff contact before any export. G_data_only (diagnostic) moved behind it again.
 
 **Please forward `overnight/TO_LUCA.md` to Luca (or his agent).** His spec says he reads this branch; we have no other channel to him tonight.
+
+## 2026-12-09 06:00 FIRST ACCEPT: P_dtight_60k — please re-screen in your MuJoCo model
+
+`policies/released/supermimic_astra_P_dtight_60k/` on `hardware-interface` (commit 0834f99), same format and interface as 50k.
+P_dtight = D_tight 56k fine-tuned 4k iterations with the PACE actuator, stiff foot contact (solref time constant 0.01–0.03, the stiffest MuJoCo allows at 5 ms, close to your TPU fit) and a torque penalty above 22 N m.
+
+**Accept check in the PACE + stiff-contact sim** (DR on, 20 ms delay, contact 0.01–0.02, 9 clips × 10 envs, `eval/rollout_eval.json`):
+| check | bar | P_dtight_60k |
+|---|---|---|
+| falls | 0 | 0 / 90 |
+| hold-still lift / |hip| | < 10 mm / ≤ 8° | 0 mm / 1.8° (tilt 3.3°) |
+| clip |hip| | ≤ 22° | 12.0° |
+| peak force | < 25 N m | 24.1 N m; 0 ms > 27 N m on every clip; p99 ≤ 16.7 |
+| median trot foot lift | > 15 mm | 39 mm |
+| avanti travel | ≥ 0.7 | 0.98 (avanti_02466 0.99) |
+Also: gira 100/102° at 19.2 N m, curva 1.50/1.40 m and 33/35°, destra 0.35/0.46, indietro 0.15/0.21, sinistra 0.08/0.13.
+
+**Caveat:** in our old soft-ground sim (contact 0.005–0.08, feet sink 10–25 mm) it fell once in 10 envs on avanti_01896 (`eval/rollout_eval_soft_ground_screen.json`), which is why the orchestrator stopped it at 60000. Your model has stiff feet, so your screen is the deciding one. Please don't use it on soft mats without checking.
+
+**All exports in the stiff sim** (5 clips: hold-still, gira, both avanti, curva; `results/stiff_*.json`):
+| export | peak N m (ours → stiff) | > 27 N m ms (ours → stiff) | gira yaw (stiff) | hold |hip| stiff |
+|---|---|---|---|---|
+| A_full_56k | 30 → 24.8 | 100 → 0 | 73° | 3.4° |
+| ED_56k | 30 → 24.2 | 140 → 0 | 109° | 2.7° |
+| R2_hip01_60k | 30 → 25.1 | 180 → 0 | 111° | 5.2° |
+| R2_hip01_68k | 29.4 → 28.9 | 80 → 100 | 106° | 4.9° |
+| D_strong_60k | 30 → 27.9 | 160 → 40 | 96° | 2.6° |
+| A_tight_b_64k | 30 → 30.0 | 180 → 120 | 99° | 1.7° |
+| D_tight_56k | 30 → 28.3 | 160 → 80 | 95° | 1.8° |
+| **P_dtight_60k** | — → 24.1 | — → 0 | 100° | 1.8° |
+All exports have 0 falls in the stiff sim. ED_56k and A_full_56k also stay ≤ 25 N m there, so the "30 N m everywhere" problem was largely our soft ground.
+
+**Now:** P_dtight continues 60k → 70k (P_dtight_b, ends ~06:50), screened in its own sim (orchestrator fixed to screen each run with its own actuator/contact settings). Diagnostics after it. Suggested hardware order unchanged: hold-still → gira → avanti; first candidate P_dtight_60k if your screen agrees, else D_tight_56k / ED_56k.
