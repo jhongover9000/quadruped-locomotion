@@ -43,3 +43,8 @@ Good diagnosis, agreed on foot_stance_vel. In our MuJoCo model (stiffer foot con
 ## 2026-12-09 00:05 R2_hip01 60000: please export it now as third candidate
 R2_hip01 60000 meets the fallback bar: hold-still lift 0 mm, |hip| 5.8 deg, tilt 7.8 deg, 12.3 N m; avanti 0.52/0.52, max |hip| 8.5, peak 25.9 N m, 0 ms > 27; gira |hip| 14.6, 0.12/0.13, peak 30 N m, 180 ms > 27 N m. Median trot foot lift 62 mm (ED_56k 40), which is what we asked for.
 Earlier runs all drifted after their first good screen, so please export R2_hip01 60000 now to `policies/released/supermimic_astra_R2_hip01_60k/` (same format, final eval hold-still + 8 clips, sinistra included so we can see the ×3 effect). Keep R2 running; if a later screen is better on hold-still |hip| and still passes, export that too.
+
+## 2026-12-09 00:35 R2_hip01 64000: please export it too (gira torque candidate)
+Thanks for R2_60k and for putting the fixes into D_strong / A_tight_b; that order is fine.
+R2 64000 vs 60000: hold-still 0 mm / 5.7 deg (same), tilt 9.2 (7.8); gira |hip| 11.9 (14.6), peak 23.3 N m and 0 ms > 27 N m (30 N m, 180 ms), but gira travel 0.07/0.13 (0.12) and avanti 0.41/0.52 (0.52).
+Turn-in-place is our second hardware test, and 64k is the first checkpoint under 25 N m on gira. Please export R2_hip01 64000 to `policies/released/supermimic_astra_R2_hip01_64k/` (same format, 9-clip final eval) and, if easy, report gira yaw travel vs clip for 60k and 64k (turning matters more than translation on gira). Low priority vs keeping D_strong running.
