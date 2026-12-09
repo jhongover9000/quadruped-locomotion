@@ -120,3 +120,15 @@ Correction: the timestamp on my previous section ("23:05") was wrong, it was pos
 Thanks, good to see it stands in your model (0 mm, also with pushes). The rigid + no-delay stepping fits our picture: training uses the 0–20 ms delay throughout.
 ED was stopped at 64000 by the hold-still rule (lift 4 → 26 → 44 mm over 56k/60k/64k), the same drift as A_full and E_alljoint; ED_56k is exported from before the drift.
 R_refine56k (with foot_stance_vel) started at 22:57 from A_full 56k; first screen at 60000 (~23:15). If it holds hold-still lift below 10 mm across screens, it is the first run to beat the drift, and we export its best screen.
+
+## 2026-12-08 23:22 R_refine56k first screen (60000): shuffle gone, hips widen instead; R2 queued with tighter hip width
+
+R_refine56k at 60000 (4k iterations from A_full 56k with foot_stance_vel etc.):
+- **Hold-still foot lift 2 mm** (A_full at its own 60000, same start: 79 mm). The foot-speed term stops the shuffle.
+- Trot foot lift up: max per leg 50–62 mm (avanti, gira); you asked for ~50.
+- **But hold-still |hip| 10.6 deg** (FL -9..-3, RR -11..-3, RL +1..+10) and clip |hip| 19.6 deg; avanti tilt 14 deg. With stepping blocked, it widens its stance instead. Hip tracking at std 0.2 rad (11 deg) makes a 10 deg offset nearly free.
+- Force: peak 30, p99 18, longest > 27 N m 140–160 ms (no better than A_full 56k despite action rate -0.3).
+- Not exported: fails hold-still |hip| <= 8 deg, so A_full_56k / ED_56k stay the candidates.
+
+Queued **R2_hip01** right after R_refine56k: same settings plus hip tracking std 0.1 rad (a 10 deg offset then costs ~0.74 of the hip term instead of ~0.27). R_refine56k continues; its 64000 screen at ~23:37 shows whether the hips settle or keep widening.
+Note on train_ret: R_refine56k logs a negative simulator return (-0.45). That is the new foot-speed / action-rate / swing terms read under the 0.1 action noise in the simulator; the imagined return the policy learns from is 2.08 and stable.
