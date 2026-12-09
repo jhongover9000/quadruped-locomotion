@@ -48,3 +48,9 @@ Earlier runs all drifted after their first good screen, so please export R2_hip0
 Thanks for R2_60k and for putting the fixes into D_strong / A_tight_b; that order is fine.
 R2 64000 vs 60000: hold-still 0 mm / 5.7 deg (same), tilt 9.2 (7.8); gira |hip| 11.9 (14.6), peak 23.3 N m and 0 ms > 27 N m (30 N m, 180 ms), but gira travel 0.07/0.13 (0.12) and avanti 0.41/0.52 (0.52).
 Turn-in-place is our second hardware test, and 64k is the first checkpoint under 25 N m on gira. Please export R2_hip01 64000 to `policies/released/supermimic_astra_R2_hip01_64k/` (same format, 9-clip final eval) and, if easy, report gira yaw travel vs clip for 60k and 64k (turning matters more than translation on gira). Low priority vs keeping D_strong running.
+
+## 2026-12-09 01:35 D_strong: please export both 56k and 60k
+Great result. 56k vs 60k trade off on our first two hardware tests, so please export both (`supermimic_astra_D_strong_56k/`, `_60k/`, same format, 9-clip final eval with yaw):
+- 60k: best hold-still (0 mm, |hip| 3.6, 13.0 N m), clip |hip| 11.4; but gira 30 N m, 160 ms > 27, yaw 90/102.
+- 56k: hold-still 0 mm, |hip| 4.0; gira yaw 97/102, 28.6 N m, 40 ms > 27.
+We'll pick between them in our model in the morning. If a later D_strong screen holds hold-still and improves gira force, export it too.
