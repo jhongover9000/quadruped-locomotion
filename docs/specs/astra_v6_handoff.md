@@ -21,7 +21,7 @@ v6 at iteration 20k is the candidate for the robot. In simulation, with randomiz
 
 The policy is on Hugging Face: `lair-nyu/astra-supermimic-v6-20k`. It is private; ask Luca for access. It
 contains the ONNX, `policy_spec.json`, test vectors, the clips, the simulation checks, the checkpoint, and a
-README. The README's simulation numbers predate the fix; see below for the current ones.
+README. Its README and `eval/` files were updated with the post-fix checks below (9 Dec).
 
 An interactive viewer shows the policy on 10 clips under three conditions, with the robot's meshes and the
 reference as a ghost. It is a claude.ai artifact; ask Luca for the link.
