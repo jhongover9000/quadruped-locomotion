@@ -74,6 +74,15 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
         over_max = torch.zeros(n, 12, device=device)
         force_samples = []
 
+        def _yaw(q):  # wxyz
+            return torch.atan2(2 * (q[:, 0] * q[:, 3] + q[:, 1] * q[:, 2]), 1 - 2 * (q[:, 2] ** 2 + q[:, 3] ** 2))
+
+        def _wrap(a):
+            return torch.atan2(torch.sin(a), torch.cos(a))
+
+        yaw_prev, ref_yaw_prev = _yaw(d.root_link_quat_w), _yaw(cmd.body_quat_w[:, 0])
+        yaw_acc, ref_yaw_acc = torch.zeros(n, device=device), torch.zeros(n, device=device)
+
         while alive.any():
             obs, _, term, tout, _ = env.step(policy(obs["policy"], obs["goal"]))
             done = (term | tout) & alive
@@ -95,6 +104,11 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             tilt_max = torch.where(upd, torch.maximum(tilt_max, tilt), tilt_max)
             root_end = torch.where(m, d.root_link_pos_w[:, :2], root_end)
             ref_end = torch.where(m, cmd.root_pos_w[:, :2], ref_end)
+            y, ry = _yaw(d.root_link_quat_w), _yaw(cmd.body_quat_w[:, 0])
+            live = alive & ~done  # unwrapped net heading change over the whole clip (skip window included)
+            yaw_acc = torch.where(live, yaw_acc + _wrap(y - yaw_prev), yaw_acc)
+            ref_yaw_acc = torch.where(live, ref_yaw_acc + _wrap(ry - ref_yaw_prev), ref_yaw_acc)
+            yaw_prev, ref_yaw_prev = y, ry
             fell |= term & alive
             alive &= ~done
 
@@ -111,6 +125,7 @@ def eval_clip(policy, npz, n_envs: int, delay_substeps: int, device: str, robot:
             max_over27_ms=float(over_max.max() * 20.0),  # longest continuous stretch any joint stays > 27 N m
             max_over27_ms_by_joint=(over_max.max(0).values * 20.0).tolist(),
             travel_m=float((root_end - root0).norm(dim=-1).median()), ref_travel_m=float((ref_end - ref0).norm(dim=-1).median()),
+            yaw_deg=float(torch.rad2deg(yaw_acc).median()), ref_yaw_deg=float(torch.rad2deg(ref_yaw_acc).median()),
         )
     finally:
         env.close()
@@ -138,7 +153,7 @@ def main():
         res.append(r)
         print(f"{r['clip'][:44]:44s} falls {r['falls']}/{r['envs']}  |hip| {r['max_abs_hip_deg']:5.1f}  "
               f"lift(mm) {[round(x) for x in r['foot_lift_mm_max']]}  tilt {r['tilt_max_deg']:4.1f}  "
-              f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m", flush=True)
+              f"force {r['peak_actuator_force_Nm']:4.1f} p99 {r['p99_actuator_force_Nm']:4.1f} >27N {r['max_over27_ms']:.0f}ms  travel {r['travel_m']:.2f}/{r['ref_travel_m']:.2f} m  yaw {r['yaw_deg']:.0f}/{r['ref_yaw_deg']:.0f} deg", flush=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(dict(ckpt=str(a.ckpt), delay_ms=a.delay_ms, envs=a.envs, results=res), indent=2))
 
