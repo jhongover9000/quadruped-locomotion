@@ -148,6 +148,25 @@ def main(argv=None) -> int:
         late_steps = torch.zeros(num_envs, device=a.device)
         end_pos = start_pos.clone()
         end_quat = robot.data.root_link_quat_w.clone()
+        # Robot side's marks (9 Dec): thigh / knee error against the clip, rear-knee torque, trunk pitch, and the
+        # pose over the last second (on chained clips: back at the hold pose after the motion ends).
+        refs = [np.load(f)["joint_pos"] for f in files]
+        Lmax = max(len(r) for r in refs)
+        ref_q = torch.zeros(n_clips, Lmax, len(jn), device=a.device)
+        for i, r in enumerate(refs):
+            ref_q[i, :len(r)] = torch.as_tensor(r, dtype=torch.float32)
+            ref_q[i, len(r):] = torch.as_tensor(r[-1], dtype=torch.float32)
+        clip_len = torch.tensor([len(r) for r in refs], device=a.device)[clip_of_env]
+        tk = [jn.index(f"{leg}_{j}_joint") for leg in LEGS for j in ("thigh", "calf")]
+        act_joint = [mujoco.mj_id2name(mj, mujoco.mjtObj.mjOBJ_JOINT, int(mj.actuator_trnid[c, 0])).split("/")[-1] for c in ctrl.tolist()]
+        rear_knee = torch.tensor([act_joint.index(f"{leg}_calf_joint") for leg in ("RR", "RL")], device=a.device)
+        err_tk = torch.zeros(num_envs, device=a.device)          # max |q - q_ref| over thighs and knees, after 0.5 s
+        last_err = torch.zeros(num_envs, len(tk), device=a.device)  # running mean |q - q_ref| over the last 50 steps
+        last_n = torch.zeros(num_envs, device=a.device)
+        max_pitch = torch.zeros(num_envs, device=a.device)
+        last_pitch = torch.zeros(num_envs, device=a.device)
+        rk_hist: list[torch.Tensor] = []
+        rk_mask: list[torch.Tensor] = []
         while alive.any():
             act = policy(obs["policy"], obs["goal"])
             obs, _, term, tout, _ = env.step(act)
@@ -165,6 +184,18 @@ def main(argv=None) -> int:
             peak_tau_late = torch.where(late, torch.maximum(peak_tau_late, tau_now), peak_tau_late)
             over25 += (late & (tau_now > 25.0)).float()
             late_steps += late.float()
+            fr = torch.clamp(steps + 1, max=clip_len - 1)
+            e_tk = (robot.data.joint_pos[:, tk] - ref_q[clip_of_env, fr][:, tk]).abs()
+            err_tk = torch.where(late, torch.maximum(err_tk, e_tk.amax(-1)), err_tk)
+            in_last = live & (steps + 1 >= clip_len - 50)
+            last_err += torch.where(in_last[:, None], e_tk, torch.zeros_like(e_tk))
+            last_n += in_last.float()
+            g = robot.data.projected_gravity_b
+            pitch = torch.asin(torch.clamp(g[:, 0], -1, 1)).abs()
+            max_pitch = torch.where(late, torch.maximum(max_pitch, pitch), max_pitch)
+            last_pitch = torch.where(in_last, torch.maximum(last_pitch, pitch), last_pitch)
+            rk_hist.append(env.sim.data.actuator_force[:, ctrl][:, rear_knee].abs().amax(-1))
+            rk_mask.append(late.clone())
             end_pos = torch.where(live[:, None], robot.data.root_link_pos_w[:, :3], end_pos)
             end_quat = torch.where(live[:, None], robot.data.root_link_quat_w, end_quat)
             steps += live.long()
@@ -181,6 +212,11 @@ def main(argv=None) -> int:
             act_p = policy(obs_p["policy"], obs_p["goal"])[ids]
             probe = (act_p[0, hip] * scale_t[hip]).abs().rad2deg().cpu().numpy()
 
+        rk = torch.stack(rk_hist, 1).cpu().numpy()
+        rkm = torch.stack(rk_mask, 1).cpu().numpy()
+        err_tk_np = err_tk.rad2deg().cpu().numpy()
+        last_np = (last_err / last_n.clamp(min=1)[:, None]).rad2deg().cpu().numpy()
+        pitch_np, lpitch_np = max_pitch.rad2deg().cpu().numpy(), last_pitch.rad2deg().cpu().numpy()
         dpos = (end_pos - start_pos)[:, :2].cpu().numpy()
         dyaw = wrap(yaw_of(end_quat.cpu().numpy()) - start_yaw.cpu().numpy())
         lift_np, hip_np = lift.cpu().numpy(), max_hip.rad2deg().cpu().numpy()
@@ -206,6 +242,13 @@ def main(argv=None) -> int:
                 foot_lift_after_0p5s_mm=1000 * float(np.median(lift_late_np[e].mean(-1))),
                 peak_torque_after_0p5s_nm=float(tau_late_np[e].max()),
                 steps_over_25nm_after_0p5s=int(over_np[e].sum()), steps_after_0p5s=int(late_np[e].sum()),
+                max_thigh_knee_err_after_0p5s_deg=float(np.median(err_tk_np[e])),
+                last_1s_thigh_err_deg=float(np.median(last_np[e][:, 0::2].max(-1))),
+                last_1s_knee_err_deg=float(np.median(last_np[e][:, 1::2].max(-1))),
+                last_1s_max_pitch_deg=float(np.median(lpitch_np[e])),
+                max_pitch_after_0p5s_deg=float(np.median(pitch_np[e])),
+                rear_knee_peak_nm=float(rk[e][rkm[e]].max()) if rkm[e].any() else 0.0,
+                rear_knee_p99_nm=float(np.percentile(rk[e][rkm[e]], 99)) if rkm[e].any() else 0.0,
             ))
     finally:
         env.close()
@@ -222,6 +265,8 @@ def main(argv=None) -> int:
              + (", clean start" if a.dr and a.clean_start else "")]
     trot = [r for r in results if "hold" not in r["clip"]]
     holdr = [r for r in results if "hold" in r["clip"]]
+    chains = [r for r in trot if "chain" in r["clip"]]
+    trot = [r for r in trot if "chain" not in r["clip"]]
     if trot:
         lift = np.array([r["foot_lift_mm"] for r in trot]); rlift = np.array([r["ref_foot_lift_mm"] for r in trot])
         moving = [r for r in trot if r["ref_disp_m"] > 0.1]
@@ -241,6 +286,26 @@ def main(argv=None) -> int:
             f"clips whose worst seed exceeds 25 N m {sum(r['peak_torque_after_0p5s_nm'] > 25 for r in trot)}/{len(trot)}",
             f"STEP CHECK (lift > 15 mm and travel ratio > 0.5): {'PASS' if np.median(lift) > 15 and np.nanmedian(ratio) > 0.5 else 'FAIL'}",
         ]
+    if trot:
+        tm = [r for r in trot if "_gira_" in r["clip"] or "_avanti_" in r["clip"]]
+        if tm:
+            rkp = np.array([r["rear_knee_peak_nm"] for r in tm]); rk99 = np.array([r["rear_knee_p99_nm"] for r in tm])
+            pit = np.array([r["max_pitch_after_0p5s_deg"] for r in tm])
+            ok = rkp.max() <= 27 and rk99.max() <= 22 and pit.max() <= 6
+            lines.append(f"turn / forward clips (n={len(tm)}, after 0.5 s): rear knee peak {rkp.max():.1f} N m (<= 27), "
+                         f"p99 worst clip {rk99.max():.1f} N m (<= 22), |pitch| median {np.median(pit):.1f} worst {pit.max():.1f} deg (<= 6): "
+                         f"{'PASS' if ok else 'FAIL'}")
+        lines.append(f"  thigh / knee error after 0.5 s (max over the clip): median {np.median([r['max_thigh_knee_err_after_0p5s_deg'] for r in trot]):.1f} deg")
+    if chains:
+        th = np.array([r["last_1s_thigh_err_deg"] for r in chains]); kn = np.array([r["last_1s_knee_err_deg"] for r in chains])
+        lp = np.array([r["last_1s_max_pitch_deg"] for r in chains]); sv = np.mean([r["survival"] for r in chains])
+        ok = sv == 1 and max(th.max(), kn.max()) <= 5 and lp.max() < 3
+        lines.append(f"chains hold->turn->hold->walk->hold (n={len(chains)}): survival {sv:.3f}; last 1 s (back at hold) worst leg "
+                     f"thigh err median {np.median(th):.1f} worst {th.max():.1f}, knee median {np.median(kn):.1f} worst {kn.max():.1f} deg (<= 5), "
+                     f"|pitch| worst {lp.max():.1f} deg (< 3): {'PASS' if ok else 'FAIL'}")
+    for r in holdr:
+        lines.append(f"hold-still pose, last 1 s, worst leg: thigh err {r['last_1s_thigh_err_deg']:.1f} deg, knee err {r['last_1s_knee_err_deg']:.1f} deg (<= 10): "
+                     f"{'PASS' if max(r['last_1s_thigh_err_deg'], r['last_1s_knee_err_deg']) <= 10 else 'FAIL'}")
     for r in holdr:
         hipm = max(r[f"max_hip_{leg}_deg"] for leg in LEGS)
         lines.append(f"hold-still: survival {r['survival']:.2f}, foot lift {r['foot_lift_mm']:.1f} mm (< 10), max |hip| {hipm:.1f} deg (< 8): "

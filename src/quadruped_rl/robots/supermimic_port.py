@@ -36,7 +36,7 @@ LEGS = ("FR", "FL", "RR", "RL")
 GO1_STAND = 0.288          # m: the Go1 spec's standing height, the reference for scaling
 SCALE_KEYS = ("err_scale", "out_scale", "in_scale")
 DR_KEYS = ("action_delay_substeps", "joint_friction", "kp_scale", "kd_scale", "armature_scale",
-           "reset_root_z", "soft_joint_limit_factor", "torque_speed", "torque_penalty", "reward")  # SuperMimic-only randomisation, under supermimic:
+           "reset_root_z", "soft_joint_limit_factor", "torque_speed", "torque_penalty", "real_mass", "reward")  # SuperMimic-only randomisation, under supermimic:
 # Algorithm configs whose backend.robot_specs map our robot names to SuperMimic RobotSpecs.
 ALGO_CONFIGS = tuple(REPO_ROOT / "configs" / "algorithms" / f"{a}.yaml" for a in ("supermimic", "deepmimic"))
 
@@ -152,6 +152,10 @@ def spec_source(robot, model: mujoco.MjModel, action_scale: list[float], overrid
     ts = overrides.get("torque_speed")
     torque_speed = None if not ts else (float(ts["stall_torque"]), float(ts["no_load_speed"]),
                                         tuple((str(k), float(v)) for k, v in ts["power"].items()))
+    rm = overrides.get("real_mass") or {}
+    trunk_add, trunk_dx = float(rm.get("trunk_mass_add", 0.0)), float(rm.get("trunk_com_dx", 0.0))
+    com_x = tuple(float(v) for v in rm["com_dr_x"]) if rm.get("com_dr_x") else (float(com[0]), float(com[1]))
+    mass_dr = tuple(float(v) for v in rm["mass_dr"]) if rm.get("mass_dr") else None
     tp = overrides.get("torque_penalty")
     if tp:
         reward_lines += (f"    reward_w_torque_headroom={float(tp['weight'])!r},  # [yaml] supermimic.torque_penalty\n"
@@ -228,10 +232,28 @@ ACTION_DELAY_SUBSTEPS: tuple[int, int] = {delay}  # physics substeps of command 
 SOFT_LIMIT_FACTOR = {soft_factor}  # joint_limit penalty and reference clipping inside this fraction of the range
 
 
+# [yaml] supermimic.real_mass: kg added to the trunk (inertia scaled in proportion) and trunk COM shift
+# along x (m), built into the model so every run and evaluation uses them. 0 = the MJCF as delivered.
+TRUNK_MASS_ADD = {trunk_add!r}
+TRUNK_COM_DX = {trunk_dx!r}
+
+
 def get_spec():
     import mujoco
 
-    return mujoco.MjSpec.from_file(str(XML))
+    spec = mujoco.MjSpec.from_file(str(XML))
+    if TRUNK_MASS_ADD or TRUNK_COM_DX:
+        b = spec.body(ROOT_BODY)
+        if TRUNK_MASS_ADD:
+            k = (b.mass + TRUNK_MASS_ADD) / b.mass
+            b.mass = b.mass * k
+            if b.fullinertia is not None and any(b.fullinertia):
+                b.fullinertia = [x * k for x in b.fullinertia]
+            else:
+                b.inertia = [x * k for x in b.inertia]
+        if TRUNK_COM_DX:
+            b.ipos = [b.ipos[0] + TRUNK_COM_DX, b.ipos[1], b.ipos[2]]
+    return spec
 
 
 def _collision_cfg():
@@ -327,7 +349,7 @@ SPEC = RobotSpec(
         in_scale={scaled["in_scale"]},
         xi_friction=({_r((fr[0] + fr[1]) / 2)}, {_r((fr[1] - fr[0]) / 2)}),  # centre / half-width of the friction range
         xi_bias=(0.0, {bias}),
-        xi_com=(0.0, {_r(max(abs(com[0]), abs(com[1])))}),
+        xi_com=(0.0, {_r(max(abs(com_x[0]), abs(com_x[1]), abs(com[0]), abs(com[1])))}),
         xi_delay=({_r((delay[0] + delay[1]) / 2)}, {_r(max((delay[1] - delay[0]) / 2, 1.0))}),
         xi_joint_friction={(0.0, 1.0) if joint_friction is None else (_r(sum(joint_friction[1]) / 2), _r(max((joint_friction[1][1] - joint_friction[1][0]) / 2, 1e-3)))},
     ),
@@ -336,7 +358,9 @@ SPEC = RobotSpec(
         friction_range=({float(fr[0])}, {float(fr[1])}),  # [yaml] domain_randomization.friction
         encoder_bias={bias},  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
-        com_offset=(({float(com[0])}, {float(com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])})),
+        # x: [yaml] supermimic.real_mass.com_dr_x when set (around the shifted trunk COM), else base_com_offset.
+        com_offset=(({com_x[0]}, {com_x[1]}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])}), ({_r(0.8 * com[0])}, {_r(0.8 * com[1])})),
+        trunk_mass_add_range={mass_dr!r},  # [yaml] supermimic.real_mass.mass_dr: point mass at the trunk COM (kg)
         action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # {delay_note}
         joint_friction={joint_friction!r},  # [yaml] supermimic.joint_friction
         kp_scale={gain_dr["kp_scale"]!r},  # [yaml] supermimic.kp_scale (unobserved)

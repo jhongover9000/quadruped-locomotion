@@ -71,6 +71,7 @@ class DomainRandomization:
     encoder_bias: float  # +- rad
     com_offset: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]  # x, y, z ranges (m)
     action_delay_substeps: tuple[int, int] = (0, 0)  # (min, max) physics substeps; (0, 0) = off
+    trunk_mass_add_range: tuple[float, float] | None = None  # kg added to the COM body at startup (point mass at its COM)
     # (joint name regex, (lo, hi) N m): dof_frictionloss drawn per joint and episode; one xi entry per
     # matching joint. None = off.
     joint_friction: tuple[str, tuple[float, float]] | None = None

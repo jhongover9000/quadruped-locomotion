@@ -118,7 +118,7 @@ supermimic:
   # 7 Dec black boxes: inference 7.6 ms median with slow cycles up to 19 ms, and the motor loop runs every
   # 7 ms (p99 16 ms), so a command lands ~12 ms after the state it answers, up to ~30 ms. v4 trained on
   # 0-20 ms stamped its feet in hold-still at 20 ms; v5 puts 20 ms inside the range.
-  action_delay_substeps: [1, 5]
+  action_delay_substeps: [1, 8]   # v8: 5-40 ms (robot side 9 Dec: the rear sag appears at 40 ms)
   # Knee frictionloss per knee and episode. PACE fit 2.3-3.0 N m per leg (stick-slip on small swings);
   # robot side measured 2-3 N m on 6 Dec and asks for 1.5-3.5.
   joint_friction: {joints: ".*_calf_joint", range: [1.5, 3.5]}
@@ -138,8 +138,8 @@ supermimic:
   # tracking, a penalty on hip targets from 22 deg to the 26 deg stop, and a foot-contact term (a foot in
   # the air where the clip has it in stance, below 15 mm).
   reward:
-    reward_w_joint_pos: 0.5
-    reward_std_joint_pos: 0.3
+    reward_w_joint_pos: 1.0     # v8: was 0.5 / 0.3; v6 held the hold-still pose with rear knees 35 deg off
+    reward_std_joint_pos: 0.15
     reward_w_hip_pos: 1.0
     reward_std_hip_pos: 0.05
     reward_w_hip_target: -5.0
@@ -150,7 +150,11 @@ supermimic:
     stance_height: 0.015
   # v7 (9 Dec): v6 touched 30 N m at the knee in 0.1% of randomized steps (hip and thigh <= 23). Penalty
   # weight x sum_j relu(|tau_j| - threshold)^2 on the analytic PD torque, in the simulator and imagination.
-  torque_penalty: {threshold: 25.0, weight: -0.1}
+  torque_penalty: {threshold: 22.0, weight: -0.1}   # v8: 22 N m, the robot side's P_dtight recipe
+  # v8 (9 Dec): the robot weighs 19.05 kg (MJCF 17.0) with its whole-body COM ~40 mm behind the hip centre
+  # (MJCF -13 mm). 2.05 kg added to the trunk and a trunk COM shift of -60 mm give -40 mm at the standing pose (hardware-interface 254be70 uses -62.4;
+  # measured at q=0 there). DR: trunk COM x +-66 mm around it (whole body -10...-70 mm), +-1.905 kg (+-10 %).
+  real_mass: {trunk_mass_add: 2.05, trunk_com_dx: -0.060, com_dr_x: [-0.066, 0.066], mass_dr: [-1.905, 1.905]}
   torque_speed:
     stall_torque: 250.0
     no_load_speed: 26.4

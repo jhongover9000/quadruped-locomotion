@@ -84,14 +84,32 @@ ACTION_SCALE: dict[str, float] = {
     "RR_hip_joint": 0.15, "RR_thigh_joint": 0.15, "RR_calf_joint": 0.09375,
     "RL_hip_joint": 0.15, "RL_thigh_joint": 0.15, "RL_calf_joint": 0.09375,
 }  # rad per unit action, as in the velocity tasks
-ACTION_DELAY_SUBSTEPS: tuple[int, int] = (1, 5)  # physics substeps of command lag, drawn per episode
+ACTION_DELAY_SUBSTEPS: tuple[int, int] = (1, 8)  # physics substeps of command lag, drawn per episode
 SOFT_LIMIT_FACTOR = 0.846  # joint_limit penalty and reference clipping inside this fraction of the range
+
+
+# [yaml] supermimic.real_mass: kg added to the trunk (inertia scaled in proportion) and trunk COM shift
+# along x (m), built into the model so every run and evaluation uses them. 0 = the MJCF as delivered.
+TRUNK_MASS_ADD = 2.05
+TRUNK_COM_DX = -0.06
 
 
 def get_spec():
     import mujoco
 
-    return mujoco.MjSpec.from_file(str(XML))
+    spec = mujoco.MjSpec.from_file(str(XML))
+    if TRUNK_MASS_ADD or TRUNK_COM_DX:
+        b = spec.body(ROOT_BODY)
+        if TRUNK_MASS_ADD:
+            k = (b.mass + TRUNK_MASS_ADD) / b.mass
+            b.mass = b.mass * k
+            if b.fullinertia is not None and any(b.fullinertia):
+                b.fullinertia = [x * k for x in b.fullinertia]
+            else:
+                b.inertia = [x * k for x in b.inertia]
+        if TRUNK_COM_DX:
+            b.ipos = [b.ipos[0] + TRUNK_COM_DX, b.ipos[1], b.ipos[2]]
+    return spec
 
 
 def _collision_cfg():
@@ -187,8 +205,8 @@ SPEC = RobotSpec(
         in_scale=(0.4, 1.0, 0.33, 1.0, 0.95, 1.7),
         xi_friction=(1.4, 1.1),  # centre / half-width of the friction range
         xi_bias=(0.0, 0.02),
-        xi_com=(0.0, 0.035),
-        xi_delay=(3.0, 2.0),
+        xi_com=(0.0, 0.066),
+        xi_delay=(4.5, 3.5),
         xi_joint_friction=(2.5, 1.0),
     ),
     obs_noise=ObsNoise(joint_pos=0.01, joint_vel=0.5, ang_vel=0.2, gravity=0.05),  # [paper] Table A.1
@@ -196,7 +214,9 @@ SPEC = RobotSpec(
         friction_range=(0.3, 2.5),  # [yaml] domain_randomization.friction
         encoder_bias=0.02,  # [yaml]
         # [yaml] base_com_offset on x; y and z narrowed to 0.8 of it as on the Go1.
-        com_offset=((-0.035, 0.035), (-0.028, 0.028), (-0.028, 0.028)),
+        # x: [yaml] supermimic.real_mass.com_dr_x when set (around the shifted trunk COM), else base_com_offset.
+        com_offset=((-0.066, 0.066), (-0.028, 0.028), (-0.028, 0.028)),
+        trunk_mass_add_range=(-1.905, 1.905),  # [yaml] supermimic.real_mass.mass_dr: point mass at the trunk COM (kg)
         action_delay_substeps=ACTION_DELAY_SUBSTEPS,  # [yaml] supermimic.action_delay_substeps: one lag per episode, a world-model input
         joint_friction=('.*_calf_joint', (1.5, 3.5)),  # [yaml] supermimic.joint_friction
         kp_scale=(0.85, 1.1),  # [yaml] supermimic.kp_scale (unobserved)
@@ -223,8 +243,8 @@ SPEC = RobotSpec(
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.6),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
     sim=SimSettings(timestep=0.005, decimation=4, nconmax=35, njmax=250, iterations=10, ls_iterations=20),
-    reward_w_joint_pos=0.5,  # [yaml] supermimic.reward
-    reward_std_joint_pos=0.3,  # [yaml] supermimic.reward
+    reward_w_joint_pos=1.0,  # [yaml] supermimic.reward
+    reward_std_joint_pos=0.15,  # [yaml] supermimic.reward
     reward_w_hip_pos=1.0,  # [yaml] supermimic.reward
     reward_std_hip_pos=0.05,  # [yaml] supermimic.reward
     reward_w_hip_target=-5.0,  # [yaml] supermimic.reward
@@ -234,7 +254,7 @@ SPEC = RobotSpec(
     foot_geoms=('FR_foot_collision', 'FL_foot_collision', 'RR_foot_collision', 'RL_foot_collision'),  # [yaml] supermimic.reward
     stance_height=0.015,  # [yaml] supermimic.reward
     reward_w_torque_headroom=-0.1,  # [yaml] supermimic.torque_penalty
-    torque_threshold=25.0,  # [yaml] supermimic.torque_penalty: N m
+    torque_threshold=22.0,  # [yaml] supermimic.torque_penalty: N m
     # PD twin for the imagination side: per-joint gains, clipped at the effort limit only
     # (the torque-speed limit above stays on the simulator side).
     torque_model=TorqueModelSpec(kp=tuple(KP.items()), kd=tuple(KD.items()), effort_limit=max(EFFORT.values()),
