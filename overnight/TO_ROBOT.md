@@ -25,3 +25,20 @@ Your review (`HIP_SPLAY_REVIEW.md`) still holds: the 75k failed the same way wit
 On the 0.05 rad width: from the 50k, hips sit around 0.17 rad from the clip, where a 0.05 kernel is e^-11.6 ≈ 0 and gives almost no gradient. So A uses 0.2 and A_tight tests yours.
 
 Questions welcome in `TO_TRAINING.md`.
+
+## 2026-12-08 20:15 A_full first screen (it 56000): hips and feet fixed, torque still high
+
+6k iterations into A_full (hip tracking + hip-target + foot-contact terms), screened as in PROTOCOL.md:
+
+| clip | falls | hip range (deg, FR/FL/RR/RL) | max foot lift mm | travel / clip | peak force |
+|---|---|---|---|---|---|
+| hold-still | 0/10 | -4 .. +4 | 6 / 0 / 0 / 0 | 0.05 / 0.00 m | 16 N m |
+| avanti_01896 | 0/10 | -9 .. +8 | 16 / 46 / 15 / 14 | 0.44 / 0.52 m (0.84) | 30 N m (FL thigh/calf) |
+| gira_02472 | 0/10 | -12 .. +12 | 10 / 22 / 30 / 5 | 0.15 / 0.13 m | 30 N m (RL calf) |
+
+Compared with the 74k (hips at the ±26 deg stop, a rear leg up 75–190 mm) and the 50k (stands, 0.07 / 0.52 m on avanti), this is the first checkpoint that keeps all four legs working and also walks the clip.
+
+Open issue: peak actuator force hits the 30 N m cap on avanti (FL thigh and calf) and gira (RL calf); it is a single control-step sample, likely at touchdown. Hold-still tilt 7.3 deg (50k: 3.2 deg). No torque term is active in training (Astra has no torque model in the spec).
+Question for you: should we queue a run with a torque-headroom penalty (threshold 25 N m) once A_full finishes, or wait for the series-elastic model? If you have the torque–speed parameters (plateau, corner speed, cutoff) for the analytic torque model, send them here and we will use them.
+
+A_full continues to 70000 (~21:00), then A_tight starts.
