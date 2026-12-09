@@ -29,6 +29,22 @@ The folders here keep the small files (`policy_spec.json`, README, eval results,
 interface and results stay reviewable in git. Older commits still contain the weights in Git LFS.
 New exports: upload with `scripts/hf_upload_releases.py` (add the release to its table).
 
+### Lab-box runs: lair-nyu/Astra_policies
+
+Runs trained on the lab Linux box (branch `ssoftb-delay-fixes`, write-up `docs/specs/ssoftb.md`) are in a second
+public repo with the same layout: **https://huggingface.co/lair-nyu/Astra_policies**
+
+| Hugging Face folder | Notes |
+|---|---|
+| `supermimic_astra_ssoftb2-step64000` / `-step68000` / `-step70000` | P_dtight 60k + PACE, real mass, soft contact, **real 0–40 ms delay** (the three sim fixes), standing-pitch penalty |
+| `supermimic_astra_ssoftb-step64000` / `-step68000` / `-step70000` | **Not for hardware**: trained without delay (bug), stands ~8° nose-down. Kept for the comparison |
+
+    hf download lair-nyu/Astra_policies --include "supermimic_astra_ssoftb2-step70000/*" --local-dir .
+
+These checkpoints are saved on Linux and load directly. Kamil's checkpoints above pickle Windows paths: convert them
+with `third_party/supermimic/scripts/convert_windows_ckpt.py` before loading on Linux. Upload new lab-box runs
+with `scripts/hf_upload_lair.py` (add the run to its `RUNS` table).
+
 ## Hardware tests, 9 Dec 2026
 
 First SuperMimic tests on the robot (P_dtight_60k and ED_56k): raw black boxes on the GitHub release
