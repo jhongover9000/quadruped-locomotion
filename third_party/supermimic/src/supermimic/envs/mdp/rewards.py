@@ -237,6 +237,9 @@ class TorqueModel:
     cutoff_speed: float
 
 
+# Kept out of torch.compile (as on supermimic-astra-pace, d17c952): inside the compiled imagination step it
+# died with "CUDA error: illegal memory access" on the RTX PRO 6000 (torch 2.11), 9 Dec.
+@torch.compiler.disable
 def analytic_actuator_torque(joint_pos: torch.Tensor, joint_vel: torch.Tensor, action: torch.Tensor, tm: TorqueModel, encoder_bias: torch.Tensor | None = None) -> torch.Tensor:
     """tau = clip(kp (q0 + scale a - bias - q) - kd qd, +-min(curve(qd), effort_limit)), (N, nj).
 

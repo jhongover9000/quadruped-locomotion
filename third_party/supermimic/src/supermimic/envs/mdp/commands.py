@@ -303,7 +303,21 @@ class MultiClipMotionCommand(CommandTerm):
         self.robot.write_joint_state_to_sim(joint_pos, joint_vel, env_ids=env_ids)
         root_state = torch.cat([root_pos, root_ori, root_lin_vel, root_ang_vel], dim=-1)
         self.robot.write_root_state_to_sim(root_state, env_ids=env_ids)
+        # Entity.reset also resets the actuators' delay buffers, which zeroes their lags. The command resets
+        # after the reset events, so without this the per-episode lag drawn by events.action_delay would be
+        # lost and every episode would run with no command delay. Keep the lags across the reset.
+        # (Ported from supermimic-astra-pace 97816b4.)
+        bufs = {id(b): b for b in (getattr(a, "_delay_buffer", None) for a in self.robot.actuators) if b is not None}
+        saved = {k: b.current_lags[env_ids].clone() for k, b in bufs.items()}
         self.robot.reset(env_ids=env_ids)
+        for k, b in bufs.items():
+            b.set_lags(saved[k], env_ids)
+        # Entity.reset also zeroes the joint position targets. The scene writes the targets once more after the
+        # reset, and that write fills the delay queue: with a lag, the first commands of the episode were then
+        # "all joints at 0 rad" (straight legs), a kick of up to ~100 mm foot lift and a 30 N m spike in the first
+        # 0.3 s. On the robot the queue holds the pose it stands in, so start from the written pose.
+        # (Ported from supermimic-astra-pace 68b2a92.)
+        self.robot.data.joint_pos_target[env_ids] = joint_pos
 
     def _resample_command(self, env_ids: torch.Tensor):
         # Episode bookkeeping for the envs being reset (terminal reward is already in reward_buf).
