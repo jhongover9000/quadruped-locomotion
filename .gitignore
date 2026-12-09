@@ -146,3 +146,6 @@ docs/my_tasks.md
 /third_party/supermimic/out/
 # ...but its README showcase GIFs are part of the vendored tree
 !/third_party/supermimic/assets/showcase/*.gif
+# Policy weights live on the Hugging Face Hub (Sparterr/Astra_policies) since 9 Dec 2026; keep them out of git
+/policies/released/**/*.onnx
+/policies/released/**/*.pt

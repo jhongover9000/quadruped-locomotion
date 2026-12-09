@@ -1,7 +1,47 @@
 # Released policies
 
-Policies approved for hardware, exported by `scripts/export_policy.py` and tracked with
-Git LFS (`.onnx` and `.pt` under this folder; see `.gitattributes`). One folder per release:
+## Where the weights are (since 9 Dec 2026)
+
+The policy weights (`policy.onnx`, `model.pt`, training checkpoints) are **no longer tracked in git**.
+They live on the Hugging Face Hub in one public repo, one folder per checkpoint:
+
+**https://huggingface.co/Sparterr/Astra_policies**
+
+| Release folder here | Hugging Face folder |
+|---|---|
+| `supermimic_astra_P_dtight_60k` | `supermimic_astra_P_dtight-step60000` |
+| `supermimic_astra_ED_56k` | `supermimic_astra_ED-step56000` |
+| `supermimic_astra_D_tight_56k` | `supermimic_astra_D_tight-step56000` |
+| `supermimic_astra_R2_hip01_60k` / `_64k` / `_68k` | `supermimic_astra_R2_hip01-step60000` / `-step64000` / `-step68000` |
+| `supermimic_astra_D_strong_60k` | `supermimic_astra_D_strong-step60000` |
+| `supermimic_astra_A_tight_b_64k` | `supermimic_astra_A_tight_b-step64000` |
+| `supermimic_astra_A_full_56k` | `supermimic_astra_A_full-step56000` |
+| `supermimic_astra_50k` | `supermimic_astra_base-step50000` |
+| `astra_hw_finetune_75k` (do not deploy: hip splay) | `supermimic_astra_hw_finetune-step75000` |
+| `ppo_rough_astra_v1` / `_v2` | `ppo_rough_astra_v1-step1500` / `ppo_rough_astra_v2-step3000` |
+
+Each Hugging Face folder holds the same files as the folder here plus the weights and the
+SuperMimic training checkpoint (`checkpoint/ckpt_*.pt`). Get one with
+
+    hf download Sparterr/Astra_policies --include "supermimic_astra_P_dtight-step60000/*" --local-dir .
+
+The folders here keep the small files (`policy_spec.json`, README, eval results, test vectors) so the
+interface and results stay reviewable in git. Older commits still contain the weights in Git LFS.
+New exports: upload with `scripts/hf_upload_releases.py` (add the release to its table).
+
+## Hardware tests, 9 Dec 2026
+
+First SuperMimic tests on the robot (P_dtight_60k and ED_56k): raw black boxes on the GitHub release
+[astra-hw-2026-12-09](https://github.com/jhongover9000/quadruped-locomotion/releases/tag/astra-hw-2026-12-09),
+summary in `astra_robot_side/HW_TESTS_2026-12-09.md` on branch `astra-robot-side`.
+**These tests were run on a softer mat**, not on the hard floor. The rear-knee sag of ED_56k on the
+turn clip (rear knees to −98°, trunk pitch −12°, stuck crouched after the clip) should be read with that
+in mind: the overnight policies were judged in a stiff-contact simulator (feet sink < 1 mm), and
+P_dtight_60k already fell once in 10 rollouts on soft ground in our sim.
+
+## Release format
+
+Policies approved for hardware, exported by `scripts/export_policy.py`. One folder per release:
 
     <algo>_<task>_<robot>_v<N>/
         policy.onnx        the actor; input "obs" [batch, n_obs], output "action" [batch, 12],
