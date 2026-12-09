@@ -448,3 +448,22 @@ Done:
 - `hardware-interface` fast-forwarded to Luca's branch (4ae5f54): delay fix, start-of-episode fix (the delay queue now starts at the reset pose, not at straight legs), torque penalty kept out of torch.compile, and his standing-tilt penalty.
 - S_soft_c stopped (it was training without delay). **S_soft_d started 11:53** from ED_56k: S_soft_c (swing −2, root orientation width 0.15) + standing tilt −20 = Luca's `ssoftb2` recipe on ED_56k. First run that really trains with 0–40 ms. Ends ~13:15.
 - Re-screening ED_56k and P_dtight_60k at real 0 / 20 / 40 ms (stiff, real mass): numbers in the next section. Luca's measurement: with real delay neither meets < 25 N m peak / 0 ms above 27 N m.
+
+## 2026-12-09 12:25 Baselines with real delay (ED_56k, P_dtight_60k)
+
+Stiff contact (0.01–0.02), real mass/COM, PACE, 10 envs per clip, delay fixed per row. Worst over hold-still, avanti_02466, gira_02472 → hold, indietro_01908 → hold.
+
+| | delay | falls | peak force / > 27 N m | rear knee peak / p99 | max pitch | avanti_02466 travel | hold thigh/knee err | end-of-hold err / pitch |
+|---|---|---|---|---|---|---|---|---|
+| ED_56k | 0 ms | 0 | 25.5 / 0 ms | 21.9 / 17.0 | 5.0° | 0.82 | 13.3° | 9.4° / 2.9° |
+| ED_56k | 20 ms | 0 | 28.2 / 20 ms | 25.5 / 17.9 | 5.0° | 0.99 | 13.1° | 9.5° / 2.9° |
+| ED_56k | 40 ms | 0 | **30.0 / 100 ms** | **30.0** / 21.2 | **6.4°** | 1.09 | 13.2° | 9.5° / 2.9° |
+| P_dtight_60k | 0 ms | 0 | 26.3 / 0 ms | 26.3 / 23.4 | 4.2° | 1.01 | 41.1° | 38.9° / 2.0° |
+| P_dtight_60k | 20 ms | 0 | 27.2 / 20 ms | 27.2 / 24.5 | 4.5° | 1.08 | 41.2° | 38.8° / 2.0° |
+| P_dtight_60k | 40 ms | 0 | **30.0 / 80 ms** | 29.5 / 25.6 | 5.3° | 1.16 | 41.2° | 38.8° / 2.2° |
+
+Readings:
+- **Delay now matters.** At 40 ms ED_56k hits the 30 N m cap on the rear knee on turn and backward clips (100 ms above 27 N m) and pitch rises to 6.4°: the direction of your sag, though it does not collapse in our sim.
+- **Our hold metrics now agree with the robot.** End-of-hold joint error: ED_56k 9.4° (robot 7–9°, good hold), P_dtight_60k 38.9° (the diagonal "frozen mid-stride" stance you saw). So we will judge hold pose by this number; P_dtight is ruled out on posture.
+- **Rear steps:** ED_56k rear foot lift 14 mm vs 30 front at 0 ms (≈ 0.45, as on the robot). Our sim distance is still optimistic (0.82–1.09 vs your 0.47).
+- No falls anywhere; nothing meets < 25 N m once the delay is real.
