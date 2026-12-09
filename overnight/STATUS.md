@@ -13,7 +13,7 @@ Updated 2026-12-09 03:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | D_strong | A with hip target -300, foot contact -30 | + foot_stance_vel -5, hip std 0.1 (tonight's fixes) | done (below accept) | 70000 | 0 | 4.3 | 10.8 | 30.0 | 37 | 0.94 |  |
 | A_tight_b | A_tight resumed from its own it 54400 checkpoint | + foot_stance_vel -5 (tonight's fix; hip std stays 0.05) | done (below accept) | 70000 | 0 | 1.9 | 10.2 | 30.0 | 29 | 0.80 |  |
 | G_data_only | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | cancelled |  |  |  |  |  |  |  |  |
-| D_tight | D_strong with hip tracking std 0.05 (robot side request 03:35) | pending |  |  |  |  |  |  |  |  |
+| D_tight | D_strong with hip tracking std 0.05 (robot side request 03:35) | running |  |  |  |  |  |  |  |  |
 | G_data_only_b | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | pending |  |  |  |  |  |  |  |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
