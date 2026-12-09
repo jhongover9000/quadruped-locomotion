@@ -277,10 +277,16 @@ def make_env_cfg(a: SuperMimicEnvCfgArgs) -> ManagerBasedRlEnvCfg:
         rewards["motion_joint_pos"] = RewardTermCfg(func=sm_rewards.motion_joint_pos_error_exp, weight=rc.w_joint_pos, params={"command_name": "motion", "std": rc.std_joint_pos})
     if rc.w_joint_vel != 0.0:
         rewards["motion_joint_vel"] = RewardTermCfg(func=sm_rewards.motion_joint_vel_error_exp, weight=rc.w_joint_vel, params={"command_name": "motion", "std": rc.std_joint_vel})
+    if rc.w_hip_pos != 0.0:
+        rewards["motion_hip_pos"] = RewardTermCfg(func=sm_rewards.motion_hip_pos_error_exp, weight=rc.w_hip_pos, params={"command_name": "motion", "std": rc.std_hip_pos, "joint_ids": rc.hip_joint_ids})
     rewards["action_rate_l2"] = RewardTermCfg(func=base_mdp.action_rate_l2, weight=rc.w_action_rate)
     rewards["joint_limit"] = RewardTermCfg(func=base_mdp.joint_pos_limits, weight=joint_limit_w, params={"asset_cfg": SceneEntityCfg("robot", joint_names=(".*",))})
+    # optional: torque above the actuator's continuous rating; the analytic twin lives in heads.reward.
+    if rc.w_hip_target != 0.0:
+        rewards["hip_target"] = RewardTermCfg(func=sm_rewards.hip_target_penalty, weight=rc.w_hip_target, params={"reward_cfg": rc})
+    if rc.w_foot_contact != 0.0:
+        rewards["foot_contact"] = RewardTermCfg(func=sm_rewards.foot_contact_penalty, weight=rc.w_foot_contact, params={"command_name": "motion", "reward_cfg": rc})
     if rc.w_torque_headroom != 0.0:
-        # optional: torque above the actuator's continuous rating; the analytic twin lives in heads.reward.
         rewards["torque_headroom"] = RewardTermCfg(func=sm_rewards.torque_headroom_cost, weight=rc.w_torque_headroom, params={"asset_cfg": SceneEntityCfg("robot"), "threshold": rc.torque_threshold, "robot": a.robot})
 
     # ---------------------------------------------------------------- terminations

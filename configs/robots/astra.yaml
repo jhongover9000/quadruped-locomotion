@@ -131,6 +131,21 @@ supermimic:
   soft_joint_limit_factor: 0.846
   # Motor limits (robot side, 8S battery): torque <= 250 (1 - |w|/26.4) N m and, while motoring,
   # <= 0.85 x (500, 500, 900) W / |w|, on top of the 30 N m effort limit. Applied every physics step.
+  # Hip splay fix (8 Dec; robot side's HIP_SPLAY_REVIEW.md): the body-position reward barely sees the hip,
+  # and under randomization a wide stance pays. Joint-space tracking (all joints, modest), tight hip
+  # tracking, a penalty on hip targets from 22 deg to the 26 deg stop, and a foot-contact term (a foot in
+  # the air where the clip has it in stance, below 15 mm).
+  reward:
+    reward_w_joint_pos: 0.5
+    reward_std_joint_pos: 0.3
+    reward_w_hip_pos: 1.0
+    reward_std_hip_pos: 0.05
+    reward_w_hip_target: -5.0
+    hip_target_limit: 0.384
+    hip_target_stop: 0.454
+    reward_w_foot_contact: -20.0
+    foot_geoms: [FR_foot_collision, FL_foot_collision, RR_foot_collision, RL_foot_collision]
+    stance_height: 0.015
   torque_speed:
     stall_torque: 250.0
     no_load_speed: 26.4

@@ -138,6 +138,17 @@ class RobotSpec:
     # Torque above the actuator's continuous rating (optional):
     # weight on sum_j relu(|tau_j| - torque_threshold)^2; 0 = off (G1). Needs ``torque_model``.
     reward_w_torque_headroom: float = 0.0
+    # Hip and foot-contact terms (optional, 0 = off; see TrackingRewardCfg).
+    reward_w_hip_pos: float = 0.0
+    reward_std_hip_pos: float = 0.05
+    hip_joints: str = ".*_hip_joint"
+    reward_w_hip_target: float = 0.0
+    hip_target_limit: float = 0.384
+    hip_target_stop: float = 0.454
+    hip_q0: tuple[float, ...] | None = None  # default pose of the hips (None = 0)
+    reward_w_foot_contact: float = 0.0
+    foot_geoms: tuple[str, ...] = ()
+    stance_height: float = 0.015
     torque_threshold: float = 0.0
     torque_model: TorqueModelSpec | None = None
     # Motor limits applied in the simulator at every physics substep (optional, not observed):

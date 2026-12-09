@@ -223,6 +223,16 @@ SPEC = RobotSpec(
     goal_term_scale=(1.0, 5.0, 1.0, 2.0, 1.0, 2.6),  # root height x this -> O(1)
     # dt 0.005, decimation 4: the quadruped-locomotion tasks' 50 Hz control.
     sim=SimSettings(timestep=0.005, decimation=4, nconmax=35, njmax=250, iterations=10, ls_iterations=20),
+    reward_w_joint_pos=0.5,  # [yaml] supermimic.reward
+    reward_std_joint_pos=0.3,  # [yaml] supermimic.reward
+    reward_w_hip_pos=1.0,  # [yaml] supermimic.reward
+    reward_std_hip_pos=0.05,  # [yaml] supermimic.reward
+    reward_w_hip_target=-5.0,  # [yaml] supermimic.reward
+    hip_target_limit=0.384,  # [yaml] supermimic.reward
+    hip_target_stop=0.454,  # [yaml] supermimic.reward
+    reward_w_foot_contact=-20.0,  # [yaml] supermimic.reward
+    foot_geoms=('FR_foot_collision', 'FL_foot_collision', 'RR_foot_collision', 'RL_foot_collision'),  # [yaml] supermimic.reward
+    stance_height=0.015,  # [yaml] supermimic.reward
     torque_speed=(250.0, 26.4, (('.*_hip_joint', 425.0), ('.*_thigh_joint', 425.0), ('.*_calf_joint', 765.0))),  # [yaml] supermimic.torque_speed: stall N m, no-load rad/s, power W while motoring
     stand_height=STAND_Z,
     viewer_distance=1.8,

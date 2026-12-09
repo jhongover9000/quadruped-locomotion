@@ -51,6 +51,24 @@ class TrackingRewardCfg:
     w_joint_limit: float = -2.0
     w_torque_headroom: float = 0.0  # optional: weight on sum_j relu(|tau_j| - threshold)^2; 0 = term off
     torque_threshold: float = 0.0  # N*m, the actuator's continuous rating
+    # Optional hip terms (0 = off): tight joint-space tracking of the hips, and a penalty on hip *targets*
+    # (q0 + scale * action) beyond hip_target_limit, ((|t| - limit) / (stop - limit))^2 per hip.
+    w_hip_pos: float = 0.0
+    std_hip_pos: float = 0.05
+    hip_joint_ids: tuple[int, ...] = ()
+    w_hip_target: float = 0.0
+    hip_action_scale: tuple[float, ...] = ()
+    hip_q0: tuple[float, ...] = ()
+    hip_target_limit: float = 0.384
+    hip_target_stop: float = 0.454
+    # Optional foot-contact term (0 = off): a foot whose reference is in stance (bottom of the foot sphere
+    # below stance_height) but whose robot foot is above it costs (h_robot - stance_height) metres.
+    # Feet are spheres fixed in tracked bodies: indices into tracked_bodies, offsets in the body frame, radii.
+    w_foot_contact: float = 0.0
+    foot_body_idx: tuple[int, ...] = ()
+    foot_offset: tuple[tuple[float, float, float], ...] = ()
+    foot_radius: tuple[float, ...] = ()
+    stance_height: float = 0.015
     dt: float = 0.02
 
     @staticmethod
@@ -71,11 +89,40 @@ class TrackingRewardCfg:
             w_action_rate=spec.reward_w_action_rate,
             w_joint_limit=spec.reward_w_joint_limit,
             dt=dt,
+            **TrackingRewardCfg._extra_from_robot(spec),
         )
+
+    @staticmethod
+    def _extra_from_robot(spec) -> dict:
+        import re
+
+        out: dict = {}
+        if spec.reward_w_hip_pos != 0.0 or spec.reward_w_hip_target != 0.0:
+            ids = tuple(i for i, n in enumerate(spec.joint_names) if re.fullmatch(spec.hip_joints, n))
+            scale = spec.action_scale_dict() if hasattr(spec, "action_scale_dict") else (
+                dict(spec.action_scale) if isinstance(spec.action_scale, dict) else {j: float(spec.action_scale) for j in spec.joint_names})
+            out.update(w_hip_pos=spec.reward_w_hip_pos, std_hip_pos=spec.reward_std_hip_pos, hip_joint_ids=ids,
+                       w_hip_target=spec.reward_w_hip_target, hip_target_limit=spec.hip_target_limit, hip_target_stop=spec.hip_target_stop,
+                       hip_action_scale=tuple(float(next(v for k, v in scale.items() if re.fullmatch(k, spec.joint_names[i]))) for i in ids),
+                       hip_q0=tuple(0.0 for _ in ids) if spec.hip_q0 is None else tuple(spec.hip_q0))
+        if spec.reward_w_foot_contact != 0.0:
+            import mujoco
+
+            m = spec.load_model()
+            idx, off, rad = [], [], []
+            for g in spec.foot_geoms:
+                gid = m.geom(g).id
+                body = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, int(m.geom_bodyid[gid]))
+                idx.append(spec.tracked_bodies.index(body))
+                off.append(tuple(float(x) for x in m.geom_pos[gid]))
+                rad.append(float(m.geom_size[gid][0]))
+            out.update(w_foot_contact=spec.reward_w_foot_contact, foot_body_idx=tuple(idx), foot_offset=tuple(off),
+                       foot_radius=tuple(rad), stance_height=spec.stance_height)
+        return out
 
     @property
     def max_step_reward(self) -> float:
-        return self.dt * (self.w_body_pos + self.w_body_ori + self.w_body_lin_vel + self.w_body_ang_vel + self.w_root_pos + self.w_root_ori + self.w_joint_pos + self.w_joint_vel)
+        return self.dt * (self.w_body_pos + self.w_body_ori + self.w_body_lin_vel + self.w_body_ang_vel + self.w_root_pos + self.w_root_ori + self.w_joint_pos + self.w_joint_vel + self.w_hip_pos)
 
     @property
     def term_names(self) -> tuple[str, ...]:
@@ -84,7 +131,13 @@ class TrackingRewardCfg:
             names.append("motion_joint_pos")
         if self.w_joint_vel != 0.0:
             names.append("motion_joint_vel")
+        if self.w_hip_pos != 0.0:
+            names.append("motion_hip_pos")
         names += ["action_rate_l2", "joint_limit"]
+        if self.w_hip_target != 0.0:
+            names.append("hip_target")
+        if self.w_foot_contact != 0.0:
+            names.append("foot_contact")
         if self.w_torque_headroom != 0.0:
             names.append("torque_headroom")
         return tuple(names)
@@ -124,6 +177,36 @@ def analytic_actuator_torque(joint_pos: torch.Tensor, joint_vel: torch.Tensor, a
     limit = tm.plateau_torque * torch.exp(-(w - tm.corner_speed).clamp(min=0.0) / tm.decay_speed)
     limit = torch.where(w >= tm.cutoff_speed, torch.zeros_like(limit), limit).clamp(max=tm.effort_limit)
     return torch.clamp(torque, -limit, limit)
+
+
+def hip_pos_error(ref_joint_pos: torch.Tensor, joint_pos: torch.Tensor, ids: tuple[int, ...]) -> torch.Tensor:
+    return ((ref_joint_pos[..., list(ids)] - joint_pos[..., list(ids)]) ** 2).mean(-1)
+
+
+def hip_target_excess(action: torch.Tensor, cfg: "TrackingRewardCfg") -> torch.Tensor:
+    """sum over hips of ((|q0 + scale a| - limit) / (stop - limit))^2 beyond the limit, (N,)."""
+    ids = list(cfg.hip_joint_ids)
+    scale = torch.tensor(cfg.hip_action_scale, device=action.device, dtype=action.dtype)
+    q0 = torch.tensor(cfg.hip_q0, device=action.device, dtype=action.dtype)
+    t = q0 + scale * action[..., ids]
+    over = (t.abs() - cfg.hip_target_limit).clamp(min=0.0) / (cfg.hip_target_stop - cfg.hip_target_limit)
+    return (over**2).sum(-1)
+
+
+def foot_heights(body_pos_w: torch.Tensor, body_quat_w: torch.Tensor, cfg: "TrackingRewardCfg") -> torch.Tensor:
+    """Height of the bottom of each foot sphere above z = 0, (..., n_feet)."""
+    idx = list(cfg.foot_body_idx)
+    pos = body_pos_w[..., idx, :]
+    quat = body_quat_w[..., idx, :]
+    off = torch.tensor(cfg.foot_offset, device=pos.device, dtype=pos.dtype).expand_as(pos)
+    rad = torch.tensor(cfg.foot_radius, device=pos.device, dtype=pos.dtype)
+    return (pos + quat_apply(quat, off))[..., 2] - rad
+
+
+def foot_contact_cost(robot_h: torch.Tensor, ref_h: torch.Tensor, stance_height: float) -> torch.Tensor:
+    """sum over feet in reference stance of how far the robot foot is above stance_height (m), (N,)."""
+    stance = (ref_h < stance_height).to(robot_h.dtype)
+    return ((robot_h - stance_height).clamp(min=0.0) * stance).sum(-1)
 
 
 def torque_headroom(torque: torch.Tensor, threshold: float) -> torch.Tensor:
@@ -218,8 +301,17 @@ def tracking_reward_terms(
         assert ref_joint_vel is not None and joint_vel is not None, "joint-space reward needs the joint velocities"
         e_qd = ((ref_joint_vel - joint_vel) ** 2).mean(-1)
         terms["motion_joint_vel"] = dt * cfg.w_joint_vel * torch.exp(-e_qd / cfg.std_joint_vel**2)
+    if cfg.w_hip_pos != 0.0:
+        assert ref_joint_pos is not None, "hip tracking needs the reference joint positions"
+        terms["motion_hip_pos"] = dt * cfg.w_hip_pos * torch.exp(-hip_pos_error(ref_joint_pos, joint_pos, cfg.hip_joint_ids) / cfg.std_hip_pos**2)
     terms["action_rate_l2"] = dt * cfg.w_action_rate * action_rate
     terms["joint_limit"] = dt * cfg.w_joint_limit * joint_limit
+    if cfg.w_hip_target != 0.0:
+        terms["hip_target"] = dt * cfg.w_hip_target * hip_target_excess(action, cfg)
+    if cfg.w_foot_contact != 0.0:
+        rh = foot_heights(robot_body_pos_w, robot_body_quat_w, cfg)
+        mh = foot_heights(ref_body_pos_w, ref_body_quat_w, cfg)
+        terms["foot_contact"] = dt * cfg.w_foot_contact * foot_contact_cost(rh, mh, cfg.stance_height)
     if cfg.w_torque_headroom != 0.0:
         assert torque is not None, "torque_headroom reward needs the actuator torque"
         terms["torque_headroom"] = dt * cfg.w_torque_headroom * torque_headroom(torque, cfg.torque_threshold)
@@ -284,3 +376,19 @@ def motion_joint_vel_error_exp(env: "ManagerBasedRlEnv", command_name: str, std:
     cmd = env.command_manager.get_term(command_name)
     error = torch.square(cmd.joint_vel - cmd.robot_joint_vel)
     return torch.exp(-error.mean(dim=-1) / std**2)
+
+
+def motion_hip_pos_error_exp(env: "ManagerBasedRlEnv", command_name: str, std: float, joint_ids: tuple[int, ...]) -> torch.Tensor:
+    cmd = env.command_manager.get_term(command_name)
+    return torch.exp(-hip_pos_error(cmd.joint_pos, cmd.robot_joint_pos, joint_ids) / std**2)
+
+
+def hip_target_penalty(env: "ManagerBasedRlEnv", reward_cfg: "TrackingRewardCfg") -> torch.Tensor:
+    return hip_target_excess(env.action_manager.action, reward_cfg)
+
+
+def foot_contact_penalty(env: "ManagerBasedRlEnv", command_name: str, reward_cfg: "TrackingRewardCfg") -> torch.Tensor:
+    cmd = env.command_manager.get_term(command_name)
+    rh = foot_heights(cmd.robot_body_pos_w, cmd.robot_body_quat_w, reward_cfg)
+    mh = foot_heights(cmd.body_pos_w, cmd.body_quat_w, reward_cfg)
+    return foot_contact_cost(rh, mh, reward_cfg.stance_height)
