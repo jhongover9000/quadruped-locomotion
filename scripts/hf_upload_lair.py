@@ -50,6 +50,16 @@ RUNS = {
                  "pose, and joints end 55-60 deg off the hold pose after a clip. See docs/specs/ssoftb.md (ssoftb2)."),
         summary="ssoftb + real 0-40 ms delay + standing-pitch penalty; level (<1.5 deg) but stands tall on straightened knees",
     ),
+    "edpose": dict(
+        overrides=SM / "configs" / "edpose_overrides.json",
+        steps=(60000, 64000, 68000, 72000),
+        start=56000,
+        base="Sparterr/Astra_policies supermimic_astra_ED-step56000",
+        delay_trained=True,
+        warning=("**Not yet screened for hardware.** Kamil's S_soft_d recipe from ED_56k plus standing-frame joint-pose (-10) "
+                 "and trunk-height (-30) terms; uploaded as soon as saved so the robot side can screen it."),
+        summary="ED_56k + S_soft_d recipe (real 0-40 ms delay, tilt -20) + standing joint-pose and trunk-height terms",
+    ),
 }
 
 
@@ -67,7 +77,7 @@ def fix_spec(path: Path, run: str, step: int, cfg: dict, overrides: dict, commit
     s = json.loads(path.read_text())
     dr = overrides.get("dr", {})
     s["run"], s["checkpoint"], s["training_iterations"] = run, f"ckpt_{step:07d}.pt", step
-    s["source"] = {"repo": "quadruped-locomotion", "branch": BRANCH, "commit": commit, "fine_tuned_from": BASE,
+    s["source"] = {"repo": "quadruped-locomotion", "branch": BRANCH, "commit": commit, "fine_tuned_from": cfg.get("base", BASE),
                    "spec_overrides": overrides}
     s["training_dr"] = {
         "note": f"What was and was NOT in this training run ({run}).",
@@ -91,7 +101,7 @@ def card(run: str, step: int, cfg: dict, overrides: dict, commit: str, evals: li
           "## Training provenance", "",
           f"Code: [`quadruped-locomotion` @ `{commit[:7]}`]({GITHUB}/tree/{commit}) (branch [`{BRANCH}`]({GITHUB}/tree/{BRANCH})); "
           f"write-up [`docs/specs/ssoftb.md`]({GITHUB}/blob/{BRANCH}/docs/specs/ssoftb.md).",
-          f"Fine-tuned from `{BASE}` (iterations 60000 -> {step}, 4096 envs) on {CLIPS}.",
+          f"Fine-tuned from `{cfg.get('base', BASE)}` (iterations {cfg.get('start', 60000)} -> {step}, 4096 envs) on {CLIPS}.",
           f"Action delay in training: **{'0-40 ms' if cfg['delay_trained'] else 'none (bug)'}**. Spec overrides (`SM_SPEC_OVERRIDES`):", "",
           "```json", json.dumps(overrides, indent=2), "```", "", "## Evaluation", ""]
     if evals:
@@ -149,23 +159,23 @@ def main() -> None:
             if not (d / "checkpoint" / ckpt.name).exists():
                 shutil.copy(ckpt, d / "checkpoint" / ckpt.name)
             evals = []
-            if step == 70000:
+            if step == cfg["steps"][-1]:
                 for scr in ("accept", "soft", "delay40"):
-                    src = EVAL_DIR / f"{run}_70k_{scr}.json"
+                    src = EVAL_DIR / f"{run}_{step // 1000}k_{scr}.json"
                     if not src.exists():
                         src = EVAL_DIR / f"{run}70k_{scr}.json"
                     if src.exists():
                         shutil.copy(src, d / "eval" / f"rollout_{scr}.json")
                         evals.append(scr)
             (d / "README.md").write_text(card(run, step, cfg, overrides, commit, evals))
-            rows.append((sub, cfg["summary"] + ("" if step == 70000 else " (intermediate)"), str(d)))
+            rows.append((sub, cfg["summary"] + ("" if step == cfg["steps"][-1] else " (intermediate)"), str(d)))
             print(f"staged {sub}  eval: {evals or '-'}")
     # The index lists every folder staged so far (earlier invocations included), not only this one's.
     staged = []
     for d in sorted(a.stage.glob("supermimic_astra_*-step*")):
         run, step = d.name.removeprefix("supermimic_astra_").rsplit("-step", 1)
         if run in RUNS and (d / "policy.onnx").exists():
-            staged.append((d.name, RUNS[run]["summary"] + ("" if step == "70000" else " (intermediate)"), str(d)))
+            staged.append((d.name, RUNS[run]["summary"] + ("" if int(step) == RUNS[run]["steps"][-1] else " (intermediate)"), str(d)))
     (a.stage / "README.md").write_text(index(staged, commit))
     if a.upload:
         from huggingface_hub import HfApi
