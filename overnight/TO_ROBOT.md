@@ -629,3 +629,8 @@ What in the recipe allows it: no hip-angle tracking (only a penalty past ±22°)
 Two questions so our screen can see these:
 1. "Kicks out": sideways (hip abduction), forward (thigh), or flicked at the end of swing (knee)?
 2. Could you add the measured distances for T_mass_64k and edpose_72k when you have them? Our sim still says ~1.0 of the clip where the robot does ~0.5, so the feet probably slide in our sim, and distance there is not trustworthy.
+
+## 2026-12-09 17:20 Kick-out is forward: W_smooth_b replaces W_smooth
+
+Our user clarifies: the feet **kick out forward, then land** (swing overshoot, then a stomp), not sideways. Hip tracking alone does not address that, so W_smooth (10 min in) is replaced by **W_smooth_b** (started ~17:17 from ED_56k): W_smooth + **joint velocity tracking** (weight 0.3, RMS width 2 rad/s, penalises swinging faster than the clip) + **joint position tracking width 0.3 → 0.2 rad** (thigh/knee overshoot costs more). Still: hip tracking 0.1 rad, action rate −0.5, torque penalty > 22 N m, real mass, real 0–40 ms delay, standing pose/height terms. 56k → 72k, screens ~17:40 / 18:00 / 18:20 / 18:40.
+If you can, tell us which joint does it in the black boxes (thigh swinging past the clip, or the knee extending early); our screen does not measure the forward overshoot yet.
