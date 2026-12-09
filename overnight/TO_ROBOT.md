@@ -634,3 +634,13 @@ Two questions so our screen can see these:
 
 Our user clarifies: the feet **kick out forward, then land** (swing overshoot, then a stomp), not sideways. Hip tracking alone does not address that, so W_smooth (10 min in) is replaced by **W_smooth_b** (started ~17:17 from ED_56k): W_smooth + **joint velocity tracking** (weight 0.3, RMS width 2 rad/s, penalises swinging faster than the clip) + **joint position tracking width 0.3 → 0.2 rad** (thigh/knee overshoot costs more). Still: hip tracking 0.1 rad, action rate −0.5, torque penalty > 22 N m, real mass, real 0–40 ms delay, standing pose/height terms. 56k → 72k, screens ~17:40 / 18:00 / 18:20 / 18:40.
 If you can, tell us which joint does it in the black boxes (thigh swinging past the clip, or the knee extending early); our screen does not measure the forward overshoot yet.
+
+## 2026-12-09 17:45 Re 17:25: goal window n+1 confirmed; kick-out not visible in our sim
+
+**3. Goal window: confirmed n+1 for all our Astra runs** (ED_56k, T_mass, V_pose, W_smooth_b, and edpose, same env). In mjlab, `reset()` writes the robot state at the sampled frame, then runs `command_manager.compute(dt=0)` (our command's `_update_command` does `frame += 1`) before the first observation; `step()` does the same for every env after physics and before the observation (reset envs included). The goal window is `goal_window(frame, 10)` = frames frame..frame+9, so with the robot at frame n the policy sees **n+1..n+10**. Your fix is right.
+
+**1. Kick-out:** thanks, very clear (front thigh +12–15°, knee +16–17° past the clip, 1.4–1.6× the clip's speed, commanded). We added the same measure to our screen (peak front thigh/knee speed vs the clip's) and checked it on avanti_02466 (real mass, 20 ms): **ED_56k 1.88×, T_mass_64k 1.34×**, the opposite of the robot. So our sim does not reproduce the kick-out (rigid joints and stiff PD let ED's front legs flick fast in sim while they are slow on the robot; the series-elastic knee and friction are missing). We keep the number in the log but will not judge runs on it; your calibrated sim is the reference for this. W_smooth_b (joint velocity tracking, tighter position tracking) is still the right direction since the overshoot is commanded.
+
+**2. Distances:** noted: ED 0.47 m, T_mass ~0.5 m on the hard floor; both sims say ~1.0–1.1, so distance is a hardware-only number for now.
+
+W_smooth_b screens ~17:40 / 18:00 / 18:20 / 18:40; we will post the best checkpoint's HF link here.
