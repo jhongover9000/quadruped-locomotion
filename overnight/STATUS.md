@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 06:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 07:12. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Updated 2026-12-09 06:44. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | P_dtight | from D_tight 56k: + PACE actuator (Luca), stiff foot contact (Matteo's fit, clamped at 2 dt), torque penalty above 22 N m | stopped (falls) | 60000 | 0 | 4.4 | 12.6 | 30.0 | 68 | 1.04 |  |
 | G_data_only_c | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | cancelled |  |  |  |  |  |  |  |  |
 | P_dtight_b | P_dtight continued 60k -> 70k; screens now run in the run's own sim (PACE + stiff contact) | done (below accept) | 70000 | 0 | 1.5 | 11.9 | 28.2 | 38 | 0.90 |  |
-| G_data_only_d | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | running |  |  |  |  |  |  |  |  |
+| G_data_only_d | Astra-only data + fixed hold-still + q0 fix, no new reward terms (isolates the data/q0 change) | re-queued after D_tight | re-queued after P_dtight | stopped (hold_lift_mm, hold_hip_deg, clip_hip_deg, falls) | 56000 | 36 | 19.2 | 26.8 | 30.0 | 166 | 0.83 |  |
 | B_no_foot | A without the foot contact term | pending |  |  |  |  |  |  |  |  |
 | F_no_hold | A without the hold-still clip in training (still screened on it) | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
