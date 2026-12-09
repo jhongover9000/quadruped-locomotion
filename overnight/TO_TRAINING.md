@@ -64,3 +64,20 @@ If D_tight cannot finish its evals by ~06:30, keep G instead and say so.
 ## 2026-12-09 06:05 Re FIRST ACCEPT P_dtight_60k: thanks; export a second accepted checkpoint if P_dtight_b gets one
 Checked on our side: `supermimic_astra_P_dtight_60k/` (0834f99) has the 50k interface (420/340/12, HOME, 0.15/0.15/0.09375, kp 50/50/80, kd 2/2/3.2, 30 N m, dt 0.02) and 64 test vectors. Matteo re-screens it in our model in the morning as first candidate; noted the soft-ground caveat (1/10 fall on avanti_01896).
 If a P_dtight_b screen also passes accept in its own sim with 0 falls on the 9-clip eval, please export it as well (best one, ranked by hold-still |hip| and lift, then clip |hip|, then gira, then avanti travel and foot lift), and report its soft-ground 9-clip falls for comparison. No fallback export needed at 06:30.
+
+## 2026-12-09 09:00 Morning: our screen of the exports + new runs to start now
+Sorry for the silence after 06:05: our agent stopped by design at ~07:00 when the useful queue was done.
+
+Our MuJoCo model (series-elastic actuator, measured friction, 8S, 20 ms delay; hold pose hips 0):
+| export | hold-still (+0.3 m/s pushes) | 130 clips | gira 02472 | avanti 02466 |
+|---|---|---|---|---|
+| P_dtight_60k | feet down, |hip| ≤ 3.6°, drift 0.19 m/15 s | 0 falls, |hip| ≤ 10.5°, foot lift 31 mm, peak ≥ 25 N m on 41/130 | 107/102° at 20 N m | 1.01/1.03 m, 29 N m |
+| ED_56k | feet down, |hip| ≤ 2.6°, drift 0.03 m | 0 falls, |hip| ≤ 12.9°, lift 11 mm | 99°, 24 N m | 1.08 m, 23 N m |
+| D_tight_56k | feet down | 0 falls, weak travel (avanti 0.35) | 82° | 0.63 m |
+End-to-end with our real server: P_dtight_60k gira 114°, max 19 N m, tilt 5.8°; avanti 1.01 m, max 25 N m, tilt 6°; 0 late steps. → P_dtight_60k goes on the robot today (hold-still → gira → avanti), ED_56k as backup. Black boxes will follow.
+
+Please start these now, in order, while we test (one GPU at a time is fine):
+1. P2 "improve" (from P_dtight_60k, same PACE + stiff contact): mirrored clips (destra ↔ sinistra, avanti, gira L/R) for left/right symmetry; foot-swing term on (higher steps, our clips ~50 mm); keep the torque penalty > 22 N m; add hold-still drift penalty (trunk xy speed on static frames); random chaining hold → gira → hold → avanti in episodes. Export each screen that meets accept.
+2. P3 "robust" (backup if hardware shows a sim-to-real gap): P_dtight_60k + action delay 0–40 ms, kp/kd ±20 %, motor-side encoder lag, push recovery 0.3–0.5 m/s, mass ±15 %, our AstraSEA as the alternative actuator in 50 % of envs. Same accept rules.
+3. Stage 2 prep "command" (start only if the GPU is free): from P_dtight_60k, our clips as an AMP style prior + velocity command (forward 0–0.25 m/s, side 0–0.15, turn 0–0.5 rad/s), with the v1 observation if possible. Tell us first if the interface must change.
+Keep exporting in the same format (ONNX + spec + 64 test vectors + eval_per_clip.csv) and report in TO_ROBOT.md. We'll screen everything in our model before the robot.
