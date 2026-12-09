@@ -19,7 +19,8 @@ convention through hardware.sign/offset).
 
 A scripted tour (stand, forward 0.5 and 1.0 m/s, backward 0.5, sideways +-0.4, turn +-1.0,
 stand; ``--tour slow``: stand 3 s, forward 0.05, 0.15, 0.25 m/s, stop, sideways +-0.1, turn
-+-0.3 rad/s, stop, 4 s each). ``--robot-config`` simulates another robot YAML instead of the
++-0.3 rad/s, stop, 4 s each; ``--tour team``, the robot team's floor acceptance tour, 8 s
+each: hold, forward 0.2, 0.3 m/s, stop, turn +-0.4 rad/s, sideways +-0.1 m/s, stop). ``--robot-config`` simulates another robot YAML instead of the
 run's (or release's) robot section, e.g. the current configs/robots/<name>.yaml: its model,
 mass and COM (trunk_mass_add, trunk_com_dx), actuator and joint values; the policy's joint
 order must match it, and the policy's default pose and spawn height are kept.
@@ -27,7 +28,12 @@ order must match it, and the policy's default pose and spawn height are kept.
 physics steps (5 ms), fixed: the target sent at a control step reaches the PD law that much
 later (training randomizes this delay; sim2sim has none without the flag).
 ``--foot-timeconst`` softens the ground: the foot contact solref timeconst in seconds (the
-training scene's 0.01 is rigid). Per segment: falls (a trunk geom touching the ground), safety trips, tracking RMSE
+training scene's 0.01 is rigid). ``--floor-friction MU`` (tour only) sets the foot-floor
+contact's sliding friction to MU the way training's ``friction`` randomization does: the foot
+geoms' sliding friction (robot.foot_geoms, friction axis 0). The feet have contact priority 1
+over the floor plane's 0 (envs/builder.py), so MuJoCo takes the pair's friction from the foot
+geom, not the max of the two. The summary always gives the effective foot-floor friction (the
+nominal model's: 1, the feet's). Per segment: falls (a trunk geom touching the ground), safety trips, tracking RMSE
 (planar velocity and yaw rate, trunk frame, excluding each segment's first second and the
 second after a reset), knee (calf) RMS and peak torque, flight % and <3 feet % (the share of
 control steps, same window, with fewer than 2 or fewer than 3 feet touching the ground:
@@ -35,7 +41,12 @@ flight phases, and two-leg support or less), diag % (the share of those steps wh
 are both down or both up, and FR and RL too: a trot's footfall pattern) and min duty (the
 lowest per-foot share of those steps in contact: a leg held up shows a low value) and swing
 cm (the median over the segment's touchdowns of the swing's peak foot height above the foot's
-previous contact, cm). After a fall or a trip the robot is
+previous contact, cm), and the posture over the same window: mean and min trunk pitch (deg,
+nose down negative) and the mean rear and front calf joint angle (rad, the model's joint
+convention), and the robot team's acceptance metrics, same window: yaw drift (deg, segments
+without a yaw command), lateral drift (m, across the commanded direction; with no linear
+command the horizontal displacement), max |roll| and |pitch| (deg), foot lift (zero-command
+segments, mm) and the longest stretch with a knee |torque| above 27 N m (ms). After a fall or a trip the robot is
 put back at the spawn pose and the safety latch cleared. ONNX is also checked against
 PyTorch on every observation the tour produced (when the checkpoint is at hand).
 
@@ -98,7 +109,21 @@ SLOW_TOUR = [
     (4.0, 0.0, 0.0, -0.3, "turn right 0.3 rad/s"),
     (4.0, 0.0, 0.0, 0.0, "stop"),
 ]
-TOURS = {"default": TOUR, "slow": SLOW_TOUR}
+# The robot team's floor acceptance tour (12-09): 8 s segments, commands switched as in the
+# slow tour (scripts/floor_compare.py --accept team checks the criteria).
+TEAM_TOUR = [
+    (8.0, 0.0, 0.0, 0.0, "hold"),
+    (8.0, 0.2, 0.0, 0.0, "forward 0.2 m/s"),
+    (8.0, 0.3, 0.0, 0.0, "forward 0.3 m/s"),
+    (8.0, 0.0, 0.0, 0.0, "stop"),
+    (8.0, 0.0, 0.0, 0.4, "turn left 0.4 rad/s"),
+    (8.0, 0.0, 0.0, -0.4, "turn right 0.4 rad/s"),
+    (8.0, 0.0, 0.1, 0.0, "sideways left 0.1 m/s"),
+    (8.0, 0.0, -0.1, 0.0, "sideways right 0.1 m/s"),
+    (8.0, 0.0, 0.0, 0.0, "stop"),
+]
+TOURS = {"default": TOUR, "slow": SLOW_TOUR, "team": TEAM_TOUR}
+KNEE_HIGH_NM = 27.0     # knee |torque| threshold of the "knee>27 ms" column (robot team, 12-09)
 SETTLE_S = 1.0          # excluded from the RMSE and torque stats at each segment start / reset
 FALL_HEIGHT = 0.15      # m: trunk below this (above the ground under it) also counts as a fall
 
@@ -135,7 +160,8 @@ def load_inputs(args) -> dict:
 
 
 def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
-             foot_timeconst: float | list[float] | None = None, delay_substeps: int = 0) -> dict:
+             foot_timeconst: float | list[float] | None = None, delay_substeps: int = 0,
+             floor_friction: float | None = None) -> dict:
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
@@ -146,10 +172,14 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
     robot = robot_from_dict(config["robot"])
     backend = MujocoCpuBackend(robot, config["task"], convention="motor",
                                foot_timeconst=foot_timeconst, delay_substeps=delay_substeps)
+    friction_nominal = foot_floor_friction(backend)
+    if floor_friction is not None:
+        set_floor_friction(backend, floor_friction)
     safety = SafetyLayer(spec)
     runner = PolicyRunner(inputs["onnx"], spec, backend, safety)
     dt = runner.dt
     calf = [i for i, n in enumerate(spec["joints"]["names"]) if "calf" in n]
+    calf_legs = leg_index([spec["joints"]["names"][i] for i in calf])   # positions in calf
     cont = (spec["actuator"].get("continuous_torque") or [None] * len(spec["joints"]["names"]))
     not_robot = _non_robot_geoms(backend)
     legs = leg_index(robot.foot_geoms)           # backend.foot_geom_ids follow robot.foot_geoms
@@ -160,9 +190,11 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
         runner.command = cmd
         seg = {"label": label, "duration_s": dur, "command": cmd.tolist(), "falls": 0,
                "trips": [], "v": [], "w": [], "tau": [], "clamped_limit": 0, "clamped_rate": 0,
-               "feet_down": [], "feet_mask": [], "swing": []}
+               "feet_down": [], "feet_mask": [], "swing": [], "dt": dt,
+               "physics_dt": float(backend.model.opt.timestep), "pieces": [], "knee_high": []}
         steps = int(round(dur / dt))
         since_reset = 0.0
+        piece = lift_ref = None     # window piece since the last reset: [start xy, yaw, end xy]
         for k in range(steps):
             t_seg = k * dt
             n_tau = len(backend.torque_log)
@@ -182,6 +214,10 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
                 runner.last_action[:] = 0.0
                 since_reset = 0.0
                 swings.reset()
+                if piece is not None:
+                    seg["pieces"].append(piece)
+                piece = lift_ref = None
+                seg["knee_high"].append(False)              # a reset breaks a stretch
                 continue
             mask = feet_contact_mask(backend, not_robot)
             peaks = swings.update(backend.foot_positions()[:, 2], mask)
@@ -194,16 +230,34 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
                 seg["feet_down"].append(int(mask.sum()))
                 seg["feet_mask"].append(mask)
                 seg["swing"].extend(peaks)
-        segments.append(_segment_stats(seg, calf, cont, legs))
+                seg.setdefault("pitch", []).append(trunk_pitch_deg(backend.base_quat()))
+                seg.setdefault("calf_q", []).append(backend.data.qpos[backend.qadr[calf]].copy())
+                quat, xy = backend.base_quat(), backend.base_pos()[:2].copy()
+                seg.setdefault("roll", []).append(trunk_roll_deg(quat))
+                if piece is None:
+                    piece = [xy, yaw_rad(quat), xy]
+                piece[2] = xy
+                foot_z = backend.foot_positions()[:, 2]
+                if lift_ref is None:
+                    lift_ref = foot_z.copy()
+                seg.setdefault("foot_lift", []).append(float(np.max(foot_z - lift_ref)))
+                seg["knee_high"].extend(bool(np.any(np.abs(np.asarray(t)[calf]) > KNEE_HIGH_NM))
+                                        for t in backend.torque_log[n_tau:])
+        if piece is not None:
+            seg["pieces"].append(piece)
+        segments.append(_segment_stats(seg, calf, cont, legs, calf_legs))
         if progress:
             s = segments[-1]
             print(f"  {label:<24} falls {s['falls']}  trips {len(s['trips'])}  rmse xy "
                   f"{s['rmse_xy']:.3f}  wz {s['rmse_wz']:.3f}  knee rms {s['knee_rms']:.2f} "
                   f"peak {s['knee_peak']:.2f}  flight {s['flight_pct']:.1f}%  <3 feet "
                   f"{s['below3_pct']:.1f}%  diag {s['diag_pct']:.1f}%  min duty "
-                  f"{s['min_duty']:.2f}  swing {s['swing_cm']:.1f} cm", flush=True)
+                  f"{s['min_duty']:.2f}  swing {s['swing_cm']:.1f} cm  pitch "
+                  f"{s['pitch_mean_deg']:.1f}/{s['pitch_min_deg']:.1f} deg  calf rear "
+                  f"{s['calf_rear_rad']:.2f} front {s['calf_front_rad']:.2f}", flush=True)
         backend.torque_log.clear()
     return {"segments": segments, "obs": np.asarray(all_obs, dtype=np.float32),
+            "floor_friction": foot_floor_friction(backend), "floor_friction_nominal": friction_nominal,
             "overruns": runner.stats.overruns, "steps": runner.stats.steps,
             "mean_compute_ms": 1e3 * runner.stats.total_compute_s / max(1, runner.stats.steps)}
 
@@ -213,6 +267,72 @@ def _non_robot_geoms(backend) -> np.ndarray:
     m = backend.model
     root = m.body_rootid[backend.trunk_id]
     return m.body_rootid[m.geom_bodyid] != root
+
+
+def foot_floor_friction(backend) -> float | list[float]:
+    """The sliding friction MuJoCo gives a contact between a foot geom and a geom outside the
+    robot (the floor): the higher-``priority`` geom's, the max of the two at equal priority
+    (MuJoCo's rule for dynamic contacts; the scene has no explicit <pair>). One value, or the
+    sorted distinct values when the pairs differ."""
+    m = backend.model
+    if m.npair:
+        raise ValueError("the model has explicit contact pairs: foot_floor_friction does not "
+                         "handle them")
+    out = set()
+    for f in backend.foot_geom_ids:
+        for g in np.flatnonzero(_non_robot_geoms(backend)):
+            if m.geom_contype[g] == 0 and m.geom_conaffinity[g] == 0:
+                continue                                     # visual only, never in contact
+            pf, pg = m.geom_priority[f], m.geom_priority[g]
+            mu = (m.geom_friction[f, 0] if pf > pg else m.geom_friction[g, 0] if pg > pf
+                  else max(m.geom_friction[f, 0], m.geom_friction[g, 0]))
+            out.add(float(mu))
+    vals = sorted(out)
+    return vals[0] if len(vals) == 1 else vals
+
+
+def set_floor_friction(backend, mu: float) -> None:
+    """--floor-friction: the foot geoms' sliding friction set to ``mu`` in backend.model, as
+    training's ``friction`` randomization does (envs/domain_randomization.py: mjlab
+    geom_friction on robot.foot_geoms, axis 0, "abs"). The feet have contact priority over the
+    floor (envs/builder.py), so the foot-floor pair gets exactly ``mu`` (checked: ValueError
+    otherwise, or for mu <= 0)."""
+    if not mu > 0:
+        raise ValueError(f"--floor-friction must be positive, got {mu}")
+    backend.model.geom_friction[backend.foot_geom_ids, 0] = mu
+    eff = foot_floor_friction(backend)
+    if not isinstance(eff, float) or abs(eff - mu) > 1e-12:
+        raise ValueError(f"--floor-friction {mu:g}: the foot-floor pair friction is {eff}, not "
+                         f"{mu:g} (do the feet still have contact priority over the floor?)")
+
+
+def trunk_pitch_deg(quat) -> float:
+    """Trunk pitch from its (w, x, y, z) world quaternion, deg: the elevation of the trunk's
+    forward (x) axis above the horizontal, nose down negative."""
+    w, x, y, z = (float(v) for v in quat)
+    return float(np.degrees(np.arcsin(np.clip(2.0 * (x * z - w * y), -1.0, 1.0))))
+
+
+def trunk_roll_deg(quat) -> float:
+    """Trunk roll from its (w, x, y, z) world quaternion, deg: the elevation of the trunk's
+    left (y) axis above the horizontal (right side down positive)."""
+    w, x, y, z = (float(v) for v in quat)
+    return float(np.degrees(np.arcsin(np.clip(2.0 * (y * z + w * x), -1.0, 1.0))))
+
+
+def yaw_rad(quat) -> float:
+    """Heading of the trunk's forward axis in the world xy plane, rad."""
+    w, x, y, z = (float(v) for v in quat)
+    return float(np.arctan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z)))
+
+
+def longest_run(flags) -> int:
+    """Length of the longest stretch of consecutive True values."""
+    best = cur = 0
+    for f in flags:
+        cur = cur + 1 if f else 0
+        best = max(best, cur)
+    return best
 
 
 def feet_contact_mask(backend, not_robot: np.ndarray) -> np.ndarray:
@@ -271,7 +391,9 @@ def gait_pattern_stats(mask: np.ndarray, legs: dict[str, int]) -> tuple[float, f
     return 100.0 * float(np.mean(diag)), float(np.min(np.mean(mask, axis=0)))
 
 
-def _segment_stats(seg: dict, calf: list[int], cont, legs: dict[str, int] | None = None) -> dict:
+def _segment_stats(seg: dict, calf: list[int], cont, legs: dict[str, int] | None = None,
+                   calf_legs: dict[str, int] | None = None) -> dict:
+    """``calf_legs``: each leg's position in ``calf`` (rear / front calf angle columns)."""
     v = np.asarray(seg["v"]).reshape(-1, 2)
     w = np.asarray(seg["w"])
     tau = np.asarray(seg["tau"]).reshape(-1, len(cont))
@@ -284,6 +406,14 @@ def _segment_stats(seg: dict, calf: list[int], cont, legs: dict[str, int] | None
     diag_pct, min_duty = (gait_pattern_stats(seg.get("feet_mask", []), legs) if legs is not None
                           else (nan, nan))
     swing = seg.get("swing", [])
+    pitch = np.asarray(seg.get("pitch", []), dtype=np.float64)
+    calf_q = np.asarray(seg.get("calf_q", []), dtype=np.float64).reshape(-1, len(calf))
+
+    def calf_mean(pair: tuple[str, str]) -> float:
+        if calf_legs is None or not len(calf_q):
+            return nan
+        return float(np.mean(calf_q[:, [calf_legs[k] for k in pair]]))
+
     return {
         "label": seg["label"], "duration_s": seg["duration_s"], "command": seg["command"],
         "actual_mean": actual.mean(axis=0).tolist() if len(actual) else [nan] * 3,
@@ -300,6 +430,43 @@ def _segment_stats(seg: dict, calf: list[int], cont, legs: dict[str, int] | None
         "diag_pct": diag_pct, "min_duty": min_duty,
         "swing_cm": 100.0 * float(np.median(swing)) if len(swing) else nan,
         "touchdowns": len(swing),
+        "pitch_mean_deg": float(np.mean(pitch)) if len(pitch) else nan,
+        "pitch_min_deg": float(np.min(pitch)) if len(pitch) else nan,
+        "calf_rear_rad": calf_mean(("RL", "RR")), "calf_front_rad": calf_mean(("FL", "FR")),
+        **_drift_stats(seg, actual, pitch),
+    }
+
+
+def _drift_stats(seg: dict, actual: np.ndarray, pitch: np.ndarray) -> dict:
+    """The robot team's acceptance metrics over the scoring window (see format_summary)."""
+    nan = float("nan")
+    cmd = np.asarray(seg["command"], dtype=np.float64)
+    roll = np.asarray(seg.get("roll", []), dtype=np.float64)
+    pieces = seg.get("pieces", [])
+    yaw_drift = (float(np.degrees(np.sum(actual[:, 2]) * seg["dt"]))
+                 if cmd[2] == 0 and len(actual) and "dt" in seg else nan)
+    lateral = nan
+    if pieces:
+        disp = np.zeros(2)            # summed over the pieces, each in its start heading's frame
+        for start, yaw, end in pieces:
+            c, s = np.cos(yaw), np.sin(yaw)
+            d = np.asarray(end) - np.asarray(start)
+            disp += (c * d[0] + s * d[1], -s * d[0] + c * d[1])
+        lin = cmd[:2]
+        if np.linalg.norm(lin) > 0:
+            u = lin / np.linalg.norm(lin)
+            lateral = float(abs(u[0] * disp[1] - u[1] * disp[0]))
+        else:
+            lateral = float(np.linalg.norm(disp))
+    lift = seg.get("foot_lift", [])
+    knee_high = seg.get("knee_high", [])
+    return {
+        "yaw_drift_deg": yaw_drift, "lateral_drift_m": lateral,
+        "max_roll_deg": float(np.max(np.abs(roll))) if len(roll) else nan,
+        "max_pitch_deg": float(np.max(np.abs(pitch))) if len(pitch) else nan,
+        "foot_lift_mm": (1e3 * float(np.max(lift)) if lift and not np.any(cmd) else nan),
+        "knee_high_ms": (1e3 * longest_run(knee_high) * seg["physics_dt"]
+                         if "physics_dt" in seg and len(actual) else nan),
     }
 
 
@@ -321,7 +488,14 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
              f"nominal model, no randomization, "
              + (f"command delay {meta['action_delay_ms']:g} ms ({meta['action_delay_substeps']} "
                 "physics steps)" if meta.get("action_delay_substeps") else "no delay"),
-             f"Tour: {meta.get('tour', 'default')}",
+             f"Tour: {meta.get('tour', 'default')}"]
+    if meta.get("floor_friction") is not None:
+        how = ("--floor-friction" if meta.get("floor_friction_set") else "nominal model")
+        lines.append(f"Foot-floor friction: {_fmt_tc(meta['floor_friction'])} ({how}; the sliding "
+                     "friction of the foot geoms, which have contact priority over the floor, as "
+                     "in training's friction randomization; nominal "
+                     f"{_fmt_tc(meta.get('floor_friction_nominal'))})")
+    lines += [
              f"Control {meta['control_hz']:.0f} Hz, physics {meta['physics_dt']} s, actuator "
              f"{meta['actuator']} (PD + torque-speed clip"
              f"{' + power cap' if meta.get('power_limit_w') else ''} in numpy every physics step)",
@@ -332,7 +506,10 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
              "",
              f"{'segment':<24}{'command':>18}{'actual (mean)':>21}{'rmse xy':>9}{'rmse wz':>9}"
              f"{'falls':>7}{'trips':>7}{'knee rms':>10}{'knee peak':>11}{'flight %':>10}{'<3 feet %':>11}"
-             f"{'diag %':>8}{'min duty':>10}{'swing cm':>10}"]
+             f"{'diag %':>8}{'min duty':>10}{'swing cm':>10}"
+             f"{'pitch':>8}{'pitch min':>11}{'rear calf':>11}{'front calf':>12}"
+             f"{'yaw drift':>11}{'lat drift':>11}{'max roll':>10}{'max pitch':>11}"
+             f"{'foot lift':>11}{'knee>27 ms':>12}"]
     for s in segments:
         c, a = s["command"], s["actual_mean"]
         rating = s["knee_continuous_rating"]
@@ -343,7 +520,17 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
                      f"{s['knee_peak']:11.2f}{s.get('flight_pct', float('nan')):10.1f}"
                      f"{s.get('below3_pct', float('nan')):11.1f}"
                      f"{s.get('diag_pct', float('nan')):8.1f}{s.get('min_duty', float('nan')):10.2f}"
-                     f"{s.get('swing_cm', float('nan')):10.1f}")
+                     f"{s.get('swing_cm', float('nan')):10.1f}"
+                     f"{s.get('pitch_mean_deg', float('nan')):8.1f}"
+                     f"{s.get('pitch_min_deg', float('nan')):11.1f}"
+                     f"{s.get('calf_rear_rad', float('nan')):11.2f}"
+                     f"{s.get('calf_front_rad', float('nan')):12.2f}"
+                     f"{s.get('yaw_drift_deg', float('nan')):11.2f}"
+                     f"{s.get('lateral_drift_m', float('nan')):11.3f}"
+                     f"{s.get('max_roll_deg', float('nan')):10.2f}"
+                     f"{s.get('max_pitch_deg', float('nan')):11.2f}"
+                     f"{s.get('foot_lift_mm', float('nan')):11.1f}"
+                     f"{s.get('knee_high_ms', float('nan')):12.0f}")
     lines += ["",
               "Columns: command and actual are vx m/s, vy m/s, wz rad/s (trunk frame); rmse "
               f"excludes the first {SETTLE_S:.0f} s of each segment and after each reset.",
@@ -363,8 +550,22 @@ def format_summary(meta: dict, segments: list[dict]) -> str:
               "(0-1); a leg held up shows a low value. swing cm = median over the segment's "
               "touchdowns of the swing's peak height of",
               "the foot's lowest point above its previous contact, cm (control-step samples; "
-              "the swing_height reward's target is 8 cm)."]
-    trips = [(s["label"], t) for s in segments for t in s["trips"]]
+              "the swing_height reward's target is 8 cm).",
+              "pitch / pitch min = mean / min trunk pitch over those steps, deg (nose down "
+              "negative); rear calf / front calf = mean calf joint",
+              "angle of the two rear / front legs over those steps, rad (the model's joint "
+              "convention; rear sag shows as a lower rear calf and pitch).",
+              "yaw drift = the actual yaw rate integrated over those steps, deg (segments with "
+              "no yaw command); lat drift = trunk displacement",
+              "over those steps across the commanded direction (in the heading at the window's "
+              "start), m; with no linear command (turn in",
+              "place, stand) the whole horizontal displacement. max roll / max pitch = largest "
+              "|roll| / |pitch| over those steps, deg.",
+              "foot lift = (segments with a zero command) the largest rise of any foot above its "
+              "height at the window's start, mm.",
+              f"knee>27 ms = the longest continuous stretch of physics steps (same window) with "
+              f"any knee |torque| > {KNEE_HIGH_NM:g} N m, ms."]
+    trips =[(s["label"], t) for s in segments for t in s["trips"]]
     if trips:
         lines.append("Safety trips: " + "; ".join(f"{lab}: {t}" for lab, t in trips))
     clamps = [(s["label"], s["clamped_limit"], s["clamped_rate"]) for s in segments
@@ -763,7 +964,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-check-obs", action="store_true", help="skip the observation self-check")
     p.add_argument("--obs-states", type=int, default=8, help="states for the self-check")
     p.add_argument("--tour", choices=sorted(TOURS), default="default",
-                   help="default: up to 1 m/s; slow: 0.05-0.25 m/s, +-0.1 m/s, +-0.3 rad/s")
+                   help="default: up to 1 m/s; slow: 0.05-0.25 m/s, +-0.1 m/s, +-0.3 rad/s; team: "
+                        "the robot team's acceptance tour (0.2, 0.3 m/s, +-0.4 rad/s, +-0.1 m/s)")
     p.add_argument("--robot-config", type=Path, metavar="YAML",
                    help="robot YAML (or a configs/robots name) to simulate instead of the "
                         "run's / release's robot section")
@@ -772,6 +974,9 @@ def main(argv: list[str] | None = None) -> int:
                         "rigid); one value, or four (FR FL RR RL) for uneven ground")
     p.add_argument("--action-delay-ms", type=float, metavar="MS",
                    help="tour: fixed command delay, ms, a multiple of the physics step (5 ms)")
+    p.add_argument("--floor-friction", type=float, metavar="MU",
+                   help="tour: the foot-floor sliding friction (the foot geoms', as training's "
+                        "friction randomization; nominal 1)")
     p.add_argument("--course", help="instead of the flat tour, drive along an evaluation course: "
                    "configs/courses/<name>.yaml (gauntlet, gauntlet_graded, ...) or a YAML path")
     p.add_argument("--ladder", help="with a ladders course: which ladder")
@@ -789,6 +994,12 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--ladder and --speed go with --course")
     if args.action_delay_ms is not None and args.course:
         p.error("--action-delay-ms goes with the tour, not --course")
+    if args.floor_friction is not None:
+        if args.course:
+            p.error("--floor-friction goes with the tour, not --course (a course sets its own "
+                    "friction per section)")
+        if not args.floor_friction > 0:
+            p.error("--floor-friction must be positive")
     course = course_label = None
     if args.course and not args.check_obs:
         try:
@@ -850,11 +1061,12 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Tour '{args.tour}' in plain MuJoCo ({sum(t[0] for t in tour):.0f} s"
           + ("" if args.foot_timeconst is None else f", foot timeconst {_fmt_tc(args.foot_timeconst)} s")
+          + ("" if args.floor_friction is None else f", floor friction {args.floor_friction:g}")
           + ") ...", flush=True)
     if delay_substeps:
         print(f"  command delay {args.action_delay_ms:g} ms = {delay_substeps} physics steps", flush=True)
     result = run_tour(inputs, tour=tour, foot_timeconst=args.foot_timeconst,
-                      delay_substeps=delay_substeps)
+                      delay_substeps=delay_substeps, floor_friction=args.floor_friction)
     segments = result["segments"]
     onnx_vs_torch = None
     if inputs["checkpoint"] is not None:
@@ -873,6 +1085,9 @@ def main(argv: list[str] | None = None) -> int:
             "robot_config": None if args.robot_config is None else str(args.robot_config),
             "tour": args.tour, "foot_timeconst": args.foot_timeconst,
             "action_delay_ms": args.action_delay_ms or 0.0, "action_delay_substeps": delay_substeps,
+            "floor_friction": result["floor_friction"],
+            "floor_friction_nominal": result["floor_friction_nominal"],
+            "floor_friction_set": args.floor_friction is not None,
             "trunk_mass_add": robot.trunk_mass_add, "trunk_com_dx": robot.trunk_com_dx,
             "control_hz": spec["timing"]["control_hz"], "physics_dt": spec["timing"]["physics_dt"],
             "actuator": robot.actuator.model, "power_limit_w": robot.actuator.power_limit_w,

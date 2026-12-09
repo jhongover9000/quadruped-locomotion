@@ -876,7 +876,8 @@ def _course_script(tmp_path, course, *extra):
     out = tmp_path / course
     proc = subprocess.run(
         [sys.executable, "scripts/course.py", "--robot", "go1", "--course", course,
-         "--num-envs", "2", "--time-limit", "1.0", "--device", "cpu", "--out", str(out), *extra],
+         "--num-envs", "2", "--time-limit", "1.0", "--device", "cpu", "--out", str(out),
+         "--no-plots", *extra],                     # plots are on by default; smoke tests skip them
         cwd=ROOT, capture_output=True, text=True, timeout=900)
     assert proc.returncode == 0, proc.stderr[-3000:]
     return out, proc
