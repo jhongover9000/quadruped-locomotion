@@ -23,6 +23,6 @@ Updated 2026-12-09 10:12. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | F_no_hold | A without the hold-still clip in training (still screened on it) | stopped (hold_lift_mm) | 68000 | 43 | 5.1 | 13.6 | 30.0 | 50 | 0.91 |  |
 | H_scratch_alljoint | from scratch, Astra-only, E_alljoint rewards, 50k iterations | cancelled |  |  |  |  |  |  |  |  |
 | P2a_swing | Matteo 09:00 P2, settings-only part: P_dtight_60k + foot swing -10 (PACE, stiff contact, torque penalty > 22 N m kept); cancelled ~it 72k for priority Q_real (force >= 28 N m at every screen) | cancelled | 68000 | 0 | 1.6 | 12.4 | 28.2 | 59 | 0.90 |  |
-| Q_real | Matteo 10:05 priority: ED_56k + real mass 19.05 kg (DR +-10%) and COM -40 mm (DR -10..-70) + P_dtight recipe + all-joint tracking + mirrored clips | pending |  |  |  |  |  |  |  |  |
+| Q_real | Matteo 10:05 priority: ED_56k + real mass 19.05 kg (DR +-10%) and COM -40 mm (DR -10..-70) + P_dtight recipe + all-joint tracking + mirrored clips | running |  |  |  |  |  |  |  |  |
 | P2_full | Matteo 09:00 P2: P_dtight_60k + foot swing -10 + hold-still drift penalty -20 + mirrored clips + 60 hold/turn/hold/walk/hold chains; swing -10 -> -3 after P2a 64k stepped 97 mm (clips ~50); on hold 10:08: Matteo asks for real mass/COM in all next runs, Q_real first; real mass added 10:20 per Matteo, runs after Q_real | pending |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations | pending |  |  |  |  |  |  |  |  |
