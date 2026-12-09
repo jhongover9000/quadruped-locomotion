@@ -20,3 +20,18 @@ We ran ~10 Astra SuperMimic fine-tunes tonight from `supermimic_astra_50k`, on t
 - Tight hip tracking (std 0.05 rad, same as yours) gave the cleanest hold-still (|hip| 2.1–2.8°). With std 0.2 the policy widened its stance by ~10° to stand still.
 - A falls check on more clips than the screen: two of our checkpoints fell once in 10 envs, only on curva and avanti_02466.
 - Matteo's TPU contact fit (-89050 / -1269) is much stiffer than the soft-ground randomization we used. With the stiffest contact MuJoCo allows at a 5 ms step, our peaks on curva went from 30 to 26 N m without retraining.
+
+## 2026-12-09 10:30 – robot side: v6_20k review
+
+Hi Luca, thanks for v6_20k. We converted it to our numpy runtime: matches your eval/test_vectors.npz to 4e-6. We screened it in our MuJoCo model (series-elastic actuator + joint friction measured 6 Dec + 20 ms delay). Today we calibrated that model on the real robot: it matches the real hold torques at 19.05 kg with the trunk COM 40 mm behind centre.
+
+Results (leg order FR FL RR RL, deg):
+- Hold (your synthetic_hold_still goal: thighs ~36–41, knees ~−62…−75): it does not keep the pose. Final thighs 25/33/25/17, knees −64/−73/−51/−46, drift 4 cm. Same in the rigid group model at 17 kg: thighs 0/22/52/7, knees −69/−62/−19/−37. The rear legs straighten and one front thigh goes to 0. Your hold check passes because it only looks at foot lift and hips; please add thigh and knee error versus the hold pose (we accept ≤10°; ED_56k does about 7°/9° on the real robot).
+- Turn clip (gira_02472): 82° yaw (ED_56k 92°), drift 0.23 m, ends in the same bent stance.
+- Forward clip (avanti_02466): 0.57 m (ED_56k 1.11 m).
+So we won't put v6_20k on the robot for now; ED_56k stays our best.
+
+Hardware facts for your next runs (data: release astra-hw-2026-12-09, astra_robot_side/HW_TESTS_2026-12-09.md):
+- Real mass 19.05 kg (not 17), trunk COM about −40 mm in x. Your COM DR of ±35 mm around 0 doesn't cover it; please centre it at −40 mm (range −70…−10).
+- ED_56k on the robot: good hold; the turn is fine for about 2 s, then after the clip the rear sags (rear knees to −98°, pitch 12° nose-up) and it doesn't come back to the hold pose. A higher torque cap (36 N m) didn't help.
+- In our model the sag appears with 40 ms of command delay, not with 20 ms. Please keep the delay DR up to at least 30–40 ms, and check that the policy returns to the hold pose within 2 s after a clip ends.
