@@ -26,6 +26,8 @@ API errors with their status unreported.
   `docs/supermimic.md`, `docs/deployment_checklist.md`, `docs/setup_wsl2.md`, `hpc/README.md`.
 - Training in native Windows Python instead of WSL (env, commands, what does not port):
   `docs/windows_transfer.md`.
+- How rewards, costs and setup changed across phases, and what each change did (slide material):
+  `docs/reward_history.md`.
 
 ## Goal
 
@@ -92,6 +94,106 @@ Two ways to run it:
   `docs/windows_transfer.md`. The Windows env was set up and smoke-tested on CUDA on 12-09,
   including the R1 resume from O4's model_1500. The job queue does not run on Windows (it
   uses `/proc`, `killpg` and `SIGHUP`).
+
+R1 crashes (12-09 evening, WSL booted 18:14): segfaults at 18:48 and 19:12, both in mjlab's
+delay-buffer reset, and a TorchScript "MALFORMED INPUT ... aten::mul" error at 18:57 in
+mjlab's jit-scripted quat_from_euler_xyz (the same error killed an O4_v8soft gauntlet at
+15:30). The TorchScript error is a fuser bug, not WSL: envs/base.py now turns the TensorExpr
+fuser off (uncommitted). It's unknown whether the segfaults share that cause. The queue
+retries every crash from the last checkpoint (save interval 50).
+
+R1 finished (model_3000, 20:06). Its floor comparison (queue step, 20:06) stalls on WSL faults,
+not on the policy: one SIGBUS (exit -7, retry passed) and then hang after hang on
+model_2000 (20:07, 20:22, 20:37). Each hang was one thread at 100% user CPU, `libcuda` mapped
+(`import torch` maps it), stuck before the tour's first step. The same command run by hand
+at 20:47 finished in about 10 s, so it's intermittent. The cost came from the 900 s timeout
+x 2 tries per hang, with R2 training queued behind it. floor_compare now (uncommitted) uses a
+180 s timeout and 2 retries, and sends SIGABRT with PYTHONFAULTHANDLER=1 before the kill, so
+the next hang logs its Python stack. Tests: tests/test_floor_compare.py 12 passed. The running
+With the user's OK (21:15), floor_compare R1 was stopped (the queue went on to R2 training)
+and rerun alone with the new constants: the other 10 tours passed first try in about 2 min,
+no hangs. The tours are CPU-only MuJoCo, so a GPU won't help. Native Windows is a reasonable
+fallback for them.
+
+R1 results (outputs/floor/R1_20261209/summary.md): **no checkpoint passes the team's
+criteria, and none beats O4@1500.** Worst failures at every checkpoint: knee RMS 24-30 N m
+(limit 13), knee > 27 N m for 1.7-3.1 s at a stretch (limit 100 ms), walking pitch 10-13 deg
+(limit 4), yaw drift 13-51 deg (limit 10), lateral drift in turns 0.2-0.7 m. Best is model_2500
+with 7 failing criteria. model_3000 at 40 ms pitches 50 deg (1 safety trip, no fall). The torque
+budget did not bring knee RMS down in the fine-tune. Hold passes everywhere. Nothing to export.
+
+R2 (from scratch) is dead: the zero-reward stop fired at 600, the earliest it was allowed. Return
+was 0.000 from iteration ~100, action std rose 1 -> 65 and action_rate hit -339. It died within
+25 iterations, before torque_budget / torques_rated ramp in (their scale is 0 until ~300). Against
+O4 from scratch at the same iterations: clipped_fraction reached 1.00 by iteration 10 (O4:
+0.96, then falling), with base_height_band and feet_slip about 2x O4's. O4's start was
+already marginal (96% of steps clipped), and the heavier corrected robot plus the minimum
+moving command pushed R2 over. Once every step clips to 0, PPO gets no signal and the entropy
+term inflates std. Fix if rerun: ramp the shaping penalties in over the first ~200 iterations
+(or skip clipping at zero early), and fire the stop around iteration 100 when clipped_fraction
+is 1.0. Its floor comparison runs on dead checkpoints, which is harmless; the 180 s timeout
+caught one hang and the retry passed.
+
+R2b (spec docs/specs/r2b_cold_start.md, implemented 12-09 ~22:30, uncommitted, diff reviewed):
+preset astra_R2b_scratch (base_height_band and feet_slip ramped 0 -> 1 over iterations
+0-200), ClippedStop dead-start rule (dead_threshold 0.98, dead_after 100), queue `--runs R2b`.
+Tests: 55 passed (test_r_team, test_floor_compare, test_o4_soft, test_o4_v8). Smoke run (60
+iterations, scratchpad r2b_smoke) at iteration 10: return 0.172, std 0.989, clip 0.877 (R2
+0.030 / 1.07 / 1.00, O4 0.059 / 1.01 / 0.96); return 0.229 at iteration 11. Full run not
+started: the GPU is shared with a Windows-side compute job (bci env python.exe, PID 35732, VRAM
+11.9/12.3 GB), so training runs at 750 steps/s (about 130 s per iteration, 55 h for 1500). The user
+said to wait for it to finish. Smoke stopped at iteration 14 (return 0.259, std 1.006) to free
+the GPU. Its pass check moves to the full run's iteration 50. A watcher (scratchpad
+bci_watch.log) waits for 10 min with no bci process on the GPU (the job came back as a new PID,
+6912). Then: `python scripts/dev/queue_phaseR.py --runs R2b`.
+
+R2b training (queue started 23:21, GPU free, about 3.3 s per iteration). The first try crashed at
+iteration 0 with a different TorchScript error (memory_dag.cpp "wildcardElement INTERNAL ASSERT"),
+and the queue's retry worked. Check at iteration 1064 (12-10 00:20): the cold start is fixed. At
+iteration 50: return 1.47, std 0.80, clip 0.82 (O4 1.469 / 0.82 / 0.73). The largest 50-iteration
+clip mean after iteration 100 was 0.68 (dead-start limit 0.98), and after 600 it was 0.27 (stop
+limit 0.35); now 0.25. Training has been flat since about iteration 500: return 15.5-16, terrain
+level 5.0, error_vel_xy 0.54. R1 at 3000 had 16.8 / 3.1 / 0.50. The torques_rated and
+torque_budget ramps reach full weight only at iteration 1000. To extend past 1500, use
+`--resume .../model_1500.pt --max-iterations 1500` into a new run dir: agent.py restores
+common_step_counter, so the ramps stay at full weight. --continue-run stops at the config's 1500.
+
+R2b reached 1500 at 00:45; phaseR then went on to floor_compare R2b. Queue phaseR2b
+(scripts/dev/queue_phaseR2b.py, spec docs/specs/r2b_videos_ext.md, uncommitted, diff reviewed;
+started 12-10 00:50, pid 2175) waits for phaseR to exit. It then runs terrain recordings of
+R2b@1500 (tour robots 0+3, random 30 s), floor_compare R2b, a gauntlet with video into
+outputs/courses/R2b_1500_gauntlet, the extension 1500 -> 3000 into
+outputs/ppo/rough_velocity/astra_R2b_ext, floor_compare R2b_ext (with R2b@1500), and the same
+recordings and gauntlet on model_3000. Log: outputs/queue/phaseR2b_*.log, wait log
+phaseR2b_wait.log.
+
+R2b review (12-10). No checkpoint passes the team's criteria
+(outputs/floor/R2b_ext_20261210). @3000 fails 8: vx at 0.2 gives 0.09-0.11, yaw drift 12-17 deg,
+walking pitch 9-10 deg, knee RMS 25 N m, knee > 27 N m for up to 4 s. @2250 and @2750 fail the
+fewest (6-7). The user's video shows the legs swinging out sideways.
+
+Measured in the training recordings (`<run>/recordings/model_*`, script
+/tmp/claude-1000/s/883988791646/scratchpad/splay.py):
+- In stance the hip roll holds about 13 deg inward. In swing it rolls out to +5 deg on average,
+  peaking at +15-27 deg, which passes the 23 deg soft limit (the training's joint_pos_limits cost).
+- The sweep grows with speed: p95 17, 23 and 27 deg at commands of 0.2, 0.5 and 1.0 m/s.
+- Hip roll speed in swing reaches 5-8 rad/s (p95).
+- Knee flexion in swing at 0.2 m/s: 4 deg past default at @3000, 16 deg at @1500.
+
+Cause: the leg hangs 0.151 m outboard of the hip roll axis.
+- With the hip roll at 0, a stance leg puts about 14 N m on it, and torques_rated scores it
+  against 5 N m. Tucking the leg in brings the mean down to 3.5-4.7 N m.
+- From the tuck, rolling out lifts the foot through the same lever: -13 to +5 deg gives about
+  4 cm, to +20 deg about 10 cm. That meets swing_height's 8 cm without the knee, the costliest
+  joint to move (frictionloss 2.5, randomized 1.5-3.5).
+- No reward term covers hip roll or the swing foot's lateral position.
+- The fixed 8 cm and 0.25 s targets at every moving command, with training capped at 0.3 m/s,
+  add to it.
+
+Next-run levers, untested:
+- a hip roll deviation penalty, or a swing-foot lateral-position term;
+- a swing-height target that scales with commanded speed, or a wider vx range;
+- the hip roll's 5 N m reference (ask the team for the motor's continuous rating).
 
 floor_compare (implementer report, 12-09): its first `--accept team` run, on
 O4_v8soft@2050, FAILs vx at 0.2, yaw drift (15-20 deg), walking pitch (7.8 deg), knee RMS

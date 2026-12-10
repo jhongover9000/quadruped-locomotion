@@ -81,6 +81,10 @@ conda activate mujoco
 cd C:\Users\mainj\Documents\GitHub\quadruped-locomotion
 ```
 
+Environment variables: cmd uses `set NAME=value`, PowerShell uses `$env:NAME = "value"`.
+In PowerShell `set` makes a shell variable that Python never sees. For example
+`$env:PYTHONUTF8 = "1"`. `MUJOCO_GL` needs no setting: the code picks glfw on Windows.
+
 The queue also runs the tests first. Optional: `python -m pytest tests/test_r_team.py -q`.
 
 **R1, the fine-tune of O4** (1500 iterations on top of O4's 1500, so up to model_3000.
