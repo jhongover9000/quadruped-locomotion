@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 21:58. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-10 00:38. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -42,4 +42,5 @@ Updated 2026-12-09 21:58. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | T_contact | user 18:40: diagnostic. ED recipe from ED_56k, only change = hard-floor contact 0.005-0.01 (delay [0,1] only to keep the xi shape). Does firm contact alone raise steps / cut torque peaks? | done (below accept) | 64000 | 20 | 3.2 | 14.4 | 20.5 | 77 | 1.14 |  |
 | W_pace_b | W_pace with foot_slip fixed (only foot speed beyond the clip foot speed) and action rate -0.5 -> -0.2 (W_smooth_b was timid) | done (below accept) | 72000 | 0 | 5.1 | 13.9 | 19.5 | 31 | 0.89 |  |
 | W_pace_c | 21:15: W_pace_b passes everything but hold-still thigh/knee error (15.9 deg vs < 10); continue 72k->80k with base_stance_pose -10 -> -30 | done: ACCEPT | 80000 | 0 | 4.0 | 13.2 | 19.2 | 30 | 0.86 | YES |
+| W_clean | user 00:15: replicate W_pace_c in one clean run: W_pace_c recipe (standing-pose -30) from ED_56k, 56k->80k | running |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
