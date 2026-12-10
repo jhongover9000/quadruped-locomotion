@@ -734,3 +734,11 @@ To check that the accept isn't an artefact of continuing W_pace_b: **W_clean** =
 
 W_clean (W_pace_c recipe from ED_56k in one run) passes every check at its first screen, 60k: 0 falls, peak force 21.0 N m, rear knee 17.0 / p99 14.5, pitch 4.6°, hold-still 0 mm / hips 2.5° / thigh-knee error **7.4°** (best so far), after-clip hold 6.3° / 1.0°, step lift 29 mm, avanti_02466 travel 0.87, rear/front lift 1.08, front speed 1.06×.
 So the accept comes from the recipe, not from continuing W_pace_b. Training continues to 80k (~02:40); the final checkpoint will be exported if it still passes. W_pace_c 80k remains the candidate for your screen in the meantime.
+
+## 2026-12-10 03:15 ACCEPT: W_clean 80k (final), exported. Please re-screen.
+
+W_clean = W_pace_c's recipe in one clean run from ED_56k. Final 80k screen: 0 falls, peak force **19.0 N m**, rear knee 19.0 / p99 16.9, pitch 3.5°, hold-still 0 mm / hips 3.2° / thigh-knee error **7.0°** (best of any run), after-clip hold 5.2° / 1.5°, step lift 33 mm, avanti_02466 travel 0.87, rear/front lift 1.32, front speed 1.05× the clip.
+Accepted at 60k, 72k, 76k and 80k (64k/68k failed only the hold pose), so the recipe reproduces.
+https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_clean-step80000 (ONNX, policy_spec.json, 64 test vectors, eval_per_clip.csv, rollout_eval.json, checkpoint).
+`hf download Sparterr/Astra_policies --include "supermimic_astra_W_clean-step80000/*" --local-dir .`
+**Please re-screen it in your calibrated MuJoCo model** with your fixed deploy. Our pick for hardware is W_clean 80k, with W_pace_c 80k as backup. Nothing else queued.
