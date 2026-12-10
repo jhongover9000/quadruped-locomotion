@@ -14,10 +14,12 @@ measured robot through --robot-config, default configs/robots/astra_stance3_v8.y
 keeps each policy's default pose and joint order; --floor-friction, --action-delay-ms;
 rigid floor unless --foot-timeconst; no observation self-check) runs as a subprocess, one at a
 time, timeout TOUR_TIMEOUT_S, into <out>/tours/<label>_mu<f>_<d>ms/ (its output in
-sim2sim.log there). The WSL VM sometimes corrupts memory, so a tour that ends without a
-summary.txt (crash, hang) is retried once, then marked FAILED and the rest go on. A tour whose
+sim2sim.log there; a tour takes about 10 s). The WSL VM sometimes corrupts memory, so a tour that ends without a
+summary.txt (crash, hang) is retried twice, then marked FAILED and the rest go on. A tour whose
 summary.txt exists is skipped unless --fresh, so a rerun resumes. A fall is a result, not a
-failure (sim2sim exits 1 and still writes its summary).
+failure (sim2sim exits 1 and still writes its summary). A hung tour (on POSIX) gets SIGABRT
+before the kill, and the child runs with PYTHONFAULTHANDLER=1, so its Python stack lands in
+sim2sim.log.
 
 Each summary.txt is parsed into <out>/results.csv (one row per policy x condition x segment,
 every column of sim2sim's tour table) and <out>/summary.md: the conditions, one table per
@@ -41,7 +43,9 @@ import csv
 import datetime
 import json
 import math
+import os
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -51,8 +55,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SIM2SIM = ROOT / "scripts" / "sim2sim.py"
 DEFAULT_ROBOT = "configs/robots/astra_stance3_v8.yaml"
-TOUR_TIMEOUT_S = 900
-RETRIES = 1
+TOUR_TIMEOUT_S = 180     # a tour takes about 10 s; hangs (WSL) used to cost 900 s per try
+RETRIES = 2
 
 # sim2sim's tour table, in order (format_summary); the last four came with the posture metrics
 SEG_COLUMNS = ["cmd_vx", "cmd_vy", "cmd_wz", "act_vx", "act_vy", "act_wz", "rmse_xy", "rmse_wz",
@@ -158,10 +162,17 @@ def run_subprocess(cmd: list[str], log_path: Path, timeout_s: float) -> int | No
     with open(log_path, "a") as log:
         log.write(f"=== {datetime.datetime.now():%Y-%m-%d %H:%M:%S}  {' '.join(cmd)}\n")
         log.flush()
-        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        env = {**os.environ, "PYTHONFAULTHANDLER": "1"}   # stack dump on SIGABRT / SIGBUS
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
         try:
             return proc.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
+            if os.name == "posix":          # faulthandler writes the hung stack to the log
+                proc.send_signal(signal.SIGABRT)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
             proc.kill()
             try:
                 proc.wait(timeout=30)

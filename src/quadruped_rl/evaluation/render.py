@@ -38,10 +38,12 @@ def setup_gl() -> None:
     """Choose an OpenGL backend for offscreen rendering before mujoco is imported.
 
     GLFW works under WSL2 (through WSLg) and on desktops; EGL on headless GPU machines
-    such as a cluster node. An explicit MUJOCO_GL is left alone.
+    such as a cluster node. Windows and macOS have no DISPLAY variable and no EGL in
+    mujoco, so they always get GLFW. An explicit MUJOCO_GL is left alone.
     """
     if "MUJOCO_GL" not in os.environ:
-        has_display = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+        has_display = sys.platform in ("win32", "darwin") or bool(
+            os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
         os.environ["MUJOCO_GL"] = "glfw" if has_display else "egl"
 
 

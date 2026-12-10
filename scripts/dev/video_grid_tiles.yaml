@@ -1,0 +1,78 @@
+# Tiles of the policy video grid (scripts/dev/video_grid.py), row-major, 4 per row, in the order
+# the variants were developed.
+#   label       line 1 of the tile caption
+#   kind        line 2: what the video shows (tour, course and controller speed)
+#   outcome     line 2: result as reported by the course ("finished", "timeout", "stuck", ...).
+#               Left blank, it is read from the course's results.csv (robot_status) or
+#               summary.txt when they exist, else left blank.
+#   path        video, relative to the repo root
+#   gait_start  start (s) of the real-time window in gait.gif / gait.mp4; default 5.
+#               Tours: 2.0 = start of "walk forward 0.5 m/s" in the recording's meta.json
+#               segments (then "forward 1.0 m/s" from 6 s, backward from 10 s).
+tiles:
+  - label: "A0 astra flat @1500"
+    kind: "tour (flat ground)"
+    outcome: ""
+    path: outputs/ppo/flat_velocity/20261118_234222_astra_s0/recordings/20261120_161043_tour/video.mp4
+    gait_start: 2.0
+  - label: "A2 H_rough s9070 @1500"
+    kind: "tour"
+    outcome: ""
+    path: outputs/ppo/rough_velocity/20261121_141747_astra_stance2_s9070/recordings/20261121_153336_tour/video.mp4
+    gait_start: 2.0
+  - label: "A3 J s0 @3000"
+    kind: "gauntlet"
+    outcome: "finished"
+    path: outputs/courses/20261124_171221_gauntlet/recordings/20261122_001801_astra_stance2_s0/seed1000/video_robot0.mp4
+  - label: "A3 J s0 @3000"
+    kind: "gauntlet_directions"
+    outcome: "finished"
+    path: outputs/courses/20261126_125824_gauntlet/recordings/astra_J_rough_s0/seed1000/video_robot0.mp4
+  - label: "A3 J s1 @3000"
+    kind: "beacon"
+    outcome: "success"
+    path: outputs/courses/20261127_100137_beacon/recordings/astra_J_rough_s1/seed1000/video_robot0.mp4
+  - label: "A6 K s1 @3000 (v2)"
+    kind: "gauntlet 0.8"
+    outcome: "finished"
+    path: outputs/courses/20261208_133803_gauntlet/recordings/astra_K_heading_3000_s1/seed1000/video_robot0.mp4
+  - label: "O_hw @3000"
+    kind: "ladder slippery decline"
+    outcome: "stuck"
+    path: outputs/courses/20261207_102947_ladders/recordings/astra_O_hw/slippery_decline/seed1000/video_robot0.mp4
+  - label: "O2 uniform @1500"
+    kind: "gauntlet 0.8"
+    outcome: "timeout (hops)"
+    path: outputs/courses/20261207_212933_gauntlet/recordings/astra_O2_uniform/seed1000/video_robot0.mp4
+  - label: "O2 step @1500"
+    kind: "gauntlet 0.8"
+    outcome: "timeout (hops)"
+    path: outputs/courses/20261207_235736_gauntlet/recordings/astra_O2_step/seed1000/video_robot0.mp4
+  - label: "O3 rigid @1500"
+    kind: "gauntlet 0.8"
+    outcome: "timeout"
+    path: outputs/courses/20261208_125817_gauntlet/recordings/20261208_113501_astra_stance3_rigid_s0/seed1000/video_robot0.mp4
+  - label: "O4 trot @1500 (v4)"
+    kind: "gauntlet 0.8"
+    outcome: "timeout"
+    path: outputs/courses/20261208_165835_gauntlet/recordings/astra_O4_trot/seed1000/video_robot0.mp4
+  - label: "O5 tall @1500 (v3)"
+    kind: "gauntlet 0.8"
+    outcome: "finished"
+    path: outputs/courses/20261208_204714_gauntlet/recordings/astra_O5_tall/seed1000/video_robot0.mp4
+  - label: "O6 posture @1500"
+    kind: "gauntlet 0.25"
+    outcome: "timeout"
+    path: outputs/courses/20261209_092907_gauntlet/recordings/astra_O6_posture/seed1000/video_robot0.mp4
+  - label: "O6 posture @4400 (collapsed)"
+    kind: "gauntlet 0.25"
+    outcome: "timeout"
+    path: outputs/courses/20261209_092203_gauntlet/recordings/astra_O6_posture/seed1000/video_robot0.mp4
+  - label: "R2b @1500"
+    kind: "gauntlet 0.25"
+    outcome: ""
+    path: outputs/courses/R2b_1500_gauntlet/recordings/astra_R2b_scratch/seed1000/video_robot0.mp4
+  - label: "R2b @3000"
+    kind: "gauntlet 0.25"
+    outcome: ""
+    path: outputs/courses/R2b_3000_gauntlet/recordings/astra_R2b_ext/seed1000/video_robot0.mp4

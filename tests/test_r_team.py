@@ -1,8 +1,8 @@
 """Phase R, the robot team's retrain (docs/specs/r_team_retrain.md, 12-09): robot
 astra_stance3_v8b (knee armature 0.015, friction 0.3-1.2, mass DR 18-20.5 kg, whole-body COM x
 DR -70...-11 mm), the reward pieces torque_budget and reward_params.ang_tracking_sigma, the
-command option commands.min_moving_speed, presets astra_R1_ft and astra_R2_scratch, and the
-phase R queue.
+command option commands.min_moving_speed, presets astra_R1_ft, astra_R2_scratch and
+astra_R2b_scratch (docs/specs/r2b_cold_start.md), and the phase R queue.
 
 The model test compiles the robot on the CPU (plain MuJoCo, no Warp); the command tests build
 the command term on a CPU stand-in env.
@@ -343,10 +343,33 @@ def test_r2_preset():
     assert algo["max_iterations"] == 1500
 
 
+def test_r2b_preset():
+    assert load_preset("astra_R2b_scratch")["robot"] == V8B
+    task, r2 = preset_task("astra_R2b_scratch"), preset_task("astra_R2_scratch")
+    assert _diff(task, r2) == {"reward_ramps.base_height_band", "reward_ramps.feet_slip"}
+    for name in ("base_height_band", "feet_slip"):
+        assert task["reward_ramps"][name] == {"start_steps": 0, "end_steps": 4800,
+                                              "start_scale": 0.0}
+        assert task["rewards"][name] == r2["rewards"][name] != 0.0         # weights unchanged
+    algo = preset_algo("astra_R2b_scratch")
+    assert _diff(algo, preset_algo("astra_R2_scratch")) == {"clipped_stop.dead_threshold",
+                                                            "clipped_stop.dead_after"}
+    assert algo["clipped_stop"] == {"threshold": 0.35, "window": 50, "after": 600,
+                                    "dead_threshold": 0.98, "dead_after": 100}
+    assert algo["max_iterations"] == 1500
+
+    ramps = make_reward_ramps(task, make_rewards(task, load_robot(V8B)))
+    for name in ("base_height_band", "feet_slip"):
+        params = ramps[f"ramp_{name}"].params
+        scale = [R.ramp_scale(step, params["start_steps"], params["end_steps"],
+                              params["start_scale"]) for step in (0, 2400, 4800, 24 * 1500)]
+        assert scale == [0.0, 0.5, 1.0, 1.0]                  # full weight at iteration 200
+
+
 # ---- the queue ----------------------------------------------------------------------
 
 def plan_steps(tmp_path, monkeypatch, capsys, r1_status: dict | None = None,
-               floor: str | None = "", tests: bool = False):
+               floor: str | None = "", tests: bool = False, only: list[str] | None = None):
     queue = _load_script("scripts/dev/queue_phaseR.py")
     from quadruped_rl.utils.jobqueue import JobQueue, Step
 
@@ -372,7 +395,7 @@ def plan_steps(tmp_path, monkeypatch, capsys, r1_status: dict | None = None,
             (r1 / "checkpoints" / f"model_{i}.pt").touch()
         (r1 / "status.json").write_text(json.dumps(r1_status))
     q = JobQueue("test", out_dir=tmp_path / "queue", dry_run=True)
-    steps = [s for s in queue.plan(q, tests=tests) if isinstance(s, Step)]
+    steps = [s for s in queue.plan(q, tests=tests, runs=only) if isinstance(s, Step)]
     return queue, steps, capsys.readouterr().out
 
 
@@ -381,7 +404,7 @@ def test_queue_dry_run_plans_r1_then_r2(tmp_path, monkeypatch, capsys):
                                    floor='p.add_argument("--accept", choices=["team"])\n')
     labels = [s.label for s in steps]
     assert labels == ["tests", "train astra_R1_ft", "floor_compare R1", "train astra_R2_scratch",
-                      "floor_compare R2"]
+                      "floor_compare R2", "train astra_R2b_scratch", "floor_compare R2b"]
     assert steps[0].cmd[-3:] == ["tests/test_r_team.py", "tests/test_o4_v8.py",
                                  "tests/test_o4_soft.py"]
     r1, r2 = steps[1].cmd, steps[3].cmd
@@ -410,7 +433,8 @@ def test_queue_skips_a_stopped_r1_and_compares_its_checkpoints(tmp_path, monkeyp
         "finished": True, "stopped": stopped, "iteration": 2110, "target_iterations": 3000,
         "latest_checkpoint": str(tmp_path / "astra_R1_ft/checkpoints/model_2110.pt")})
     labels = [s.label for s in steps]
-    assert labels == ["floor_compare R1", "train astra_R2_scratch", "floor_compare R2"]
+    assert labels == ["floor_compare R1", "train astra_R2_scratch", "floor_compare R2",
+                      "train astra_R2b_scratch", "floor_compare R2b"]
     assert f"SKIP   train astra_R1_ft: {tmp_path / 'astra_R1_ft'} was ended by the zero-reward " \
            f"stop ({stopped})" in out
     f1 = steps[0].cmd
@@ -419,7 +443,51 @@ def test_queue_skips_a_stopped_r1_and_compares_its_checkpoints(tmp_path, monkeyp
     assert "--accept" not in f1 and f1[f1.index("--tour") + 1] == "team"   # no --accept option
 
 
+def test_queue_runs_r2b_only(tmp_path, monkeypatch, capsys):
+    queue, steps, out = plan_steps(tmp_path, monkeypatch, capsys, only=["R2b"])
+    assert [s.label for s in steps] == ["train astra_R2b_scratch", "floor_compare R2b"]
+    train, floor = steps[0].cmd, steps[1].cmd
+    assert train[train.index("--preset") + 1] == "astra_R2b_scratch" and "--resume" not in train
+    assert train[train.index("--run-dir") + 1] == str(tmp_path / "astra_R2b_scratch")
+    assert floor[2:floor.index("--friction")] == [f"{tmp_path / 'astra_O4_trot'}@model_1500.pt"] + [
+        f"{tmp_path / 'astra_R2b_scratch'}@model_{i}.pt" for i in range(250, 1501, 250)]
+    assert Path(floor[-1]).parent == tmp_path / "floor" and Path(floor[-1]).name.startswith("R2b_")
+    assert "astra_R1_ft" not in out and "astra_R2_scratch" not in out
+
+
 def test_queue_without_floor_compare(tmp_path, monkeypatch, capsys):
     _, steps, out = plan_steps(tmp_path, monkeypatch, capsys, floor=None)
-    assert [s.label for s in steps] == ["train astra_R1_ft", "train astra_R2_scratch"]
+    assert [s.label for s in steps] == ["train astra_R1_ft", "train astra_R2_scratch",
+                                        "train astra_R2b_scratch"]
     assert "SKIP   floor_compare R1" in out
+
+
+def test_floor_step_refs(tmp_path, monkeypatch):
+    """refs (queue_phaseR2b): present checkpoints go after O4's, missing ones are left out, and
+    the default changes nothing."""
+    queue = _load_script("scripts/dev/queue_phaseR.py")
+    from quadruped_rl.utils.jobqueue import JobQueue
+
+    base, run, ref, other = (tmp_path / n for n in ("astra_O4_trot", "run", "ref", "other"))
+    for d, ckpts in ((base, ["model_1500.pt"]), (run, ["model_1750.pt", "model_2000.pt"]),
+                     (ref, ["model_1500.pt"]), (other, ["model_1000.pt"])):
+        (d / "checkpoints").mkdir(parents=True)
+        for c in ckpts:
+            (d / "checkpoints" / c).touch()
+    floor = tmp_path / "floor_compare.py"
+    floor.write_text("")
+    monkeypatch.setattr(queue, "BASE", base)
+    monkeypatch.setattr(queue, "FLOOR_COMPARE", floor)
+    monkeypatch.setattr(queue, "SIM2SIM", tmp_path / "no_sim2sim.py")
+    monkeypatch.setattr(queue, "FLOOR_OUT", tmp_path / "floor")
+    q = JobQueue("test", out_dir=tmp_path / "queue", dry_run=True)
+
+    def policies(**kw):
+        (step,) = queue.floor_step(q, "X", run, 1500, 2000, [], **kw)
+        return step.cmd[2:step.cmd.index("--friction")]
+
+    o4, own = f"{base}@model_1500.pt", [f"{run}@model_1750.pt", f"{run}@model_2000.pt"]
+    assert policies() == policies(refs=None) == policies(refs=[]) == [o4, *own]
+    refs = [f"{ref}@model_1500.pt", f"{tmp_path / 'missing'}@model_1500.pt",
+            f"{ref}@model_9.pt", f"{other}@model_1000.pt"]
+    assert policies(refs=refs) == [o4, f"{ref}@model_1500.pt", f"{other}@model_1000.pt", *own]

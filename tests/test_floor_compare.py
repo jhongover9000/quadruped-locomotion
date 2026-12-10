@@ -227,7 +227,7 @@ class FakeRunner:
     def __call__(self, cmd, log_path, timeout_s):
         out = Path(cmd[cmd.index("--out") + 1])
         self.calls.append(out.name)
-        assert timeout_s == 900 and log_path == out / "sim2sim.log"
+        assert timeout_s == 180 and log_path == out / "sim2sim.log"
         for key, n in self.fail.items():
             if key in out.name and n != 0:
                 self.fail[key] = n - 1 if n > 0 else n
@@ -247,7 +247,8 @@ def test_tours_skip_resume_and_retry(fc, tmp_path, capsys):
     assert fc.main(argv, runner=fake) == 0
     assert fake.calls == ["astra_A@100_mu1_20ms", "astra_A@100_mu1.5_20ms", "astra_A@100_mu1.5_20ms",
                           "astra_A@200_mu1_20ms", "astra_A@200_mu1.5_20ms",
-                          "rel_v9_mu1_20ms", "rel_v9_mu1_20ms", "rel_v9_mu1.5_20ms"]
+                          "rel_v9_mu1_20ms", "rel_v9_mu1_20ms", "rel_v9_mu1_20ms",
+                          "rel_v9_mu1.5_20ms"]          # 1 + RETRIES (2) tries
     printed = capsys.readouterr().out
     assert "FAILED tours (1): rel_v9_mu1_20ms" in printed and str(out / "summary.md") in printed
     md = (out / "summary.md").read_text()

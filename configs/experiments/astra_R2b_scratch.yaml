@@ -1,0 +1,20 @@
+# astra_R2b_scratch: astra_R2_scratch (astra_R1_ft's task and robot from scratch, 1500
+# iterations) with a cold start that survives (12-09, docs/specs/r2b_cold_start.md).
+# R2 died in its first ~25 iterations: Train/clipped_fraction 1.00 from iteration 10 on, so
+# clip_reward_at_zero zeroed every step and PPO had no signal (return 0.000 from ~100, action
+# std 1 -> 65); its base_height_band and feet_slip sums were ~2x O4's at iterations 10-50
+# (heavier astra_stance3_v8b, min_moving_speed 0.1: no standing commands). O4 from scratch:
+#   iteration  O4: ret / std / clip    R2: ret / std / clip
+#   10         0.059 / 1.01 / 0.96     0.030 / 1.07 / 1.00
+#   50         1.469 / 0.82 / 0.73     0.006 / 1.64 / 1.00
+#   - base_height_band and feet_slip ramped from 0 at step 0 to full weight at 4800 env steps
+#     (24 per iteration: iteration 200).
+#   - clipped_stop dead-start rule: stop once the 50-iteration mean of clipped_fraction is
+#     >= 0.98 after 100 iterations, instead of waiting for `after: 600`.
+#   python scripts/train.py --algo ppo --preset astra_R2b_scratch --run-dir outputs/ppo/rough_velocity/astra_R2b_scratch
+inherit: experiments/astra_R2_scratch.yaml
+task:
+  reward_ramps.base_height_band: {start_steps: 0, end_steps: 4800, start_scale: 0.0}
+  reward_ramps.feet_slip: {start_steps: 0, end_steps: 4800, start_scale: 0.0}
+algo_set:
+  clipped_stop: {threshold: 0.35, window: 50, after: 600, dead_threshold: 0.98, dead_after: 100}

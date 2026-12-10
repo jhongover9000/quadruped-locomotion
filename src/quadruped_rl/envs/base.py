@@ -16,6 +16,12 @@ from __future__ import annotations
 import torch
 from mjlab.envs import ManagerBasedRlEnv
 
+# mjlab's quaternion helpers (mjlab/utils/lab_api/math.py) are @torch.jit.script functions.
+# TorchScript's TensorExpr fuser now and then fails to compile them for a new reset batch
+# size ("MALFORMED INPUT: Unhandled node kind (in computeValue): aten::mul"), which killed
+# an O4_v8soft gauntlet and the R1 training run on 12-09. With the fuser off, they run as
+# ordinary torch ops; the cost is negligible (they only run on resets).
+torch._C._jit_set_texpr_fuser_enabled(False)
 
 CLIPPED_FRACTION_KEY = "Train/clipped_fraction"
 

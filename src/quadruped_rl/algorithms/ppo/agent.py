@@ -50,6 +50,15 @@ class ClippedStop:
     iteration on --resume / --continue-run): the reward ramps start the run with a high share.
     Long runs that collapse show this share climbing first (astra_O6, 12-09). Without the
     metric (clip_reward_at_zero off) the rule warns once and does nothing.
+
+    Optional dead-start rule (both keys absent: off):
+
+        clipped_stop: {threshold: 0.35, window: 50, after: 600, dead_threshold: 0.98, dead_after: 100}
+
+    also ends training once the window mean reaches ``dead_threshold`` (>=) after
+    ``dead_after`` iterations of this run (same window, same resumed-iteration count): a fresh
+    run whose every step is clipped to 0 gets no learning signal, and waiting for ``after``
+    only lets it diverge (astra_R2_scratch, 12-09: 1.00 from iteration 10 on).
     """
 
     def __init__(self, cfg: dict | None, start_iteration: int):
@@ -65,6 +74,18 @@ class ClippedStop:
             self.after = int(cfg.get("after") or 0)
             if self.window < 1:
                 raise ValueError(f"clipped_stop.window must be >= 1, got {self.window}")
+            self.dead_threshold = cfg.get("dead_threshold")
+            self.dead_after = None
+            if self.dead_threshold is not None or cfg.get("dead_after") is not None:
+                if self.dead_threshold is None or cfg.get("dead_after") is None:
+                    raise ValueError("clipped_stop: dead_threshold and dead_after go together")
+                self.dead_threshold = float(self.dead_threshold)
+                self.dead_after = int(cfg["dead_after"])
+                if not 0.0 < self.dead_threshold <= 1.0:
+                    raise ValueError("clipped_stop.dead_threshold must be in (0, 1], got "
+                                     f"{self.dead_threshold}")
+                if self.dead_after < 0:
+                    raise ValueError(f"clipped_stop.dead_after must be >= 0, got {self.dead_after}")
             self.values: deque[float] = deque(maxlen=self.window)
 
     def update(self, iteration: int, scalars: dict) -> str | None:
@@ -79,11 +100,15 @@ class ClippedStop:
                 self.warned = True
             return None
         self.values.append(float(value))
-        if iteration - self.start < self.after or len(self.values) < self.window:
+        if len(self.values) < self.window:
             return None
         mean = sum(self.values) / len(self.values)
-        if mean > self.threshold:
+        done = iteration - self.start
+        if done >= self.after and mean > self.threshold:
             return f"clipped_fraction {mean:.3f} > {self.threshold:g} at iteration {iteration}"
+        if self.dead_after is not None and done >= self.dead_after and mean >= self.dead_threshold:
+            return (f"dead start: clipped_fraction {mean:.3f} >= {self.dead_threshold:g} at "
+                    f"iteration {iteration}")
         return None
 
 

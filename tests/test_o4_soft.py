@@ -1,7 +1,8 @@
 """The zero-reward stop of docs/specs/o4_soft_finetune.md (12-09): PPO algo key clipped_stop,
 status.json "stopped" in train.py and --continue-run, and the env step counter a resumed run
 starts from. The rev 2 preset, robot and queue (astra_O4_v8soft, astra_stance3_v8,
-queue_phaseO4v8.py) are tested in tests/test_o4_v8.py.
+queue_phaseO4v8.py) are tested in tests/test_o4_v8.py. The dead-start rule
+(clipped_stop.dead_threshold / dead_after, docs/specs/r2b_cold_start.md) is tested here too.
 
 No simulator: the PPO loop runs on a stand-in env that logs a scripted clipped fraction.
 """
@@ -70,6 +71,49 @@ def test_clipped_stop_inert_when_off_or_metric_missing(capsys):
     rule = ClippedStop({"threshold": 0.1, "window": 1, "after": 0}, 0)
     assert feed(rule, 0, [None] * 20) is None
     assert capsys.readouterr().out.count("WARNING: clipped_stop") == 1   # warned once
+
+
+DEAD = {"threshold": 0.35, "window": 50, "after": 600, "dead_threshold": 0.98, "dead_after": 100}
+
+
+def test_dead_start_fires_at_the_first_iteration_allowed():
+    assert feed(ClippedStop(DEAD, 0), 0, [1.0] * 700) == (
+        100, "dead start: clipped_fraction 1.000 >= 0.98 at iteration 100")
+    assert feed(ClippedStop(DEAD, 0), 0, [0.98] * 700)[0] == 100               # >=, not >
+    # and not before the window is full: dead_after 10 < window 50
+    assert feed(ClippedStop(dict(DEAD, dead_after=10), 0), 0, [1.0] * 100)[0] == 50
+
+
+def test_dead_start_does_not_fire_below_its_threshold_or_before_dead_after():
+    # 0.97: only the old rule, at `after`
+    assert feed(ClippedStop(DEAD, 0), 0, [0.97] * 700) == (
+        600, "clipped_fraction 0.970 > 0.35 at iteration 600")
+    rule = ClippedStop(DEAD, 0)
+    assert feed(rule, 0, [1.0] * 99) is None
+    assert rule.update(100, {KEY: 1.0}).startswith("dead start: ")
+
+
+def test_dead_start_keys_absent_is_the_old_rule():
+    old = {"threshold": 0.35, "window": 50, "after": 600}
+    rule = ClippedStop(old, 0)
+    assert rule.dead_after is None
+    assert feed(rule, 0, [1.0] * 700) == (600, "clipped_fraction 1.000 > 0.35 at iteration 600")
+
+
+def test_dead_start_counts_from_the_resumed_iteration():
+    rule = ClippedStop(DEAD, 1500)
+    assert feed(rule, 1500, [1.0] * 99) is None
+    assert rule.update(1600, {KEY: 1.0}) == \
+        "dead start: clipped_fraction 1.000 >= 0.98 at iteration 1600"
+
+
+@pytest.mark.parametrize("bad", [{"dead_threshold": 0.0}, {"dead_threshold": 1.01},
+                                 {"dead_after": -1}, {"dead_after": None},
+                                 {"dead_threshold": None}])
+def test_dead_start_validation(bad):
+    with pytest.raises(ValueError):
+        ClippedStop(dict(DEAD, **bad), 0)
+    assert ClippedStop(dict(DEAD, dead_threshold=1.0, dead_after=0), 0).dead_threshold == 1.0
 
 
 # ---- the stop inside PPOAgent.learn, and status.json -----------------------------------
@@ -145,6 +189,18 @@ def test_learn_stops_saves_and_status_says_finished_and_stopped(tmp_path, capsys
     assert train.write_status(tmp_path, PPOAgent, 110, time.time())["finished"] is False
     assert train.write_status(tmp_path, PPOAgent, 110, time.time(), error="x",
                               stopped=agent.stopped)["finished"] is False
+
+
+def test_learn_dead_start_ends_training_like_the_zero_reward_stop(tmp_path, capsys):
+    train = _load_script("scripts/train.py")
+    cfg = {"threshold": 0.35, "window": 2, "after": 50, "dead_threshold": 0.98, "dead_after": 3}
+    agent, _ = run_learn(tmp_path, [1.0], cfg, iterations=20)
+    assert agent.iteration == 3
+    assert agent.stopped == "dead start: clipped_fraction 1.000 >= 0.98 at iteration 3"
+    assert (tmp_path / "checkpoints" / "model_3.pt").exists()
+    assert f"Zero-reward stop: {agent.stopped}" in capsys.readouterr().out
+    saved = train.write_status(tmp_path, PPOAgent, 20, time.time(), stopped=agent.stopped)
+    assert saved["finished"] is True and saved["stopped"] == agent.stopped
 
 
 @pytest.mark.parametrize("clipped_stop, schedule", [
