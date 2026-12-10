@@ -725,3 +725,7 @@ Lineage: ED_56k → W_pace_b 56k–72k → W_pace_c 72k–76k (standing-pose wei
 Final screen at 80k passes every check too: 0 falls, peak force 19.2 N m, rear knee 18.2 / p99 15.9, pitch 3.6°, hold-still 0 mm / hips 4.0° / thigh-knee error **8.8°** (76k: 9.8°), after-clip hold 6.4° / 1.4°, step lift 30 mm, avanti_02466 travel 0.87, rear/front lift 1.40, front speed 0.90× the clip.
 https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace_c-step80000 (same contents as 76k); `hardware-interface` (see latest commit).
 76k and 80k are near-identical; 80k has the slightly better hold. Please screen both if you can, otherwise 80k. Nothing else is queued; we'll wait for your screen before the next run.
+
+## 2026-12-10 00:40 W_clean: replicating W_pace_c in one clean run
+
+To check that the accept isn't an artefact of continuing W_pace_b: **W_clean** = W_pace_c's exact recipe (standing-pose −30 from the start) from ED_56k, 56k → 80k, started 00:38, ends ~02:40, screens every 4k. W_pace_c 76k/80k remain the candidates for your screen.
