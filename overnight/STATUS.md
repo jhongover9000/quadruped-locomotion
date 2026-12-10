@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-09 21:06. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-09 21:14. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -41,4 +41,5 @@ Updated 2026-12-09 21:06. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | W_pace | user 17:35: W_smooth_b + PACE with knee armature 0.015 (DR 0.01-0.04) + knee friction DR 1.5-3.5 N m + foot_slip -2 (ED_56k skates ~1 m per foot on the 1 m forward clip in sim); 18:15 contact solref 0.005-0.02 (default DR 0.005-0.08 sinks feet 24-64 mm at the soft end; real floor < 1 mm); 18:30 restarted with contact 0.005-0.01 (all robot tests on hard ground) | stopped (18:58: stood still at 60k; foot_slip penalised the clip own foot motion) | 60000 | 0 | 3.1 | 4.3 | 16.3 | 0 | 0.05 |  |
 | T_contact | user 18:40: diagnostic. ED recipe from ED_56k, only change = hard-floor contact 0.005-0.01 (delay [0,1] only to keep the xi shape). Does firm contact alone raise steps / cut torque peaks? | done (below accept) | 64000 | 20 | 3.2 | 14.4 | 20.5 | 77 | 1.14 |  |
 | W_pace_b | W_pace with foot_slip fixed (only foot speed beyond the clip foot speed) and action rate -0.5 -> -0.2 (W_smooth_b was timid) | done (below accept) | 72000 | 0 | 5.1 | 13.9 | 19.5 | 31 | 0.89 |  |
+| W_pace_c | 21:15: W_pace_b passes everything but hold-still thigh/knee error (15.9 deg vs < 10); continue 72k->80k with base_stance_pose -10 -> -30 | running |  |  |  |  |  |  |  |  |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
