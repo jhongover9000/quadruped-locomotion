@@ -27,6 +27,8 @@ SM_OUT = QL / "outputs" / "supermimic" / "motion_tracking"
 
 # release dir -> (folder name, step, training checkpoint, overnight run name or None, one-line summary)
 RELEASES = {
+    "supermimic_astra_W_pace_b_60k": ("supermimic_astra_W_pace_b", 60000, RUNS / "W_pace_b" / "ckpt_0060000.pt", "W_pace_b",
+                                      "hard-floor contact + fixed knee model + foot-slip penalty; walks with 21 N m peaks, fails only the hold-pose error"),
     "supermimic_astra_V_pose_60k": ("supermimic_astra_V_pose", 60000, RUNS / "V_pose" / "ckpt_0060000.pt", "V_pose",
                                     "real mass + real 0-40 ms delay + standing pose/height terms, no PACE; ED-level hold pose (10.3 deg)"),
     "supermimic_astra_T_mass_64k": ("supermimic_astra_T_mass", 64000, RUNS / "T_mass" / "ckpt_0064000.pt", "T_mass",
