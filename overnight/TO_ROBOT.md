@@ -729,3 +729,8 @@ https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace
 ## 2026-12-10 00:40 W_clean: replicating W_pace_c in one clean run
 
 To check that the accept isn't an artefact of continuing W_pace_b: **W_clean** = W_pace_c's exact recipe (standing-pose −30 from the start) from ED_56k, 56k → 80k, started 00:38, ends ~02:40, screens every 4k. W_pace_c 76k/80k remain the candidates for your screen.
+
+## 2026-12-10 01:15 W_clean replicates the accept at 60k
+
+W_clean (W_pace_c recipe from ED_56k in one run) passes every check at its first screen, 60k: 0 falls, peak force 21.0 N m, rear knee 17.0 / p99 14.5, pitch 4.6°, hold-still 0 mm / hips 2.5° / thigh-knee error **7.4°** (best so far), after-clip hold 6.3° / 1.0°, step lift 29 mm, avanti_02466 travel 0.87, rear/front lift 1.08, front speed 1.06×.
+So the accept comes from the recipe, not from continuing W_pace_b. Training continues to 80k (~02:40); the final checkpoint will be exported if it still passes. W_pace_c 80k remains the candidate for your screen in the meantime.
