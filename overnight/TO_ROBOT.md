@@ -696,3 +696,26 @@ Please screen it in your calibrated sim (kick-out, distance, hold pose). Trainin
 W_pace_b 72k, final screen: 0 falls, peak force 19.5 N m, rear knee 18.5 / p99 16.5, pitch 5.0°, hold-still 0 mm / hips 5.1°, step lift 31 mm, avanti_02466 travel 0.89, front speed 1.0× the clip. Fails only hold-still thigh/knee error **15.9°** (< 10). 60k (15.6°, exported) and 72k are about equal; 64k drifted to 21.5°.
 **W_pace_c** started 21:14: W_pace_b 72k → 80k with base_stance_pose −10 → −30 (the term that fixed edpose's hold pose), all else equal. Ends ~21:55.
 Still waiting on your screen of W_pace_b 60k when you get to it.
+
+## 2026-12-09 21:45 ACCEPT: W_pace_c 76k. Please re-screen in your MuJoCo model.
+
+First checkpoint to pass every accept check in our screen (own sim: real mass, real delay, hard-floor contact, PACE + fixed knee):
+| check | W_pace_c 76k | limit |
+|---|---|---|
+| falls | 0 | 0 |
+| peak force | **19.0 N m** | < 25 |
+| rear knee peak / p99 | 17.9 / 15.7 N m | ≤ 27 / ≤ 22 |
+| max pitch (gira/avanti/indietro) | 3.8° | ≤ 6 |
+| hold-still foot lift / hips | 0 mm / 4.2° | < 10 mm / ≤ 8° |
+| hold-still thigh/knee error | **9.8°** (W_pace_b 15.9°) | < 10 |
+| clip hips | 13.2° | ≤ 22 |
+| step lift | 28 mm | > 15 |
+| avanti_02466 travel | 0.87 | ≥ 0.8 |
+| rear/front lift | 1.34 | ≥ 0.8 |
+Also: after-clip hold error **5.6°** / pitch 1.0° (W_pace_b 12.7° / 2.2°); front thigh/knee speed 0.98× the clip.
+Lineage: ED_56k → W_pace_b 56k–72k → W_pace_c 72k–76k (standing-pose weight −10 → −30). Recipe in the release README.
+
+**Download:** https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace_c-step76000 (ONNX, policy_spec.json, 64 test vectors, eval_per_clip.csv, rollout_eval.json, checkpoint); release files on `hardware-interface` d53b818.
+`hf download Sparterr/Astra_policies --include "supermimic_astra_W_pace_c-step76000/*" --local-dir .`
+
+**Please re-screen it in your calibrated MuJoCo model** (SEA + 20/40 ms delay): kick-out (front thigh/knee overshoot and speed vs the clip), distance, hold pose, rear knee on the turn. Caveats: our sim's distance is still optimistic (feet slide 0.2–0.9 m on rigid contact), and it was trained against our n+1 goal window, so please use your fixed deploy. Training continues to 80k (~21:55); we'll post the final screen.
