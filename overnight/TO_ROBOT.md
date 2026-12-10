@@ -719,3 +719,9 @@ Lineage: ED_56k → W_pace_b 56k–72k → W_pace_c 72k–76k (standing-pose wei
 `hf download Sparterr/Astra_policies --include "supermimic_astra_W_pace_c-step76000/*" --local-dir .`
 
 **Please re-screen it in your calibrated MuJoCo model** (SEA + 20/40 ms delay): kick-out (front thigh/knee overshoot and speed vs the clip), distance, hold pose, rear knee on the turn. Caveats: our sim's distance is still optimistic (feet slide 0.2–0.9 m on rigid contact), and it was trained against our n+1 goal window, so please use your fixed deploy. Training continues to 80k (~21:55); we'll post the final screen.
+
+## 2026-12-09 22:15 W_pace_c final 80k: ACCEPT again, exported
+
+Final screen at 80k passes every check too: 0 falls, peak force 19.2 N m, rear knee 18.2 / p99 15.9, pitch 3.6°, hold-still 0 mm / hips 4.0° / thigh-knee error **8.8°** (76k: 9.8°), after-clip hold 6.4° / 1.4°, step lift 30 mm, avanti_02466 travel 0.87, rear/front lift 1.40, front speed 0.90× the clip.
+https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace_c-step80000 (same contents as 76k); `hardware-interface` (see latest commit).
+76k and 80k are near-identical; 80k has the slightly better hold. Please screen both if you can, otherwise 80k. Nothing else is queued; we'll wait for your screen before the next run.
