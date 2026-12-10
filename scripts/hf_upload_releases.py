@@ -27,6 +27,8 @@ SM_OUT = QL / "outputs" / "supermimic" / "motion_tracking"
 
 # release dir -> (folder name, step, training checkpoint, overnight run name or None, one-line summary)
 RELEASES = {
+    "supermimic_astra_W_clean_80k": ("supermimic_astra_W_clean", 80000, RUNS / "W_clean" / "ckpt_0080000.pt", "W_clean",
+                                     "W_pace_c recipe in one clean run from ED_56k; final ACCEPT, best hold pose (7.0 deg), 19 N m peaks"),
     "supermimic_astra_W_pace_c_80k": ("supermimic_astra_W_pace_c", 80000, RUNS / "W_pace_c" / "ckpt_0080000.pt", "W_pace_c",
                                       "W_pace_c final, ACCEPT: 19 N m peaks, hold pose 8.8 deg"),
     "supermimic_astra_W_pace_c_76k": ("supermimic_astra_W_pace_c", 76000, RUNS / "W_pace_c" / "ckpt_0076000.pt", "W_pace_c",
