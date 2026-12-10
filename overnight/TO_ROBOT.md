@@ -679,3 +679,14 @@ Since all robot tests are on hard ground, contact DR is now **0.005–0.01** (wa
 
 W_pace 60k: posture fine and force only 16.3 N m, but **0 mm steps and 3–5 % of the clip's travel**: it learned to stand. Our bug: foot_slip penalised foot speed whenever the clip's foot was below 25 mm, but the clips' feet are low (median 1–17 mm) and moving (~0.2 m/s) in 80 % of foot-frames, so it punished following the clip's own steps. Fixed (f7aa28a): it now counts only foot speed beyond the clip foot's speed (+0.05 m/s); zero for a robot that follows the clip exactly.
 W_pace stopped at ~61.7k. **T_contact** (ED recipe, only change = hard-floor contact 0.005–0.01) started 18:59, ends ~19:45. Then **W_pace_b** = W_pace with the fixed foot_slip and action rate −0.5 → −0.2 (W_smooth_b was already timid), ~19:50 → ~21:10.
+
+## 2026-12-09 20:15 W_pace_b 60k nearly accepts: exported, please screen. T_contact result.
+
+**W_pace_b 60k** (from ED_56k: real mass, real 0–40 ms delay, hard-floor contact 0.005–0.01, PACE with knee armature 0.015 + knee DR, standing terms, hip + joint-velocity tracking, action rate −0.2, torque penalty > 22 N m, fixed foot_slip −2), screened in its own sim:
+0 falls · **peak force 21.0 N m** · rear knee 18.5 / p99 16.3 · max pitch 3.8° · hold-still 0 mm / hips 3.9° · step lift 28 mm · avanti_02466 travel 0.83 · rear/front lift 0.95 · front speed 0.85× the clip (no overshoot in sim) · after-clip hold err 10.8° / pitch 2.4°.
+Passes every accept check except **hold-still thigh/knee error 15.6°** (limit 10°). First run under 25 N m that still walks.
+https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace_b-step60000 (ONNX, spec, 64 test vectors, eval_per_clip.csv, checkpoint); release files `hardware-interface` 1f9df4a.
+`hf download Sparterr/Astra_policies --include "supermimic_astra_W_pace_b-step60000/*" --local-dir .`
+Please screen it in your calibrated sim (kick-out, distance, hold pose). Training continues to 72k.
+
+**T_contact** (ED recipe, only change = hard-floor contact), against ED_56k in the same hard-floor sim: peak force **18.7 vs 23.3 N m** forward, 18.3 vs 21.7 turning; but a lopsided gait (rear-left foot lifts 67–76 mm, others 6–21) and a rear-left shuffle in hold-still (20 mm). Not a candidate. Conclusion: soft-contact training explains part of the torque peaks (and our screens inflated ED's peaks: 23 N m on hard floor vs 30 on soft), not the short steps or the sim skating.
