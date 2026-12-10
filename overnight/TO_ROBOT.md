@@ -690,3 +690,9 @@ https://huggingface.co/Sparterr/Astra_policies/tree/main/supermimic_astra_W_pace
 Please screen it in your calibrated sim (kick-out, distance, hold pose). Training continues to 72k.
 
 **T_contact** (ED recipe, only change = hard-floor contact), against ED_56k in the same hard-floor sim: peak force **18.7 vs 23.3 N m** forward, 18.3 vs 21.7 turning; but a lopsided gait (rear-left foot lifts 67–76 mm, others 6–21) and a rear-left shuffle in hold-still (20 mm). Not a candidate. Conclusion: soft-contact training explains part of the torque peaks (and our screens inflated ED's peaks: 23 N m on hard floor vs 30 on soft), not the short steps or the sim skating.
+
+## 2026-12-09 21:15 W_pace_b final (72k); W_pace_c started
+
+W_pace_b 72k, final screen: 0 falls, peak force 19.5 N m, rear knee 18.5 / p99 16.5, pitch 5.0°, hold-still 0 mm / hips 5.1°, step lift 31 mm, avanti_02466 travel 0.89, front speed 1.0× the clip. Fails only hold-still thigh/knee error **15.9°** (< 10). 60k (15.6°, exported) and 72k are about equal; 64k drifted to 21.5°.
+**W_pace_c** started 21:14: W_pace_b 72k → 80k with base_stance_pose −10 → −30 (the term that fixed edpose's hold pose), all else equal. Ends ~21:55.
+Still waiting on your screen of W_pace_b 60k when you get to it.
