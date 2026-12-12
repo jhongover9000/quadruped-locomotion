@@ -58,6 +58,7 @@ class TrackingRewardCfg:
     hip_target_limit: float = 0.384
     w_foot_contact: float = 0.0
     stance_height: float = 0.025
+    stance_max_speed: float = 0.0  # > 0: clip foot must also move slower than this (m/s) to count as stance in foot_contact/foot_swing
     w_foot_swing: float = 0.0  # per metre a foot is below the clip's foot while the clip has it in swing
     # < 0: a stance foot costs its height above ``stance_height`` (the first version). >= 0: it costs its height
     # above the robot's lowest foot, plus the clip's offset of that foot above the clip's lowest foot, plus this
@@ -97,6 +98,7 @@ class TrackingRewardCfg:
             hip_target_limit=spec.hip_target_limit,
             w_foot_contact=spec.reward_w_foot_contact,
             stance_height=spec.foot_stance_height,
+            stance_max_speed=getattr(spec, "foot_stance_max_speed", 0.0),
             **geo,
             w_torque_headroom=spec.reward_w_torque_headroom,
             torque_threshold=spec.torque_threshold,
@@ -248,7 +250,15 @@ def quadruped_terms(joint_pos, ref_joint_pos, action, body_pos_w, body_quat_w, r
     if cfg.w_foot_contact != 0.0 or cfg.w_foot_swing != 0.0:
         ref_c = foot_clearance(ref_body_pos_w, ref_body_quat_w, cfg)
         rob_c = foot_clearance(body_pos_w, body_quat_w, cfg)
-        stance = (ref_c < cfg.stance_height).to(body_pos_w.dtype)
+        stance = ref_c < cfg.stance_height
+        if cfg.stance_max_speed > 0.0:
+            # The robot clips' swings stay under stance_height for ~70% of the swing (peaks 46-63 mm), so a
+            # height-only label calls most of each swing "stance" and foot_contact (one-sided) then charges any
+            # timing lag of a full-height step but nothing for a lowered one: steps shrank to ~25 mm (11 Dec).
+            assert ref_body_lin_vel_w is not None, "stance_max_speed needs the reference body velocities"
+            v_ref = foot_velocity(ref_body_pos_w, ref_body_quat_w, ref_body_lin_vel_w, ref_body_ang_vel_w, cfg)[..., :2].norm(dim=-1)
+            stance = stance & (v_ref < cfg.stance_max_speed)
+        stance = stance.to(body_pos_w.dtype)
         if cfg.w_foot_contact != 0.0:
             if cfg.foot_contact_margin >= 0.0:
                 # Relative to the robot's lowest foot (cancels sinking into soft contacts, 10-25 mm under the

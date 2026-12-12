@@ -144,6 +144,7 @@ class RobotSpec:
     hip_target_limit: float = 0.384  # rad (22 deg)
     reward_w_foot_contact: float = 0.0
     foot_stance_height: float = 0.025  # m above the ground
+    foot_stance_max_speed: float = 0.0  # > 0: a clip foot only counts as stance if also slower than this (m/s, horizontal); 0 = height only
     reward_w_foot_swing: float = 0.0  # per metre a swing foot is below the clip's foot (0 = off)
     foot_contact_margin: float = -1.0  # >= 0: stance-foot lift measured from the lowest foot + clip offset + margin (m)
     reward_w_foot_stance_vel: float = 0.0  # per m/s of foot speed while the clip has the foot in stance (0 = off)
