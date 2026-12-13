@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-13 10:25. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-13 10:51. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -45,4 +45,4 @@ Updated 2026-12-13 10:25. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | W_clean | user 00:15: replicate W_pace_c in one clean run: W_pace_c recipe (standing-pose -30) from ED_56k, 56k->80k | done: ACCEPT | 80000 | 0 | 3.2 | 12.5 | 19.0 | 33 | 0.86 | YES |
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
 | X_steps | 11 Dec: short steps traced to one-sided foot_contact with a height-only stance label; stance now also needs clip foot < 0.1 m/s, foot_swing -3, action_rate -0.1. From W_clean 80k. | done: ACCEPT | 88000 | 0 | 3.4 | 12.4 | 21.8 | 46 | 0.86 | YES |
-| Y_dog | 13 Dec: gait looked unnatural because robot clips are a stiff slow trot; add 22 natural tencent dog walks (0.2-0.95 m/s, + mirrors, weight 2, ~43% of sampling). X_steps recipe, from X_steps 88k. | running | 92000 | 0 | 4.1 | 12.6 | 19.2 | 43 | 0.87 |  |
+| Y_dog | 13 Dec: gait looked unnatural because robot clips are a stiff slow trot; add 22 natural tencent dog walks (0.2-0.95 m/s, + mirrors, weight 2, ~43% of sampling). X_steps recipe, from X_steps 88k. | running | 96000 | 0 | 4.9 | 12.7 | 20.4 | 45 | 0.85 | YES |
