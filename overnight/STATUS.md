@@ -1,6 +1,6 @@
 # Overnight ablations: status
 
-Updated 2026-12-13 13:37. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
+Updated 2026-12-13 14:26. Screen = hold-still + 1 avanti + 1 gira; final = hold-still + 8 trot clips. DR on, 20 ms delay, 10 envs, no reset kick / action noise. Stop: hold-still lift > 30 mm or |hip| > 12 deg, clip |hip| > 22 deg, any fall. Accept: hold-still lift < 10 mm and |hip| <= 8 deg, clips |hip| <= 22 deg, force < 25 N m, median trot foot lift > 15 mm, avanti travel >= 0.7 of the clip.
 
 | run | changes | status | it | hold lift mm | hold \|hip\| | clip \|hip\| | force N m | step lift mm | avanti travel | accept |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -46,4 +46,4 @@ Updated 2026-12-13 13:37. Screen = hold-still + 1 avanti + 1 gira; final = hold-
 | H_scratch_alljoint_b | from scratch, Astra-only, E_alljoint rewards, 50k iterations; cancelled 13:45 (launched by mistake after T_mass crashed; not useful before the diagnostics) | hold |  |  |  |  |  |  |  |  |
 | X_steps | 11 Dec: short steps traced to one-sided foot_contact with a height-only stance label; stance now also needs clip foot < 0.1 m/s, foot_swing -3, action_rate -0.1. From W_clean 80k. | done: ACCEPT | 88000 | 0 | 3.4 | 12.4 | 21.8 | 46 | 0.86 | YES |
 | Y_dog | 13 Dec: gait looked unnatural because robot clips are a stiff slow trot; add 22 natural tencent dog walks (0.2-0.95 m/s, + mirrors, weight 2, ~43% of sampling). X_steps recipe, from X_steps 88k. | done: ACCEPT | 100000 | 0 | 5.4 | 12.9 | 20.9 | 48 | 0.85 | YES |
-| Z_base | 13 Dec: Y_dog (from X_steps) could not learn dog walks. Start from base 50k (still tracks dog walks) with mixed robot+dog clips and the full X_steps recipe. | running |  |  |  |  |  |  |  |  |
+| Z_base | 13 Dec: Y_dog (from X_steps) could not learn dog walks. Start from base 50k (still tracks dog walks) with mixed robot+dog clips and the full X_steps recipe. | running | 56000 | 0 | 2.7 | 11.9 | 20.7 | 43 | 0.87 | YES |
