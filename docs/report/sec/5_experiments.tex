@@ -125,7 +125,7 @@ contain.
 \textbf{PPO.} Table~\ref{tab:ppo_gen} summarizes the variants. The first generation, trained on
 commands up to 1\,m/s, handles terrain well: v2 finishes our obstacle course (stairs, rough
 ground, slopes, curbs) with all 16 simulated robots, and three seeds of its predecessor with
-14--16. The robot needed slow walking on a flat floor instead, and there these rewards gave out.
+14--16. The robot, however, needed slow walking on a flat floor.
 v4 walks at 0.20\,m/s for a 0.25\,m/s command on the model it was trained on, but reaches only
 0.19\,m/s for 0.3\,m/s once the model has the measured mass, COM and friction. Some variants also collapsed late in training (Fig.~\ref{fig:sim}b).
 
@@ -144,9 +144,9 @@ the same test gives about 25\,N\,m. Holding the standing pose alone takes 5.8\,N
 On the obstacle course at 0.5\,m/s, also with the measured robot, T1 finishes with all 16 robots
 and T2 with 14; R2b, at 0.25\,m/s, never finished.
 
-These results come from one training run per variant. T1 also changed the clock, the foot
-placement, the command range and the hip torque penalty together, so we cannot say which of them
-fixed the speed tracking. Neither T1 nor T2 has run on \Astra.
+Each variant is a single training run, and T1 changed the clock, foot placement, command range
+and hip torque penalty together, so we cannot say which fixed the speed tracking. Neither T1 nor
+T2 has run on \Astra.
 \TODO{update if T1 is tested on the robot}
 
 \textbf{SuperMimic.} Trained on \Astra's clips, SuperMimic tracks them in simulation

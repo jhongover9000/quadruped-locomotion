@@ -117,8 +117,10 @@ heading frame of the body, with
 \end{equation}
 where $\bar{\mathbf{p}}_i = (\bar{x}_i, \bar{y}_i)$ is the foot position in the stance
 $q_0$, and $s$ falls from $0.5$ at touchdown to $-0.5$ at liftoff and returns during
-swing. The term acts over the whole cycle, so it also fixes where a swinging foot may
-go sideways.
+swing. The term also limits how far a swinging foot goes sideways.
+The clock and the placement term prescribe the timing and footholds of the trot, so T1
+and T2 no longer discover their gait from the reward alone. Unlike SuperMimic, they still
+use no reference motion.
 
 \textbf{Training.} We train with PPO~\cite{schulman2017ppo} (actor and critic MLPs 512--256--128,
 ELU; learning rate $10^{-3}$ adapted to a KL target of 0.01; clip 0.2;
@@ -129,8 +131,7 @@ rough ground, waves) promotes a robot only after a fall-free episode.
 Domain randomization covers ground friction, added mass and COM offset, PD gains,
 motor strength, action delay and pushes; later variants add knee friction, sensor bias
 and ground softness.
-We trained about 25 configurations that changed the reward, the stance, the commands
-or the robot model. Section~\ref{sec:experiments} groups them into five generations.
+Section~\ref{sec:experiments} groups our roughly 25 configurations into five generations.
 
 \subsection{SuperMimic: imitating the coded gait}
 \label{sec:supermimic}
