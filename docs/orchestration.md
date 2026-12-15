@@ -219,8 +219,9 @@ Status (12-13):
 
     The sweep is down to about a third of R2b's.
   - **Team floor** (`outputs/floor/T2_20261214/summary.md`). Failed criteria: @1750 6 at
-    20 ms and 6 at 40 ms; @2000 6 at 40 ms. Its 20 ms tour and the T1@1500 reference tours
-    crashed (WSL); T1's own numbers are in `outputs/floor/T1_20261213`.
+    20 ms and 6 at 40 ms; @2000 6 and 6. The tours that crashed on WSL were re-run at 22:00;
+    T1@1500 is 6 and 6 again. T1@1250 is worse than @1500 at 20 ms (6 failures, yaw drift
+    31.8 deg, pitch 6.8); its 40 ms tour produced no result in any try and was not pursued.
     - Still passes: hold, vx 0.2 and 0.3, turn rate, 0 falls.
     - Worse than T1@1500 at 40 ms, on the same failing criteria:
 
@@ -238,6 +239,37 @@ Status (12-13):
 - **WSL unstable again by 21:30 on 12-14**, about 5 h after the restart: sim2sim timeouts and
   exit -11, then `conda activate` itself segfaulted. Decision 1's next suspect is host RAM
   (Windows Memory Diagnostic).
+- **CORRECTION (12-14, 22:15): the ~25 N m knee load on the team floor test is a model artefact.**
+  `floor_compare.py` defaults to `astra_stance3_v8` (PACE knee armature 0.001); R1 to T2 were
+  trained on `astra_stance3_v8b` (0.015). Same test with
+  `--robot-config configs/robots/astra_stance3_v8b.yaml` (`outputs/floor/T_v8b_20261214`), 40 ms:
+
+  | criterion | v4 | R2b_ext@3000 | T1@1500 | T2@2000 |
+  |---|---|---|---|---|
+  | vx at 0.2 / 0.3 | 0.09 / 0.19 | 0.11 / 0.20 | 0.17 / 0.28 | 0.21 / 0.30 |
+  | yaw drift (deg) | 11.2 | 4.3 | 18.5 | 13.1 |
+  | worst lateral drift in a turn (m) | 0.34 | 0.25 | 0.33 | 0.22 |
+  | walking pitch (deg) | 6.8 | 7.8 | 7.0 | 8.7 |
+  | knee RMS (N m) | 12.1 | 11.0 | 11.0 | 11.2 |
+  | knee above 27 N m (ms) | 40 | 25 | 5 | 5 |
+  | failed of 14, 20 / 40 ms | 4 / 6 | 5 / 6 | 4 / 3 | 4 / 4 |
+
+  - Statements in this file that the knee is structural at 23 to 26 N m hold only on v8.
+  - Open: v8 is the model that predicted v4's failure on the robot (knees at the cap, sits back);
+    on v8b v4 is only slow. Logged knee torques from the next hardware test decide it.
+- **Gauntlet at 0.5 m/s** (12-14, `outputs/courses/T_gauntlet_05`, v8b robot, 16 robots, no
+  randomization): T1@1500 finishes 16 of 16 (median 110.7 s, 0 falls); T2@2000 14 of 16 (115.8 s,
+  2 falls on the blocks). For reference at 0.25 m/s: v4 3 of 16 (on
+  its own lighter training model), R2b@1500 and R2b_ext@3000 0 of 16 (v8b).
+  Videos: `recordings/astra_T1_clock/seed1000/gauntlet_T1_robot0.mp4` and the T2 one, rendered
+  with native Windows Python on the WSL recording (`scripts/replay.py`, about 90 s each).
+- **For the robot: T1@1500 first, T2@2000 second** (12-14, recommendation; v8 numbers below. On
+  v8b the two are close: T1 pitches less, T2 drifts less and tracks speed better). T1 pitches less
+  (5.3 to 5.7 deg against 9.3 to 9.9), holds the knee above 27 N m for about half as long
+  (485 to 700 ms against 990 to 1495) and stops with 6.6 to 6.8 N m at the knee against 8.3 to
+  10.0. v4 failed on the robot by sitting back with the knees at the cap. The team's server
+  must append `gait_clock` (sin, cos) as observations 45 and 46; joints, action and hardware
+  blocks of the spec are the same as v4's.
 - **Which policy to show:**
   - T2@2000 for how the gait looks (least sideways swing).
   - T1@1000 or T1@1500 for the team's floor criteria (fewest failures, best heading and

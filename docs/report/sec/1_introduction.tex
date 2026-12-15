@@ -1,0 +1,45 @@
+\section{Introduction}
+\label{sec:introduction}
+
+% Goals of the project. Keep to ~0.75 page with the teaser figure.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/robot/hw_photo.jpg}
+  \caption{\textbf{\Astra.} A 12-DoF quadruped built in the lab, with one
+  custom 10:1 cycloidal actuator per joint. \TODO{replace with a better
+  teaser: e.g.\ robot photo + SuperMimic walking strip}}
+  \label{fig:teaser}
+\end{figure}
+
+Reinforcement learning (RL) in massively parallel simulation has become the
+standard way to obtain robust legged locomotion
+controllers~\cite{hwangbo2019learning,lee2020learning,rudin2022learning,kumar2021rma}.
+These results, however, are mostly obtained on commercial robots
+(ANYmal, Unitree, Mini Cheetah) whose actuators are well characterized and whose
+simulation models have been refined by many groups. A lab-built robot has none of
+this: its mass distribution only approximately matches the CAD, its gearboxes
+have backlash and friction that no datasheet describes, and nobody has yet shown
+that a policy trained on its model transfers.
+
+This project asks: \emph{can a quadruped we designed and built ourselves, down
+to its gearboxes, learn to walk from simulation?} Our goals were to
+\begin{enumerate}
+  \item build \Astra, a 19\,kg quadruped with twelve custom cycloidal
+        actuators, and bring it into simulation;
+  \item close the actuator part of the sim-to-real gap by identifying the
+        actuators from data collected on the robot;
+  \item train walking policies in simulation with two different learning
+        signals, a reward (PPO~\cite{schulman2017ppo}) and a reference motion
+        (SuperMimic~\cite{liao2026supermimic}), and
+  \item deploy them on \Astra and compare them.
+\end{enumerate}
+
+Our contributions are \TODO{tighten once results are final}:
+(i) an open, low-cost quadruped design and its simulation model;
+(ii) an actuator identification with PACE that roughly halves the joint
+tracking error of a damped-spring model on held-out runs;
+(iii) a hardware comparison showing that imitating a hand-coded gait the robot
+already executes transfers better than learning a gait from rewards alone:
+SuperMimic walks forward 0.47\,m and walks on foam, where the PPO policies we
+tested do not walk and fall on foam.

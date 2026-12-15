@@ -1,0 +1,17 @@
+\begin{abstract}
+Learned locomotion controllers are usually demonstrated on commercial quadrupeds
+whose actuators, models and simulation assets are already well characterized.
+We ask whether a quadruped that we designed and built ourselves, down to its
+gearboxes, can learn to walk from simulation. \Astra is a 19\,kg, 12-DoF robot
+driven by custom 10:1 cycloidal actuators. We identify its actuators from chirp
+excitations with PACE, which cuts held-out joint-tracking error to
+0.37$^\circ$ RMS from 0.58$^\circ$ for a damped-spring model, and we train two
+kinds of policy in simulation: PPO with a velocity-tracking reward, and
+SuperMimic, a world-model-based imitation method that tracks a hand-coded
+inverse-kinematics trot recorded on the robot. On hardware, the PPO policies we
+tested stand on a hard floor but fall on foam and do not walk forward, while the SuperMimic
+policy holds its posture, walks on both foam and a hard floor, covering 0.47\,m
+of a 1.0\,m reference clip, and turns in place. This is \Astra's first learned walk.
+Later PPO variants with a gait clock track 0.2--0.3\,m/s commands, so far only in simulation.
+\TODO{update with final numbers (e.g.\ W\_clean on the robot) before submission}
+\end{abstract}

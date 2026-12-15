@@ -1,0 +1,43 @@
+\section{Related Work}
+\label{sec:related_work}
+
+% Short overview of existing works + how the project relates to class topics.
+% ~0.5 page.
+
+\textbf{Low-cost and open quadrupeds.}
+Research quadrupeds such as MIT Mini Cheetah~\cite{katz2019minicheetah},
+Stanford Doggo~\cite{kau2019doggo} and Solo~\cite{grimminger2020solo} showed that
+quasi-direct-drive actuators built from off-the-shelf brushless motors and a low
+gear ratio give the torque transparency needed for dynamic locomotion.
+\Astra follows this line but uses a cycloidal reducer, which is compact and
+robust to impacts at the cost of more friction and backlash.
+\TODO{1--2 sentences on cycloidal actuators in legged robots, if we find a reference}
+
+\textbf{Learning locomotion in simulation.}
+Deep RL in simulation, followed by zero-shot transfer, produces agile and robust
+gaits~\cite{tan2018sim,hwangbo2019learning,lee2020learning,kumar2021rma}.
+Massively parallel GPU simulation~\cite{makoviychuk2021isaac} reduced training
+to minutes~\cite{rudin2022learning}. We use the same PPO~\cite{schulman2017ppo}
+recipe as our reward-based baseline. Our last variants add a gait clock, as in Walk These
+Ways~\cite{margolis2023walk}, and the foot-placement heuristic of
+Raibert~\cite{raibert1986legged}.
+
+\textbf{Closing the sim-to-real gap.}
+Domain randomization~\cite{tan2018sim} and learned actuator
+models~\cite{hwangbo2019learning} are the two standard tools. We instead fit the
+parameters of an analytical actuator model (friction, armature, damping, delay)
+to chirp data with PACE~\cite{pace} using CMA-ES~\cite{hansen2016cma}.
+
+\textbf{Imitation of reference motions.}
+Motion imitation, from DeepMimic~\cite{peng2018deepmimic} to imitation of animal
+motion-capture data on real quadrupeds~\cite{peng2020learning}, trains policies
+to track a reference clip. SuperMimic~\cite{liao2026supermimic} learns a
+differentiable world model and optimizes the policy through imagined
+rollouts~\cite{hafner2020dreamer}. Our references come from a hand-coded IK trot
+that already runs on \Astra.
+
+\textbf{Relation to the course.}
+\TODO{Map the project to course topics, e.g.: Markov decision processes and
+policy-gradient RL (PPO); model-based RL and world models (SuperMimic);
+imitation learning; black-box optimization (CMA-ES); sim-to-real transfer.
+Name the lectures.}

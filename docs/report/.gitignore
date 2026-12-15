@@ -1,0 +1,18 @@
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+main.pdf
+.DS_Store
+
+# Local figure drafts and paper previews (not tracked)
+output_figures/
+
+# Python bytecode
+__pycache__/

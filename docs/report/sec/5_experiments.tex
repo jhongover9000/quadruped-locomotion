@@ -1,0 +1,262 @@
+\section{Experiments and Results}
+\label{sec:experiments}
+
+We evaluate (i) how well the identified actuator model predicts the real joints,
+(ii) the policies in simulation, and (iii) the policies on \Astra.
+
+\subsection{Actuator model accuracy}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=\linewidth, height=4.3cm, bar width=7pt,
+  symbolic x coords={Hip,Thigh,Knee}, xtick=data,
+  ymin=0, ymax=1.4, ylabel={Joint error ($^\circ$ RMS)},
+  legend style={at={(0.5,1.03)},anchor=south,legend columns=3,font=\footnotesize,draw=none},
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/precision=2},
+  enlarge x limits=0.25, tick label style={font=\footnotesize}, label style={font=\footnotesize},
+]
+\addplot[fill=gray!30] coordinates {(Hip,0.72) (Thigh,1.10) (Knee,1.24)};
+\addplot[fill=violet!35] coordinates {(Hip,0.60) (Thigh,0.47) (Knee,0.68)};
+\addplot[fill=violet!80!black] coordinates {(Hip,0.32) (Thigh,0.25) (Knee,0.54)};
+\legend{No actuator model, Damped spring, PACE fit}
+\end{axis}
+\end{tikzpicture}
+\caption{Joint-tracking error of the simulated actuator against the real one on
+8 held-out chirp runs (lower is better). The knees are friction-dominated
+(1.9--2.6\,N\,m), and the four legs agree.}
+\label{fig:pace}
+\end{figure}
+
+Fig.~\ref{fig:pace} reports the RMS error between measured and simulated joint
+angles on held-out runs. Averaged over the three joints, PACE reaches
+0.37$^\circ$, against 0.58$^\circ$ for the damped-spring model, and it is the
+best model for every joint. The knee remains the hardest joint: its friction is
+large (1.9--2.6\,N\,m), and the belt adds compliance that the model does not
+contain.
+
+
+\subsection{Simulation}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/sim/coded_strobe.png}\\[-1mm]
+  {\footnotesize (a) Coded IK trot, forward clip replayed on the model}\\[1mm]
+  \includegraphics[width=0.49\linewidth]{figures/sim/ppo_stairs.png}\hfill
+  \includegraphics[width=0.49\linewidth]{figures/sim/ppo_collapse.png}\\[-1mm]
+  {\footnotesize (b) PPO: stairs (left); a gait that collapsed late in training (right)}\\[1mm]
+  \includegraphics[width=0.32\linewidth]{figures/sim/sm_forward.png}\hfill
+  \includegraphics[width=0.32\linewidth]{figures/sim/sm_turn.png}\hfill
+  \includegraphics[width=0.32\linewidth]{figures/sim/sm_curve.png}\\[-1mm]
+  {\footnotesize (c) SuperMimic: forward, turn, curve}
+  \caption{Policies in simulation. \TODO{decide which panels to keep for space}}
+  \label{fig:sim}
+\end{figure}
+
+\begin{table*}[t]
+  \centering
+  \caption{About 25 PPO configurations, grouped into five generations by the change that mattered.}
+  \label{tab:ppo_gen}
+  \footnotesize
+  \begin{tabular}{@{}p{0.14\textwidth}p{0.38\textwidth}p{0.42\textwidth}@{}}
+    \toprule
+    Generation & Main change & Outcome \\
+    \midrule
+    1. Baseline (v1, v2) & Velocity rewards, then knee-bend, body-height and foot-slip terms;
+    terrain curriculum; commands up to 1\,m/s &
+    Walks at 0.97\,m/s on flat ground and finishes the obstacle course. On the robot, v1 stands
+    on a hard floor and falls on foam. \\
+    \addlinespace[2pt]
+    2. Hardware feedback & The robot's own standing pose; commands up to 0.3\,m/s; tighter
+    tracking; soft ground &
+    Jitters, then hops on two legs. Rigid ground gives a clean trot, but the feet lift only
+    2--3\,cm. \\
+    \addlinespace[2pt]
+    3. Trot shaping (v3, v4) & Five gait-shaping terms, without a clock &
+    v4 lifts the feet 7\,cm and crosses rough ground and stairs in simulation. On the robot it
+    stands but does not walk forward. \\
+    \addlinespace[2pt]
+    4. Measured robot (R2b) & Measured mass, COM, friction and delay; a penalty on torque above
+    22\,N\,m &
+    Walks at about half of a 0.2\,m/s command, with the hips tucked in during stance and the
+    legs swung out sideways. \\
+    \addlinespace[2pt]
+    5. Gait clock (T1, T2) & Trot clock and Raibert foot placement; T2 fine-tunes T1 with heavier
+    placement, yaw-rate and tilt terms &
+    First to track both slow test speeds, and T1 finishes the obstacle course. T2 cuts the sideways swing to about a third of
+    R2b's. \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{table}[t]
+  \centering
+  \caption{PPO policies on the floor test, 40\,ms delay; bold passes the criterion. The last three
+  rows are not criteria: the knee load when the test uses PACE's knee armature, the outward hip
+  roll in swing (95th percentile, at 0.5\,m/s) and the front-foot spacing when standing (nominal
+  452\,mm).}
+  \label{tab:ppo_floor}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    & v4 & R2b & T1 & T2 \\
+    \midrule
+    Speed at 0.2\,m/s ($\ge 0.15$) & 0.09 & 0.11 & \textbf{0.17} & \textbf{0.21} \\
+    Speed at 0.3\,m/s ($\ge 0.22$) & 0.19 & 0.20 & \textbf{0.28} & \textbf{0.30} \\
+    Turn rate at 0.4\,rad/s ($\ge 0.3$) & \textbf{0.36} & 0.29 & \textbf{0.38} & \textbf{0.39} \\
+    Yaw drift ($< 10^\circ$) & 11.2 & \textbf{4.3} & 18.5 & 13.1 \\
+    Sideways drift in a turn ($< 0.1$\,m) & 0.34 & 0.25 & 0.33 & 0.22 \\
+    Walking pitch ($< 4^\circ$) & 6.8 & 7.8 & 7.0 & 8.7 \\
+    Knee torque RMS ($< 13$\,N\,m) & \textbf{12.1} & \textbf{11.0} & \textbf{11.0} & \textbf{11.2} \\
+    Knee above 27\,N\,m ($\le 100$\,ms) & \textbf{40} & \textbf{25} & \textbf{5} & \textbf{5} \\
+    \midrule
+    Criteria failed, of 14 & 6 & 6 & 3 & 4 \\
+    \midrule
+    Knee RMS, PACE knee armature (N\,m) & 25.5 & 25.5 & 25.7 & 24.7 \\
+    Outward hip roll in swing ($^\circ$) & -- & 22.9 & 13.4 & 8.6 \\
+    Standing foot spacing (mm) & 448 & 342 & 391 & 414 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{PPO.} Table~\ref{tab:ppo_gen} summarizes the variants. The first generation, trained on
+commands up to 1\,m/s, handles terrain well: v2 finishes our obstacle course (stairs, rough
+ground, slopes, curbs) with all 16 simulated robots, and three seeds of its predecessor with
+14--16. The robot needed slow walking on a flat floor instead, and there these rewards gave out.
+v4 walks at 0.20\,m/s for a 0.25\,m/s command on the model it was trained on, but reaches only
+0.19\,m/s for 0.3\,m/s once the model has the measured mass, COM and friction. Some variants also collapsed late in training (Fig.~\ref{fig:sim}b).
+
+We therefore compare the later policies on a floor test with 14 pass criteria that we set for
+trying a policy on the robot. It runs in MuJoCo on the CPU with separately written observation code,
+the measured robot and no randomization: hold, walk at 0.2 and 0.3\,m/s, turn at
+$\pm0.4$\,rad/s and step sideways, 8\,s each, with a 20 or 40\,ms command delay.
+Of the four policies in Table~\ref{tab:ppo_floor}, only T1 and T2 reach both forward speeds, and
+they do so at both delays. The outward hip swing falls from $22.9^\circ$ in R2b to
+$8.6^\circ$ in T2. No policy passes the whole test, and none falls. All of them pitch
+too much and drift sideways while turning, and T1 and T2 also drift in heading.
+The knee load depends on one model parameter. With the knee armature the policies from R2b on
+were trained with (0.015\,kg\,m$^2$), all four stay at 11--12\,N\,m RMS; with PACE's value (0.001\,kg\,m$^2$)
+the same test gives about 25\,N\,m. Holding the standing pose alone takes 5.8\,N\,m per knee.
+
+On the obstacle course at 0.5\,m/s, also with the measured robot, T1 finishes with all 16 robots
+and T2 with 14; R2b, at 0.25\,m/s, never finished.
+
+These results come from one training run per variant. T1 also changed the clock, the foot
+placement, the command range and the hip torque penalty together, so we cannot say which of them
+fixed the speed tracking. Neither T1 nor T2 has run on \Astra.
+\TODO{update if T1 is tested on the robot}
+
+\textbf{SuperMimic.} Trained on \Astra's clips, SuperMimic tracks them in simulation
+without falls on all 131 clips (Fig.~\ref{fig:sim}c). The latest variant,
+W\_clean, trained with the PACE actuator model and the measured mass and delay,
+passes all our simulation checks with a peak joint torque of 19\,N\,m, below
+the 30\,N\,m cap.
+Our simulation screen runs the hold-still clip and eight trot clips with domain
+randomization on and a 20\,ms delay, and accepts a checkpoint if it never falls,
+the feet lift less than 10\,mm while holding still, the hips stay within
+8$^\circ$ while holding and 22$^\circ$ in the clips, the peak torque stays below
+25\,N\,m, the median trot step lifts the feet more than 15\,mm, and the robot covers
+at least 70\% of the forward clip's distance. ED, which we tested on the robot, does
+not pass the torque limit (single-step peaks of 30\,N\,m). W\_clean passes, with a
+33\,mm step lift and 86\% of the clip distance.
+
+\subsection{Hardware}
+
+\begin{figure*}[t]
+  \centering
+  \setlength{\tabcolsep}{1pt}
+  \begin{tabular}{@{}c ccc@{}}
+  \rotatebox{90}{\scriptsize\ PPO, foam} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/ppofoam_a.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/ppofoam_b.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/ppofoam_c.jpg} \\
+  \rotatebox{90}{\scriptsize\ SM, hard floor} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smwalk_a.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smwalk_b.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smwalk_c.jpg} \\
+  \end{tabular}\hfill
+  \begin{tabular}{@{}c ccc@{}}
+  \rotatebox{90}{\scriptsize\ SM, foam} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smfoam_a.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smfoam_b.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smfoam_c.jpg} \\
+  \rotatebox{90}{\scriptsize\ SM (early), turn} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smturn_a.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smturn_b.jpg} &
+  \includegraphics[width=0.15\linewidth]{figures/hw/smturn_c.jpg} \\
+  \end{tabular}
+  \caption{\textbf{On the real robot.} PPO standing on foam tips at 6.2\,s and
+  collapses by 8.5\,s. SuperMimic (SM) walks the forward clip on a hard floor
+  (0.47\,m) and on foam. An early SuperMimic policy turning in place lets the
+  rear sag after $\sim$2\,s.}
+  \label{fig:hw}
+\end{figure*}
+
+\begin{table}[t]
+  \centering
+  \caption{Outcomes on \Astra. The coded gait and SuperMimic follow the 1.0\,m forward clip;
+  PPO is commanded 0.3\,m/s.}
+  \label{tab:hw}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    & Coded IK & PPO & SuperMimic \\
+    \midrule
+    Stand (hard floor) & \checkmark & \checkmark\ 30\,s & \checkmark\ tilt $\le 1.5^\circ$ \\
+    Stand / walk on foam & -- & falls & walks \\
+    Forward & 1.0\,m & $\approx 0$\,m & 0.47\,m \\
+    Turn in place & \checkmark & -- & \checkmark\ 60$^\circ$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Tab.~\ref{tab:hw} and Fig.~\ref{fig:hw} summarize the hardware tests.
+\TODO{protocol: number of trials per test, how distance and tilt were measured}
+
+\textbf{PPO.} We tested two PPO policies. With a zero velocity command, v1 stands for 30\,s
+on a hard floor with roll and pitch within $\pm1.5^\circ$ and absorbs small pushes.
+On a foam mattress it leans onto one diagonal and falls within seconds. Its narrow stance
+(feet 277\,mm apart) could not be reached from the robot's own standing pose (452\,mm), so
+later variants start from that pose. v4 also holds still on the hard floor, but commanded
+forward at 0.3\,m/s it barely travels ($\approx 0$\,m), turns about $30^\circ$ to the left and
+sits back with the knees at the 30\,N\,m cap. Our simulator reproduced this failure with
+the measured mass and COM and PACE's knee armature. With the larger armature v4 is slow but does
+not overload its knees, so logged knee torques are needed to tell which model is closer.
+
+\textbf{SuperMimic.} The SuperMimic policy holds the standing posture with tilt
+at most 1.5$^\circ$ and knee torques at most 16\,N\,m. Replaying the forward clip,
+it walks on foam (pitch $\pm3.6^\circ$, roll $\pm2^\circ$) and, repeatably, on
+the hard floor, covering 0.47\,m against 1.0\,m for the coded gait: the rear legs
+lift about half as high as in the reference. An earlier policy let the rear of
+the robot sag when turning in place (rear knees to $-92^\circ$, pitch $-10^\circ$),
+and raising the torque cap to 36\,N\,m did not help. The cause was the mismatch
+between the training model (17\,kg, centred COM) and the real robot (19.05\,kg,
+COM 4\,cm back). Adding standing terms to the objective reduced the pitch while
+turning from 12.1$^\circ$ to 5.9$^\circ$, and the policy turns 60$^\circ$ in place.
+
+\textbf{Discussion.}
+Imitation transferred better than reward-based RL on \Astra. The reference clips
+are a gait the real robot already executes, so SuperMimic stays close to motions
+that are feasible on the hardware. PPO had to discover a gait from the reward,
+and our reward-design history shows how hard that is on a new robot:
+\begin{itemize}
+  \item \emph{Shaping terms get gamed.} Each term rewarding a gait feature was met
+  by the cheapest motion available: a foot-clearance reward produced stepping in
+  place, an air-time target produced hopping, and an 8\,cm swing-height target was
+  met by rolling the hip outward instead of bending the knee. Saying when each foot
+  should swing and where it should land (T1, T2) removed most of that outward roll.
+  \item \emph{Torque costs fight tracking.} A rated-torque cost large enough to
+  matter stopped forward walking. The knee load followed the stance and body mass
+  more than any cost weight.
+  \item \emph{Reward clipping kills cold starts.} With the step reward clipped at
+  zero, a run whose penalties dominate early gets no learning signal and diverges.
+  Ramping penalties in fixed this.
+\end{itemize}
+The robot model mattered as much as the reward. The rear sag on hardware came from
+training at 17\,kg with a centred COM. In simulation, the PACE knee armature
+(0.001\,kg\,m$^2$) made the knee nearly massless and led SuperMimic runs to drift
+into a bent standing pose until we raised it to the robot team's estimate of
+0.015\,kg\,m$^2$.
+\TODO{trim to fit; W\_clean hardware result if tested}

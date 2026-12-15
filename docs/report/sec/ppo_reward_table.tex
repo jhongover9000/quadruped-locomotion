@@ -1,0 +1,36 @@
+% OPTIONAL: full reward table of the last PPO variants (T1 / T2). Not included by default, for space.
+% To use it, put \input{sec/ppo_reward_table} after the "Foot placement" paragraph of sec/4_method.tex.
+\begin{table}[t]
+\centering
+\caption{Reward terms of the final PPO variants. Where two weights are given, they are for T1 and
+T2. The sum is clipped at zero from below. $\tau$ is joint torque.}
+\label{tab:ppo_rewards}
+\footnotesize
+\begin{tabular}{@{}lr@{}}
+\toprule
+Term & Weight \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Tracking}} \\
+Planar velocity, $e^{-\|\mathbf{v}_{xy}^* - \mathbf{v}_{xy}\|^2/0.05}$ & $1$ \\
+Yaw rate, $e^{-(\omega_z^* - \omega_z)^2/0.02}$ & $0.5$ / $1$ \\
+\multicolumn{2}{@{}l}{\emph{Gait}} \\
+Contact schedule, $r_{\text{contact}}$ & $1$ \\
+Raibert foot placement & $-10$ / $-40$ \\
+Swing height error to an 8\,cm arc & $-30$ \\
+Foot slip; hard footfalls & $-2$; $-2$ \\
+Fewer than two feet down & $-1$ \\
+\multicolumn{2}{@{}l}{\emph{Posture}} \\
+Body tilt & $-0.2$ / $-1$ \\
+Body height outside 0.416--0.451\,m & $-100$ \\
+Knee straighter than 0.9\,rad & $-0.3$ \\
+Vertical velocity; roll and pitch rate & $-2$; $-0.05$ \\
+Standing: joint offset; load on all feet & $-0.5$; $+0.5$ \\
+\multicolumn{2}{@{}l}{\emph{Effort and safety}} \\
+Torque over rating (thigh, knee), $\sum(\tau/\tau_{\text{rated}})^2$ & $-0.015$ \\
+Torque above 22\,N\,m & $-0.5$ \\
+Torque rate; action rate & $-0.01$; $-0.01$ \\
+Joint acceleration & $-2.5\!\times\!10^{-7}$ \\
+Joint limits; thigh or calf contact & $-10$; $-1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
