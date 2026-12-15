@@ -22,6 +22,10 @@ What each term is (training: envs/observations.py, mjlab EntityData):
     joint_pos_rel      q - default_joint_pos, rad
     joint_vel          dq, rad/s
     last_action        the previous raw ONNX output (zeros at start)
+    gait_clock         [sin(2 pi phi), cos(2 pi phi)], phi = frac(k * control_dt * frequency),
+                       k = control steps since start or reset (``clock_step``, 0 at the first
+                       observation; kept by deploy/policy_runner.py), frequency from the spec's
+                       gait_clock block (envs/gait_clock.py on the training side)
 
 No noise and no scaling (every actor term has scale 1 in training).
 """
@@ -31,7 +35,16 @@ from __future__ import annotations
 import numpy as np
 
 SUPPORTED_TERMS = ("base_ang_vel", "projected_gravity", "velocity_command", "joint_pos_rel",
-                   "joint_vel", "last_action")
+                   "joint_vel", "last_action", "gait_clock")
+
+
+def gait_clock_obs(step: int, control_dt: float, frequency: float) -> np.ndarray:
+    """[sin(2 pi phi), cos(2 pi phi)], phi = frac(step * control_dt * frequency): the numpy
+    twin of envs/gait_clock.py (clock_obs(phase(counter, step_dt, frequency))), same float64
+    expression. (0, 1) at step 0."""
+    phi = (int(step) * float(control_dt) * float(frequency)) % 1.0
+    angle = 2.0 * np.pi * phi
+    return np.array([np.sin(angle), np.cos(angle)])
 
 
 def quat_to_rotmat(quat_wxyz) -> np.ndarray:
@@ -73,6 +86,14 @@ class ObservationBuilder:
                        else np.asarray(offset, dtype=np.float64))
         if not np.all(np.abs(self.sign) == 1.0):
             raise ValueError("hardware.sign must be +-1 per joint")
+        self.clock_frequency = None             # gait_clock term: frequency (Hz) and control_dt
+        if any(t["name"] == "gait_clock" for t in self.terms):
+            clock = spec.get("gait_clock") or {}
+            if clock.get("frequency") is None:
+                raise ValueError("policy_spec: the gait_clock observation needs the spec's "
+                                 "gait_clock block (frequency)")
+            self.clock_frequency = float(clock["frequency"])
+            self.control_dt = float(spec["timing"]["control_dt"])
 
     # ---- motor <-> project joint convention -------------------------------------------
 
@@ -91,12 +112,13 @@ class ObservationBuilder:
     # ---- the observation ------------------------------------------------------------
 
     def build(self, gyro_body, gravity_body=None, command=None, q=None, dq=None,
-              last_action=None, *, quat_wxyz=None) -> np.ndarray:
+              last_action=None, *, quat_wxyz=None, clock_step: int | None = None) -> np.ndarray:
         """The actor observation [dim] (float32), in the spec's term order.
 
         ``gravity_body`` is the projected gravity (a unit vector; normalized here) or None
         when ``quat_wxyz`` (world from body) is given instead. A 4-vector passed as
-        ``gravity_body`` is taken as the quaternion.
+        ``gravity_body`` is taken as the quaternion. ``clock_step``: control steps since start
+        or reset, needed (only) by a policy with the gait_clock term.
         """
         if gravity_body is not None and np.size(gravity_body) == 4:
             quat_wxyz, gravity_body = gravity_body, None
@@ -117,6 +139,11 @@ class ObservationBuilder:
             "last_action": (np.zeros(n) if last_action is None
                             else np.asarray(last_action, dtype=np.float64).reshape(n)),
         }
+        if self.clock_frequency is not None:
+            if clock_step is None:
+                raise ValueError("this policy observes the gait clock: give clock_step (control "
+                                 "steps since start or reset)")
+            values["gait_clock"] = gait_clock_obs(clock_step, self.control_dt, self.clock_frequency)
         obs = np.empty(self.dim, dtype=np.float64)
         for t in self.terms:
             obs[t["start"]:t["end"]] = values[t["name"]]

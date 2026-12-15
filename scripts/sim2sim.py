@@ -212,6 +212,7 @@ def run_tour(inputs: dict, tour=TOUR, progress: bool = True,
                 backend.reset()
                 safety.reset()
                 runner.last_action[:] = 0.0
+                runner.clock_step = 0                       # the gait clock restarts too
                 since_reset = 0.0
                 swings.reset()
                 if piece is not None:
@@ -647,6 +648,7 @@ def run_course(inputs: dict, course: dict, speed: float | None = None,
         backend.reset(pos, quat)
         safety.reset()
         runner.last_action[:] = 0.0
+        runner.clock_step = 0                               # the gait clock restarts too
         if acc[k]["entry"] is None:
             acc[k]["entry"] = entry
         st.update(k_seen=k, x_far=x, since_spawn=0, far_log=[])

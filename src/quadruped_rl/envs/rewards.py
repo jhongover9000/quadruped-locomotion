@@ -70,6 +70,22 @@ Gait-shaping terms (all off by default; see configs/experiments/ for the presets
                         moving (as feet_air_time); peak = the highest the foot's lowest point
                         got above its last contact height during the swing   lift the feet
 
+Gait-clock terms (T1, envs/gait_clock.py: leg phase p_i, desired contact C_i, 1 while told to
+stand as stand_still; each takes the task's gait_clock block):
+
+    gait_contact_schedule  mean_feet [C exp(-|v_f|^2 / sigma_v) + (1 - C) exp(-|F_f|^2 / sigma_F)]
+                        feet still when the clock says stance, unloaded when it says swing
+                        (walk-these-ways' two contact terms in positive form); v_f the foot's
+                        world velocity (xyz), F_f its net contact force
+    raibert_footstep    sum_feet |p_f - p_des,f|^2 (m^2), foot xy in the yaw frame at the base;
+                        p_des = p_nom + s(p) u T_st (Raibert): p_nom the foot under the default
+                        pose (nominal_footprint), u = (vx* - wz* y_nom, vy* + wz* x_nom),
+                        s = +0.5 at touchdown -> -0.5 at liftoff -> +0.5 (gait_clock.raibert_shape),
+                        T_st = duty / frequency; the nominal footprint while told to stand
+    gait_swing_clearance  sum_feet (h_f - H sin(pi q))^2 (1 - C), q the swing progress (0 in
+                        stance), h_f the foot's lowest point above its last contact height (the
+                        ground reference of swing_height, terrain-agnostic)
+
 min_command (reward_params.min_command, default 0.1) is the standing / moving threshold of
 stand_still, stand_feet_load, feet_air_time and foot_clearance; feet_air_time, low_support, gait_sync, air_time_variance,
 long_swing and swing_height use reward_params.air_time_min_command instead when it is set.
@@ -85,10 +101,14 @@ Reward weight ramps (task key ``reward_ramps``) scale a term's weight linearly f
 
 from __future__ import annotations
 
+import math
 import re
 
 import torch
 from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.utils.lab_api.math import quat_apply_inverse, yaw_quat
+
+from quadruped_rl.envs import gait_clock as gc
 
 ROBOT = SceneEntityCfg("robot")
 
@@ -548,39 +568,60 @@ def long_swing(env, max_air: float, command_name: str = "twist", sensor_name: st
     return torch.sum((air - max_air).clamp(min=0.0), dim=1) * _moving(env, command_name, min_command)
 
 
-class swing_height:
+class _contact_height:
+    """The ground reference of swing_height and gait_swing_clearance: per foot, the height of
+    its lowest point at its last contact, refreshed every step it is in contact (terrain-
+    agnostic). nan until the foot's first contact after an episode reset."""
+
+    def __init__(self, cfg=None, env=None):
+        self._ref_z: torch.Tensor | None = None     # [N, F] last contact height, nan: none yet
+
+    def reset(self, env_ids=None) -> None:
+        if self._ref_z is not None:
+            self._ref_z[slice(None) if env_ids is None else env_ids] = float("nan")
+
+    def _reference(self, z: torch.Tensor) -> torch.Tensor:
+        """[N, F] last contact height (before this step's refresh)."""
+        if self._ref_z is None:
+            self._ref_z = torch.full_like(z, float("nan"))
+        return self._ref_z
+
+    def _refresh(self, z: torch.Tensor, contact: torch.Tensor) -> None:
+        self._ref_z = torch.where(contact, z, self._reference(z))
+
+
+class swing_height(_contact_height):
     """Each step's swing height against ``target`` m, scored at touchdown: a foot that lands
     costs max(0, 1 - peak / target), peak = the highest its lowest point got above its last
     contact height during the swing (terrain-agnostic, as foot_clearance). Unitless; summed
     over the feet touching down on this step, only while asked to move.
 
-    Keeps per foot the last contact height (refreshed every step in contact) and the swing's
-    peak (reset at touchdown). Cleared on episode reset: the first touchdown after a reset
-    has no reference height and costs nothing.
+    Keeps per foot the last contact height (refreshed every step in contact, _contact_height)
+    and the swing's peak (reset at touchdown). Cleared on episode reset: the first touchdown
+    after a reset has no reference height and costs nothing.
     """
 
     def __init__(self, cfg, env):
-        self._ref_z: torch.Tensor | None = None     # [N, F] last contact height, nan: none yet
+        super().__init__(cfg, env)
         self._peak: torch.Tensor | None = None      # [N, F] swing peak above _ref_z
 
     def reset(self, env_ids=None) -> None:
-        if self._ref_z is not None:
-            ids = slice(None) if env_ids is None else env_ids
-            self._ref_z[ids] = float("nan")
-            self._peak[ids] = 0.0
+        super().reset(env_ids)
+        if self._peak is not None:
+            self._peak[slice(None) if env_ids is None else env_ids] = 0.0
 
     def update(self, z: torch.Tensor, contact: torch.Tensor, touchdown: torch.Tensor,
                target: float) -> torch.Tensor:
         """One step: [N, F] lowest-point z, contact and touchdown booleans -> [N] cost."""
-        if self._ref_z is None:
-            self._ref_z = torch.full_like(z, float("nan"))
+        ref = self._reference(z)
+        if self._peak is None:
             self._peak = torch.zeros_like(z)
-        known = ~torch.isnan(self._ref_z)
+        known = ~torch.isnan(ref)
         airborne = ~contact & known
-        self._peak = torch.where(airborne, torch.maximum(self._peak, z - self._ref_z), self._peak)
+        self._peak = torch.where(airborne, torch.maximum(self._peak, z - ref), self._peak)
         landed = touchdown & known
         cost = torch.sum((1.0 - self._peak / target).clamp(min=0.0) * landed.float(), dim=1)
-        self._ref_z = torch.where(contact, z, self._ref_z)
+        self._refresh(z, contact)
         self._peak = torch.where(contact, torch.zeros_like(self._peak), self._peak)
         return cost
 
@@ -590,6 +631,125 @@ class swing_height:
         cost = self.update(_foot_low_z(env, ids, radius), sensor.data.found > 0,
                            sensor.compute_first_contact(env.step_dt), target)
         return cost * _moving(env, command_name, min_command)
+
+
+# ---- gait clock (T1) ------------------------------------------------------------------
+
+def _sensor_legs(env, sensor_name: str) -> tuple[str, ...]:
+    """The legs ("FR", "FL", ...) of the sensor's feet, in the sensor's order, by name."""
+    sensor = env.scene[sensor_name]
+
+    def build():
+        legs = leg_index(sensor.primary_names)
+        by_pos = {i: leg for leg, i in legs.items()}
+        return tuple(by_pos[i] for i in range(len(sensor.primary_names)))
+
+    return _cached(env, ("sensor_legs", sensor_name), build)
+
+
+def contact_schedule_kernel(contact: torch.Tensor, foot_vel: torch.Tensor, foot_force: torch.Tensor,
+                            sigma_v: float, sigma_f: float) -> torch.Tensor:
+    """mean_feet [C exp(-|v|^2 / sigma_v) + (1 - C) exp(-|F|^2 / sigma_f)]: [N, F] desired
+    contact, [N, F, 3] foot velocity and contact force -> [N] in [0, 1]."""
+    still = torch.exp(-torch.sum(torch.square(foot_vel), dim=-1) / sigma_v)
+    free = torch.exp(-torch.sum(torch.square(foot_force), dim=-1) / sigma_f)
+    return torch.mean(contact * still + (1.0 - contact) * free, dim=1)
+
+
+def gait_contact_schedule(env, clock: dict, sigma_v: float, sigma_f: float,
+                          command_name: str = "twist", sensor_name: str = "feet_contact",
+                          min_command: float = 0.1) -> torch.Tensor:
+    """Feet follow the clock's contact schedule (contact_schedule_kernel): still in stance,
+    unloaded in swing; every foot still while told to stand (C = 1). Positive, in [0, 1]."""
+    sensor, ids, _ = _feet(env, sensor_name)
+    c = gc.desired_contact(env, clock, _sensor_legs(env, sensor_name),
+                           _standing(env, command_name, min_command))
+    return contact_schedule_kernel(c, _robot(env).geom_lin_vel_w[:, ids], sensor.data.force,
+                                   sigma_v, sigma_f)
+
+
+def nominal_footprint(robot) -> dict[str, list[float]]:
+    """{leg: [x, y]} (m): each foot collision geom's centre in the trunk frame at the default
+    joint pose with the trunk level, from the robot's model (plain MuJoCo forward kinematics).
+    Legs matched to robot.foot_geoms by name (leg_index)."""
+    import mujoco
+
+    model = mujoco.MjModel.from_xml_path(str(robot.model_file))
+    data = mujoco.MjData(model)
+    for name, q in zip(robot.joint_names, robot.default_joint_pos):
+        data.qpos[model.jnt_qposadr[model.joint(name).id]] = q
+    mujoco.mj_kinematics(model, data)
+    base = model.body(robot.base_body).id
+    rot, origin = data.xmat[base].reshape(3, 3), data.xpos[base]
+    out = {}
+    for leg, i in leg_index(robot.foot_geoms).items():
+        rel = rot.T @ (data.geom_xpos[model.geom(robot.foot_geoms[i]).id] - origin)
+        out[leg] = [float(rel[0]), float(rel[1])]
+    return out
+
+
+def raibert_target(p_nom: torch.Tensor, phases: torch.Tensor, cmd: torch.Tensor,
+                   standing: torch.Tensor, duty: float, frequency: float) -> torch.Tensor:
+    """[N, F, 2] target foot xy (yaw frame at the base): p_nom + s(p) u T_st, with [F, 2]
+    nominal footprint, [N, F] leg phases, [N, 3] command (vx, vy, wz), [N] standing flag
+    (target = p_nom there); u = (vx - wz y_nom, vy + wz x_nom), T_st = duty / frequency."""
+    vx, vy, wz = cmd[:, 0:1], cmd[:, 1:2], cmd[:, 2:3]                  # [N, 1]
+    u = torch.stack([vx - wz * p_nom[:, 1], vy + wz * p_nom[:, 0]], dim=-1)   # [N, F, 2]
+    u = u * (1.0 - standing.float())[:, None, None]
+    s = gc.raibert_shape(phases, duty) * (duty / frequency)
+    return p_nom + s[..., None] * u
+
+
+def foot_xy_yaw_frame(env, ids: torch.Tensor) -> torch.Tensor:
+    """[N, F, 2] foot geom centres relative to the base, in its yaw (heading) frame."""
+    data = _robot(env)
+    rel = data.geom_pos_w[:, ids] - data.root_link_pos_w[:, None]
+    q = yaw_quat(data.root_link_quat_w)[:, None].expand(-1, rel.shape[1], -1)
+    return quat_apply_inverse(q, rel)[..., :2]
+
+
+def raibert_footstep(env, clock: dict, footprint: dict, command_name: str = "twist",
+                     sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+    """sum_feet |p_f - p_des,f|^2 (m^2), p_des = raibert_target, in every phase; ``footprint``
+    {leg: [x, y]} is nominal_footprint(robot). While told to stand: distance from the nominal
+    footprint (the default pose's foot spacing)."""
+    _, ids, _ = _feet(env, sensor_name)
+    legs = _sensor_legs(env, sensor_name)
+    key = ("footprint", sensor_name, tuple((leg, *xy) for leg, xy in sorted(footprint.items())))
+    p_nom = _cached(env, key, lambda: torch.tensor([footprint[leg] for leg in legs],
+                                                   dtype=torch.float, device=env.device))
+    target = raibert_target(p_nom, gc.leg_phases(env, clock, legs),
+                            env.command_manager.get_command(command_name),
+                            _standing(env, command_name, min_command), clock["duty"],
+                            clock["frequency"])
+    return torch.sum(torch.square(foot_xy_yaw_frame(env, ids) - target), dim=(1, 2))
+
+
+def swing_clearance_kernel(h: torch.Tensor, phases: torch.Tensor, contact: torch.Tensor,
+                           duty: float, height: float) -> torch.Tensor:
+    """sum_feet (h - height sin(pi q))^2 (1 - C), q = swing progress (0 in stance): [N, F]
+    height above the last contact, leg phase, desired contact -> [N]. A foot with no
+    reference yet (h nan) counts 0."""
+    target = height * torch.sin(math.pi * gc.swing_progress(phases, duty))
+    err = torch.square(h - target) * (1.0 - contact)
+    return torch.where(torch.isnan(h), torch.zeros_like(err), err).sum(dim=1)
+
+
+class gait_swing_clearance(_contact_height):
+    """Swing feet follow the clock's height profile, H sin(pi q) above their last contact
+    height (swing_clearance_kernel, H = ``height`` m), weighted by 1 - C: stance feet and
+    standing (C = 1) cost nothing. The reference is refreshed before it is read, so a foot in
+    contact has h = 0. Cleared on episode reset (_contact_height)."""
+
+    def __call__(self, env, clock: dict, height: float, command_name: str = "twist",
+                 sensor_name: str = "feet_contact", min_command: float = 0.1) -> torch.Tensor:
+        sensor, ids, radius = _feet(env, sensor_name)
+        z = _foot_low_z(env, ids, radius)
+        self._refresh(z, sensor.data.found > 0)
+        legs = _sensor_legs(env, sensor_name)
+        c = gc.desired_contact(env, clock, legs, _standing(env, command_name, min_command))
+        return swing_clearance_kernel(z - self._ref_z, gc.leg_phases(env, clock, legs), c,
+                                      clock["duty"], height)
 
 
 # Terms that need a sensor in the scene; the builder adds the sensor when one is used.
@@ -608,6 +768,9 @@ NEEDS_SENSOR = {
     "long_swing": "feet_contact",
     "swing_height": "feet_contact",
     "knee_overbend": "feet_contact",
+    "gait_contact_schedule": "feet_contact",
+    "raibert_footstep": "feet_contact",
+    "gait_swing_clearance": "feet_contact",
 }
 
 

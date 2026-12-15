@@ -78,6 +78,138 @@ State as of 2026-12-03. Branches: `astra-import` is being merged to `main`. The 
 phase A (PPO tuning on Astra) goes on a new branch `ppo-tuning`. Phase B (DeepMimic, AMP) will
 get its own later branch, for example `amp-deepmimic`.
 
+### Phase T: gait clock and Raibert heuristic, simulation only (12-13)
+
+Course assistants' feedback (12-13), probably written against older reports:
+- **Actuator network first:** fit it on the hand-held and standing data, train PPO with
+  it, then log walking and refit. Make open-loop replay the main test: send the same target
+  sequence to the robot and to the simulator, and compare joint trajectories for ideal PD,
+  the analytic models and the network.
+- **Use the Raibert heuristic** for velocity and yaw-rate tracking.
+- **Retrain around a pose the robot stands in** (their note was about the ±0.20 rad abduction
+  of v1/v2). Check the knee holding torque in simulation first.
+- **Knee:** standing takes 8.5 to 8.8 N m RMS against a 5 N m continuous rating. Log motor
+  temperature alongside the actuator data.
+
+User decision (12-13): the project has been presented. What is left is last-minute work to
+get PPO walking properly in simulation, following the assistants' advice. **A gait clock is
+now allowed in PPO; this reverses decision 10.** The actuator network is parked.
+
+What was checked (12-13, runner):
+- **Holding torque** (`scripts/dev/stance_sweep.py --robot astra_stance3_v8b`, written to
+  `outputs/debug/astra/stance_sweep_v8b.md`), in N m, without and with frictionloss:
+
+  | pose (hip, thigh, calf) | knee | thigh | hip | feet apart |
+  |---|---|---|---|---|
+  | team pose / default (0, 0.7679, -1.2566) | 5.8 / 5.9 | 3.1 / 2.7 | 4.8 / 4.2 | 452 mm |
+  | stance4 (0, 0.65, -1.10) | 5.3 | 1.8 | 4.1 | 452 mm |
+  | lowest knee with hip 0 (0, 0.65, -1.0) | 4.1 | 5.0 | 5.0 | 452 mm |
+
+  So no pose holds every joint well under 5 N m. The default pose is already the team's,
+  and changing it will not fix the knee.
+- **How the policies stand with zero command:**
+  - v4 (O4@1500): hips within about 1 deg of default, feet 448 mm apart, knee RMS 6.0.
+  - R2b@1500 and R2b_ext@3000: hips 3 to 11 deg inward, feet 330 to 340 mm apart, knee RMS
+    6.9 to 7.3. That is part of the way back to v1's 277 mm.
+  - Walking stance at 0.15 to 0.35 m/s: knee RMS 12.5 (O4) and about 14.5 (R2b). Hips
+    5 to 16 deg inward.
+- **The 12-06 robot logs** (9 zips in `assets/astra_policy_v1_hw_2026-12-06/blackbox/`;
+  survey scripts in the session scratchpad, not kept):
+  - The logs run at 67 to 71 Hz (14 to 15 ms median). That is below the 200 Hz that mjlab's
+    `LearnedMlpActuator` history needs, since it advances every 5 ms physics step. If the net
+    is picked up again, resample to 66.7 Hz (15 ms is 3 physics steps) and subclass with a
+    history stride of 3, or ask the team to log at the full loop rate.
+  - `_temp` is logged for all 12 motors, at 1 deg C resolution. In the 30 s standing segment
+    (19-31), knees FL and RR at about 12 N m RMS warmed about 3.5 deg C/min, and FR at 1 N m
+    did not warm. The load sits on one diagonal.
+  - Usable excitation is thin: the 18:01 hand-held test has about 24 s of ±5 deg steps and
+    0.5 Hz motion. About 60 s of the team's own loaded stand and sit is logged, with gains
+    that are not recorded per row.
+- **Knee rating conflict:** the assistants say 5 N m continuous. The team's corrections C4
+  (12-04) say about 13 N m with fans (an estimate). `torques_rated` and the team's walking
+  criterion (knee RMS < 13) use 13.
+
+Plan:
+1. Spec `docs/specs/t1_clock_raibert.md`: new preset `astra_T1_clock` from `astra_R2b_scratch`.
+   - It adds a trot clock observed as sin/cos (47 terms; existing presets stay at 45),
+     walk-these-ways contact-schedule and swing-height terms, and a Raibert foot-placement
+     term with the nominal footprint at the team pose (feet 452 mm apart).
+   - It drops the clock-free gait terms.
+   - It targets R2b's outward leg sweep (12-10 review; the user flagged it again 12-13):
+     - The Raibert term holds each foot's sideways position in every phase, swing included.
+     - The swing-height term is phase-based, so lift has to come from the thigh and knee.
+     - The hip roll leaves the `torques_rated` reference. Holding the team pose takes about
+       4.8 N m at the hip, so a 5 N m reference pays the policy to tuck.
+   - sim2sim, floor_compare and the courses learn the clock term so the run can be judged on
+     the team's floor criteria.
+   - New checks next to the team's: the hip roll outward angle in swing (p95) and the feet's
+     spacing when standing.
+2. Implementer builds it; CPU acceptance checks; a 2-iteration GPU smoke.
+3. One 1500-iteration run from scratch, then floor_compare against O4@1500 and R2b_ext@3000.
+
+Not in scope now: the actuator net, hardware release, and telling the team about the
+47-term interface (only needed if a clocked policy is released).
+
+Status (12-13):
+- **Built (uncommitted).**
+  - Code: `envs/gait_clock.py`, three reward terms in `envs/rewards.py`, the `gait_clock`
+    observation, the deploy and sim2sim clock, the preset, `scripts/dev/gait_metrics.py`, and
+    `tests/test_gait_clock.py`.
+  - Tests: 63 passed in the target suites and 155 in the older preset suites.
+  - GPU smoke and the sim2sim observation self-check passed (max diff 1.2e-7).
+  - Reviewed by the main session. The second reviewer found nothing blocking; no external CLI
+    is installed, so it reviewed on its own.
+- **Run `outputs/ppo/rough_velocity/astra_T1_clock`** (pid 26196, about 42k steps/s), started
+  20:51.
+
+  | iteration | return | episode length | clipped | contact schedule | Raibert | lin track |
+  |---|---|---|---|---|---|---|
+  | 25 | 1.3 | 565 | 0.53 | 0.26 | -0.08 | 0.23 |
+  | 250 | 17.6 | 990 | 0.24 | 0.77 | -0.23 | 0.72 |
+
+  The cold start is fine (R2 was at 1.00 clipped by iteration 10).
+- **Crash and resume.** The run segfaulted at iteration 686, inside CUDA in `reset_drop`,
+  existing code. It was resumed from model_650 with `--continue-run` and finished 1500 at
+  21:52 (return 20.1, episode length 993).
+- **Team floor acceptance** (`outputs/floor/T1_20261213/summary.md`; model_650 in
+  `T1_20261213_650`). Failed criteria at 20 ms / 40 ms delay: @650 6/7, @1000 6/5, @1500 6/6.
+  O4@1500 and R2b_ext@3000 failed 8/8.
+  - First policy to pass vx 0.2 (0.20 / 0.21) and vx 0.3 (0.31 / 0.31).
+  - Passes the hold (pitch, roll, foot lift) at @1000 and @1500. @650 failed roll at 2.8 deg.
+  - Still fails at @1500:
+    - yaw drift 16.8 / 13.3 deg (@1000: 13.2 / 9.4);
+    - lateral drift while turning 0.39 to 0.43 m (@1000: 0.23 to 0.31);
+    - walking pitch 5.7 / 5.3 deg;
+    - knee RMS 25.9 / 25.7 N m;
+    - knee above 27 N m for 485 / 700 ms (O4: 2010 / 2225).
+  - Swing is 5.2 / 5.8 cm.
+  - @1250's tours hung twice (WSL), so there is no result for it.
+- **Leg sweep** (tour rollouts, straight walking, stance and swing split by contact):
+
+  | run | vx | hip out in stance | swing p95 | knee RMS in stance (max leg) |
+  |---|---|---|---|---|
+  | T1@1500 | 0.5 | -4.0 | 13.6 | 15.2 |
+  | T1@1500 | 1.0 | -3.2 | 17.3 | 16.5 |
+  | R2b_ext@3000 | 0.5 | -13.4 | 23.0 | 16.9 |
+  | R2b_ext@3000 | 1.0 | -13.3 | 26.8 | 22.1 |
+  | R2b@1500 | 0.5 | -13.2 | 20.7 | 16.2 |
+
+  - Standing front feet are 391 to 406 mm apart (R2b 332 to 356, O4 448, default 452).
+  - The tuck is mostly gone and the swing excursion is about halved. It is not gone.
+  - `gait_metrics.py` bins 0.15 to 0.35 m/s, but the `tour` scenario walks straight only at
+    0.5 and 1.0, and `random` almost never gives pure forward commands. Its walking columns
+    are therefore empty on these files; the table above was computed inline.
+- **WSL unstable from about 22:00.** Seen: a training segfault, floor_compare and record.py
+  import hangs, a TorchScript `wildcardElement INTERNAL ASSERT`, a segfault and a double free
+  in record.py's video stage. Only the `random` recording (22:30) has a video:
+  `outputs/ppo/rough_velocity/astra_T1_clock/recordings/20261213_223042_random/video.mp4`.
+  Do `wsl --shutdown` before more GPU work.
+- **Proposed T2** (not started): fine-tune T1@1500 for 500 iterations.
+  - `raibert_footstep` -10 to -40 (width and swing),
+  - `track_ang_vel_z` 0.5 to 1.0 (yaw drift),
+  - `flat_orientation` -0.2 to -1.0 (pitch).
+  - Knee torque looks structural (every policy is 23 to 26 N m on the worst segment).
+
 ### Phase R: retrain for the robot team (12-09, deadline): committed, runs not started
 
 Spec `docs/specs/r_team_retrain.md`. Commits on `ppo-tuning`, all on GitHub as of 17:56:

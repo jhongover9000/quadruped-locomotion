@@ -33,6 +33,7 @@ from mjlab.utils.noise import UniformNoiseCfg
 from mjlab.utils.spec_config import CollisionCfg
 from mjlab.viewer import ViewerConfig
 
+from quadruped_rl.envs import gait_clock
 from quadruped_rl.envs import observations as obs_terms
 from quadruped_rl.envs import rewards as reward_terms
 from quadruped_rl.envs import terminations as term_terms
@@ -213,7 +214,8 @@ def make_sensors(robot, needed: set[str]) -> tuple:
 BIASED_TERMS = {"joint_pos_rel": "encoder_bias", "projected_gravity": "imu_attitude_bias_deg"}
 
 
-def _obs_term(name: str, noise: float | None, biased: bool) -> ObservationTermCfg:
+def _obs_term(name: str, noise: float | None, biased: bool,
+              clock: dict | None = None) -> ObservationTermCfg:
     func = getattr(obs_terms, name, None)
     if func is None or name.startswith("_") or not callable(func):
         raise KeyError(f"Unknown observation term '{name}' (see envs/observations.py)")
@@ -222,6 +224,8 @@ def _obs_term(name: str, noise: float | None, biased: bool) -> ObservationTermCf
         params["biased"] = True
     if name == "height_scan":
         scale = 1.0 / HEIGHT_SCAN_RANGE
+    if name == "gait_clock":                    # task.gait_clock (envs/gait_clock.py)
+        params["frequency"] = gait_clock.clock_config(clock)["frequency"]
     return ObservationTermCfg(
         func=func,
         params=params,
@@ -230,13 +234,15 @@ def _obs_term(name: str, noise: float | None, biased: bool) -> ObservationTermCf
     )
 
 
-def make_observations(obs_cfg: dict, robot) -> dict[str, ObservationGroupCfg]:
+def make_observations(obs_cfg: dict, robot,
+                      clock: dict | None = None) -> dict[str, ObservationGroupCfg]:
+    """``clock``: the task's gait_clock block (needed by the gait_clock term only)."""
     noise = obs_cfg.get("noise") or {}
     biased = {n for n, key in BIASED_TERMS.items() if key in robot.domain_randomization}
     groups = {}
     for group, corrupt in (("actor", True), ("critic", False)):
         names = obs_cfg[group]
-        terms = {n: _obs_term(n, noise.get(n) if corrupt else None, corrupt and n in biased)
+        terms = {n: _obs_term(n, noise.get(n) if corrupt else None, corrupt and n in biased, clock)
                  for n in names}
         groups[group] = ObservationGroupCfg(terms=terms, concatenate_terms=True,
                                             enable_corruption=corrupt)
@@ -255,8 +261,9 @@ def _band(value) -> dict:
 
 def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     rp = task.get("reward_params") or {}
-    # Commands below this (|v*_xy| m/s, |w*_z| rad/s) count as "stand" in stand_still and
-    # stand_feet_load, and as not moving in feet_air_time and foot_clearance.
+    # Commands below this (|v*_xy| m/s, |w*_z| rad/s) count as "stand" in stand_still,
+    # stand_feet_load and the gait-clock terms, and as not moving in feet_air_time and
+    # foot_clearance.
     min_command = _num(rp.get("min_command", 0.1))
     # feet_air_time's own "moving" threshold (null: min_command). A slow walk below it is
     # not pushed towards long swings: at 0.05 m/s every step shorter than air_time_target
@@ -269,6 +276,10 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
     # track_ang_vel_z's own sigma (null: tracking_sigma). Small, it makes a yaw drift at
     # wz* = 0 and an under-tracked turn cost (at 0.05 a 0.065 rad/s drift still earns 92%).
     ang_sigma = rp.get("ang_tracking_sigma")
+
+    def clock() -> dict:            # the gait-clock terms' task.gait_clock block, checked (T1)
+        return gait_clock.clock_config(task.get("gait_clock"))
+
     params_for = {
         "track_lin_vel_xy": lambda: {"sigma": rp["tracking_sigma"]},
         "track_ang_vel_z": lambda: {"sigma": rp["tracking_sigma"] if ang_sigma is None
@@ -305,6 +316,16 @@ def make_rewards(task: dict, robot=None) -> dict[str, RewardTermCfg]:
         "torque_rate": lambda: {"tau_ref": reward_terms.rated_torque(robot)},
         "torque_budget": lambda: {"budget": _num(rp.get("torque_budget_nm", 22.0))},
         "feet_impact": lambda: {"k": _num(rp.get("impact_force_k"))},
+        "gait_contact_schedule": lambda: {"clock": clock(),
+                                          "sigma_v": _num(rp.get("gait_contact_sigma_v")),
+                                          "sigma_f": _num(rp.get("gait_contact_sigma_f")),
+                                          "min_command": min_command},
+        "raibert_footstep": lambda: {"clock": clock(),
+                                     "footprint": reward_terms.nominal_footprint(robot),
+                                     "min_command": min_command},
+        "gait_swing_clearance": lambda: {"clock": clock(),
+                                         "height": _num(rp.get("gait_swing_height")),
+                                         "min_command": min_command},
     }
     rewards = {}
     for name, weight in task["rewards"].items():
@@ -375,7 +396,7 @@ def make_env_cfg(robot, task: dict, num_envs: int, play: bool = False,
     sim = task["sim"]
     decimation = int(sim["decimation"])
     generator = uses_generator(task["terrain"])
-    observations = make_observations(task["observations"], robot)
+    observations = make_observations(task["observations"], robot, task.get("gait_clock"))
     if play:
         observations["actor"].enable_corruption = False
     curriculum = {}

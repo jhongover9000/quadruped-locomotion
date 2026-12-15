@@ -394,6 +394,8 @@ def check_observations(robot, task: dict, spec: dict, n_states: int = 8, seed: i
     is written into both; the training side's actor observation comes from mjlab's
     observation manager, the deployment side from ``read_state`` (motor convention) ->
     motor_to_joint -> ObservationBuilder (orientation from the quaternion, as from an IMU).
+    State i is observed at episode step counter 7 i on both sides (the training env's
+    episode_length_buf, the builder's clock_step): 0 first, then other gait clock phases.
     Returns per-term max |difference| and ``ok`` (all below ``tol``).
     """
     import torch
@@ -417,7 +419,8 @@ def check_observations(robot, task: dict, spec: dict, n_states: int = 8, seed: i
         n = len(robot.joint_names)
         diffs = {t["name"]: 0.0 for t in builder.terms}
         samples = []
-        for _ in range(n_states):
+        for i in range(n_states):
+            counter = 7 * i                     # gait clock: counter 0 first (after a reset)
             qpos = np.zeros(backend.model.nq)
             qvel = np.zeros(backend.model.nv)
             axis = rng.normal(size=3)
@@ -444,6 +447,7 @@ def check_observations(robot, task: dict, spec: dict, n_states: int = 8, seed: i
             env.sim.forward()
             term.vel_command_b[:] = torch.as_tensor(command[None], dtype=torch.float32)
             env.action_manager.process_action(torch.as_tensor(action[None], dtype=torch.float32))
+            env.episode_length_buf[:] = counter
             # compute(update_history=True) as env.step() does; the default returns the cache
             obs_train = env.observation_manager.compute(update_history=True)["actor"][0]
             obs_train = obs_train.cpu().numpy()
@@ -452,7 +456,8 @@ def check_observations(robot, task: dict, spec: dict, n_states: int = 8, seed: i
             backend.set_state(qpos, qvel)
             s = backend.read_state()
             obs_dep = builder.build(s.gyro, None, command, builder.motor_to_joint(s.q),
-                                    builder.motor_vel_to_joint(s.dq), action, quat_wxyz=s.quat)
+                                    builder.motor_vel_to_joint(s.dq), action, quat_wxyz=s.quat,
+                                    clock_step=counter)
             if obs_train.shape != obs_dep.shape:
                 raise ValueError(f"observation sizes differ: training {obs_train.shape}, "
                                  f"deployment {obs_dep.shape}")

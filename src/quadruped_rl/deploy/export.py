@@ -64,6 +64,11 @@ OBS_TERMS: dict[str, tuple[int | None, str, str, str, str]] = {
     "last_action": (None, "dimensionless (raw policy output)", "joint space, joint_names order",
                     "the previous step's ONNX output, before scaling (zeros at start)",
                     "kept by the policy runner"),
+    "gait_clock": (2, "dimensionless", "none (a clock)",
+                   "[sin(2 pi phi), cos(2 pi phi)], phi = frac(k * control_dt * "
+                   "gait_clock.frequency), k = control steps since start or reset (0 at the "
+                   "first observation, so (0, 1))",
+                   "kept by the policy runner (a step counter); see the spec's gait_clock block"),
 }
 
 
@@ -231,6 +236,12 @@ TEST_VECTORS_DOC = (
     "velocity_command uniform in the trained command ranges; joint_pos_rel U(-0.3, 0.3) rad; "
     "joint_vel N(0, 1.5) rad/s; last_action N(0, 0.5). action = onnxruntime output of "
     "policy.onnx for the whole batch.")
+TEST_VECTORS_CLOCK_DOC = (" gait_clock: [sin(2 pi phi), cos(2 pi phi)] of a phase phi U(0, 1) "
+                          "(vector 0: phi = 0, so (0, 1)).")
+
+
+def _has_term(spec: dict, name: str) -> bool:
+    return any(t["name"] == name for t in spec["observation"]["terms"])
 
 
 def sample_test_observations(spec: dict, n: int = 64, seed: int = 0) -> np.ndarray:
@@ -241,6 +252,11 @@ def sample_test_observations(spec: dict, n: int = 64, seed: int = 0) -> np.ndarr
     for t in spec["observation"]["terms"]:
         a, b, dim = int(t["start"]), int(t["end"]), int(t["dim"])
         name = t["name"]
+        if name == "gait_clock":
+            phi = rng.uniform(0.0, 1.0, n)
+            phi[0] = 0.0
+            obs[:, a:b] = np.stack([np.sin(2.0 * np.pi * phi), np.cos(2.0 * np.pi * phi)], axis=1)
+            continue
         if name == "projected_gravity":
             roll, pitch = rng.uniform(-0.2, 0.2, n), rng.uniform(-0.2, 0.2, n)
             roll[0] = pitch[0] = 0.0
@@ -281,7 +297,8 @@ def make_test_vectors(onnx_path: Path, spec: dict, n: int = 64, seed: int = 0,
                       "note": "run each obs row through the network (alone or as a batch) and "
                               "compare with the action row: every |difference| should be below "
                               "max_abs (onnxruntime vs a float32 numpy MLP is ~1e-6)"},
-        "generation": {"seed": seed, "method": TEST_VECTORS_DOC},
+        "generation": {"seed": seed, "method": TEST_VECTORS_DOC + (
+            TEST_VECTORS_CLOCK_DOC if _has_term(spec, "gait_clock") else "")},
         "obs": obs.tolist(),
         "action": np.asarray(action, dtype=np.float32).tolist(),
     }
@@ -344,6 +361,22 @@ def observation_layout(task: dict, num_joints: int) -> list[dict]:
                       "training_noise_uniform_halfwidth": noise.get(name)})
         start += dim
     return terms
+
+
+def gait_clock_spec(task: dict) -> dict:
+    """The spec's gait_clock block: the task's (envs/gait_clock.py clock_config) and how the
+    runtime computes the observation from it."""
+    from quadruped_rl.envs.gait_clock import clock_config
+
+    try:
+        clock = clock_config(task.get("gait_clock"))
+    except ValueError as e:
+        raise ExportError(str(e)) from e
+    return {**clock,
+            "observation": "[sin(2 pi phi), cos(2 pi phi)], phi = frac(k * control_dt * "
+                           "frequency) (float64), k = control steps since start or reset: 0 at "
+                           "the first observation, +1 after each step (deploy/policy_runner.py); "
+                           "duty, offsets and kappa only shaped the training rewards"}
 
 
 def policy_spec(run_dir: Path, checkpoint: str | Path | None = None,
@@ -455,6 +488,8 @@ def policy_spec(run_dir: Path, checkpoint: str | Path | None = None,
             "action_delay_steps_in_training": robot.domain_randomization.get("action_delay_steps"),
             "action_delay_substeps_in_training": robot.domain_randomization.get("action_delay_substeps"),
         },
+        **({"gait_clock": gait_clock_spec(task)}
+           if any(t["name"] == "gait_clock" for t in terms) else {}),
         "commands": {
             "lin_vel_x": cmd.get("lin_vel_x"),
             "lin_vel_y": cmd.get("lin_vel_y"),

@@ -123,8 +123,12 @@ class PolicyRunner:
         self.reset()
 
     def reset(self) -> None:
-        """Zero the last action and the timing; the safety latch is reset separately."""
+        """Zero the last action, the gait clock and the timing; the safety latch is reset
+        separately."""
         self.last_action = np.zeros(len(self.default_joint_pos), dtype=np.float32)
+        # control steps since start or reset: the gait clock's counter (gait_clock observation,
+        # 0 at the first step as the training env's after a reset); unused without that term
+        self.clock_step = 0
         self.stats = RunnerStats()
         self._next_tick: float | None = None
 
@@ -153,7 +157,7 @@ class PolicyRunner:
         gravity = (state.gravity if state.gravity is not None
                    else projected_gravity_from_quat(state.quat))
         obs = self.builder.build(state.gyro, gravity, command, state.q, state.dq,
-                                 self.last_action)
+                                 self.last_action, clock_step=self.clock_step)
         action = self.policy(obs)
         q_policy = self.action_to_target(action)
         out = self.safety.apply(q_policy, state.q, gravity, state.t, self.interface.now())
@@ -163,6 +167,7 @@ class PolicyRunner:
         compute_s = self.interface.now() - t0
         self.interface.send_targets(q_send, out.kp, out.kd)
         self.last_action = np.asarray(action, dtype=np.float32)
+        self.clock_step += 1
         st = self.stats
         st.steps += 1
         st.total_compute_s += compute_s

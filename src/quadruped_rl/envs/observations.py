@@ -13,6 +13,8 @@ unless noted, which is what the robot's own sensors report.
     base_lin_vel        v_b                 privileged: hard to measure on hardware
     foot_contacts       1 if foot touching  privileged here (no foot sensors assumed)
     height_scan         terrain heights     privileged on rough terrain
+    gait_clock          (sin 2 pi phi, cos 2 pi phi)   the gait clock's phase, from the episode
+                        step counter (envs/gait_clock.py; task.gait_clock.frequency)
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from __future__ import annotations
 import torch
 from mjlab.envs import mdp as mjlab_mdp
 from mjlab.managers.scene_entity_config import SceneEntityCfg
+
+from quadruped_rl.envs import gait_clock as clock
 
 ROBOT = SceneEntityCfg("robot")
 
@@ -75,6 +79,12 @@ def foot_contacts(env, sensor_name: str = "feet_contact") -> torch.Tensor:
 
 def height_scan(env, sensor_name: str = "terrain_scan") -> torch.Tensor:
     return mjlab_mdp.height_scan(env, sensor_name=sensor_name)
+
+
+def gait_clock(env, frequency: float) -> torch.Tensor:
+    """[sin(2 pi phi), cos(2 pi phi)], phi = frac(episode step * step_dt * frequency): (0, 1)
+    on the first observation of an episode. No state, so recomputing it is harmless."""
+    return clock.clock_obs(clock.gait_phase(env, frequency))
 
 
 # Terms that need a sensor in the scene; the builder adds the sensor when one is used.

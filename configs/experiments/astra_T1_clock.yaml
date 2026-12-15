@@ -1,0 +1,56 @@
+# astra_T1_clock: astra_R2b_scratch (robot astra_stance3_v8b, from scratch, cold-start ramps,
+# clipped_stop with the dead-start rule, 1500 iterations) with a trot clock and Raibert foot
+# placement instead of the clock-free gait terms (12-13, docs/specs/t1_clock_raibert.md).
+#
+# Why. Every clock-free gait term so far has been met by the cheapest motion
+# (docs/reward_history.md, lesson 1). In R2b swing height is met by rolling the hip out and back
+# (the leg sweeps sideways in swing), and in stance the hips tuck 10-16 deg inward: standing feet
+# 330-340 mm apart against the default 452 mm. No term covered where a foot is sideways, and
+# torques_rated's 5 N m reference at the hip roll paid for the tuck (holding the team pose alone
+# takes ~4.8 N m there). The user allowed a gait clock in PPO on 12-13 (reverses decision 10):
+# the actor observation goes from 45 to 47 terms. Simulation only, no hardware release planned.
+#   - task.gait_clock: 2 Hz (period 0.5 s, as configs/algorithms/mpc.yaml), duty 0.5, trot
+#     offsets (FR+RL / FL+RR), kappa 0.07 (envs/gait_clock.py). Observation gait_clock
+#     [sin, cos] of the phase, last in the actor and the critic.
+#   - gait_contact_schedule +1.0, no ramp: feet still when the clock says stance, unloaded when
+#     it says swing (walk-these-ways' contact terms in positive form; keeps steps above the
+#     clip at cold start).
+#   - raibert_footstep -10.0, ramped 0 -> full by 4800 env steps (iteration 200): every foot
+#     (xy, yaw frame) at the Raibert target around the default pose's footprint (y +-0.226 m),
+#     the nominal footprint while standing: holds the 452 mm width.
+#   - gait_swing_clearance -30.0, ramped as R2b's swing_height (0.25x until 2400, full at
+#     12000): swing feet follow 0.08 sin(pi q) above their last contact height.
+#   - off (weight 0; their ramps are then ignored): feet_air_time, gait_sync,
+#     air_time_variance, long_swing, swing_height.
+#   - torques_rated_ref [100, 5, 13]: takes the hip roll out of torques_rated (thigh and knee
+#     as before).
+#   - commands vx [-0.3, 0.5], vy +-0.2, wz +-0.6: headroom over the team's 0.3 m/s, +-0.1 and
+#     +-0.4 test points.
+# Everything else is R2b's.
+#   python scripts/train.py --algo ppo --preset astra_T1_clock --run-dir outputs/ppo/rough_velocity/astra_T1_clock
+inherit: experiments/astra_R2b_scratch.yaml
+task:
+  gait_clock: {frequency: 2.0, duty: 0.5, offsets: {FR: 0.0, FL: 0.5, RR: 0.5, RL: 0.0},
+               kappa: 0.07}
+  observations.actor: [base_ang_vel, projected_gravity, velocity_command, joint_pos_rel, joint_vel,
+                       last_action, gait_clock]
+  observations.critic: [base_lin_vel, base_ang_vel, projected_gravity, velocity_command,
+                        joint_pos_rel, joint_vel, last_action, foot_contacts, height_scan,
+                        gait_clock]
+  rewards.feet_air_time: 0.0
+  rewards.gait_sync: 0.0
+  rewards.air_time_variance: 0.0
+  rewards.long_swing: 0.0
+  rewards.swing_height: 0.0
+  rewards.gait_contact_schedule: 1.0
+  rewards.raibert_footstep: -10.0
+  rewards.gait_swing_clearance: -30.0
+  reward_ramps.raibert_footstep: {start_steps: 0, end_steps: 4800, start_scale: 0.0}
+  reward_ramps.gait_swing_clearance: {start_steps: 2400, end_steps: 12000, start_scale: 0.25}
+  reward_params.gait_contact_sigma_v: 0.25    # (m/s)^2: exp(-|v_foot|^2 / sigma) for stance feet
+  reward_params.gait_contact_sigma_f: 100.0   # N^2: exp(-|F_foot|^2 / sigma) for swing feet
+  reward_params.gait_swing_height: 0.08       # m: gait_swing_clearance's peak above last contact
+  reward_params.torques_rated_ref: [100, 5, 13]   # N m [hip, thigh, calf], torques_rated only
+  commands.lin_vel_x: [-0.3, 0.5]
+  commands.lin_vel_y: [-0.2, 0.2]
+  commands.ang_vel_z: [-0.6, 0.6]
