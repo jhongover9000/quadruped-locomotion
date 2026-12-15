@@ -204,11 +204,46 @@ Status (12-13):
   in record.py's video stage. Only the `random` recording (22:30) has a video:
   `outputs/ppo/rough_velocity/astra_T1_clock/recordings/20261213_223042_random/video.mp4`.
   Do `wsl --shutdown` before more GPU work.
-- **Proposed T2** (not started): fine-tune T1@1500 for 500 iterations.
-  - `raibert_footstep` -10 to -40 (width and swing),
-  - `track_ang_vel_z` 0.5 to 1.0 (yaw drift),
-  - `flat_orientation` -0.2 to -1.0 (pitch).
-  - Knee torque looks structural (every policy is 23 to 26 N m on the worst segment).
+- **T2 (12-14): `astra_T2_clock_ft`**, a fine-tune of T1@1500 for 500 iterations.
+  - Changes: `raibert_footstep` -10 to -40, `track_ang_vel_z` 0.5 to 1.0,
+    `flat_orientation` -0.2 to -1.0.
+  - WSL was restarted (`wsl --shutdown`) before the run. It finished 2000 at 20:44: return
+    22.6, episode length 1000.
+  - **Leg sweep** (`gait_metrics.py --vx 0.45 0.55`, tour rollouts at 0.5 m/s):
+
+    | run | stance hip out | swing p95 | standing front feet | knee RMS walking stance |
+    |---|---|---|---|---|
+    | T2@2000 | -2.4 | 8.6 | 414 mm | 14.0 |
+    | T1@1500 | -4.1 | 13.4 | 391 mm | 15.5 |
+    | R2b_ext@3000 | -13.0 | 22.9 | 342 mm | 17.2 |
+
+    The sweep is down to about a third of R2b's.
+  - **Team floor** (`outputs/floor/T2_20261214/summary.md`). Failed criteria: @1750 6 at
+    20 ms and 6 at 40 ms; @2000 6 at 40 ms. Its 20 ms tour and the T1@1500 reference tours
+    crashed (WSL); T1's own numbers are in `outputs/floor/T1_20261213`.
+    - Still passes: hold, vx 0.2 and 0.3, turn rate, 0 falls.
+    - Worse than T1@1500 at 40 ms, on the same failing criteria:
+
+      | criterion | T2@1750 | T2@2000 | T1@1500 |
+      |---|---|---|---|
+      | yaw drift (deg) | 16.8 | 22.6 | 13.3 |
+      | walking pitch (deg) | 7.6 | 9.3 | 5.3 |
+      | knee above 27 N m (ms) | 875 | 1495 | 700 |
+
+    - Lateral drift while turning is similar: 0.29 to 0.47 m.
+    - Knee RMS 23 to 25 N m.
+  - So T2 traded floor criteria for a cleaner leg swing. The heavier `flat_orientation`
+    did not lower the worst walking pitch.
+  - Video: `outputs/ppo/rough_velocity/astra_T2_clock_ft/recordings/20261214_211430_tour/video.mp4`.
+- **WSL unstable again by 21:30 on 12-14**, about 5 h after the restart: sim2sim timeouts and
+  exit -11, then `conda activate` itself segfaulted. Decision 1's next suspect is host RAM
+  (Windows Memory Diagnostic).
+- **Which policy to show:**
+  - T2@2000 for how the gait looks (least sideways swing).
+  - T1@1000 or T1@1500 for the team's floor criteria (fewest failures, best heading and
+    pitch).
+  - None passes. The knee looks structural: every policy is 23 to 26 N m on its worst
+    segment.
 
 ### Phase R: retrain for the robot team (12-09, deadline): committed, runs not started
 

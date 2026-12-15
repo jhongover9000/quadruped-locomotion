@@ -63,7 +63,7 @@ def _rms_max(x: np.ndarray, masks: list[np.ndarray]) -> float:
     return float(max(vals)) if vals else float("nan")
 
 
-def metrics(z) -> dict:
+def metrics(z, walk_vx: tuple[float, float] = WALK_VX) -> dict:
     q = np.asarray(z["joint_pos"], np.float64)
     cmd = np.asarray(z["command"], np.float64)
     contact = np.asarray(z["foot_contact"]).astype(bool)
@@ -72,7 +72,7 @@ def metrics(z) -> dict:
     hip_out = np.degrees(q[..., HIP] * OUTWARD)                     # [T, N, 4]
     knee = tau[..., KNEE]
     straight = (np.abs(cmd[..., 1]) < STILL_LIN) & (np.abs(cmd[..., 2]) < STILL_ANG)
-    walk = straight & (cmd[..., 0] >= WALK_VX[0]) & (cmd[..., 0] <= WALK_VX[1]) & alive
+    walk = straight & (cmd[..., 0] >= walk_vx[0]) & (cmd[..., 0] <= walk_vx[1]) & alive
     stand = held_steps(straight & (np.abs(cmd[..., 0]) < STILL_LIN) & alive) >= SETTLE_STEPS
     stance = contact & walk[..., None]
     swing = ~contact & walk[..., None]
@@ -111,6 +111,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", type=Path, help="rollout.npz files")
+    p.add_argument("--vx", nargs=2, type=float, default=list(WALK_VX), metavar=("LO", "HI"),
+                   help="forward command band for the walk columns, m/s (default %(default)s; "
+                        "record.py's tour walks straight at 0.5 and 1.0 only: use 0.45 0.55)")
     args = p.parse_args(argv)
     head = (f"{'rollout':<36} {'walk n':>7} {'hip out stance':>14} {'swing p95':>9} | "
             f"{'stand n':>7} {'stand hip out FR/FL/RR/RL':>27} {'front feet':>10} | "
@@ -121,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     print("-" * len(head))
     missing = []
     for f in args.files:
-        m = metrics(np.load(f))
+        m = metrics(np.load(f), tuple(args.vx))
         if m["front_spacing_mm"] is None:
             missing.append(str(f))
         spacing = "no feet" if m["front_spacing_mm"] is None else f"{m['front_spacing_mm']:.0f}"

@@ -1,0 +1,26 @@
+# astra_T2_clock_ft: astra_T1_clock's model_1500 fine-tuned for 500 iterations, with heavier
+# foot placement, yaw tracking and body tilt terms (12-14, docs/orchestration.md Phase T).
+#
+# Why. T1@1500 fails 6 of the team's 14 floor criteria (O4/R2b: 8). It passes vx 0.2 and 0.3
+# for the first time, but fails:
+#   - yaw drift: 16.8 / 13.3 deg at 20 / 40 ms delay;
+#   - lateral drift while turning: 0.39-0.43 m;
+#   - walking pitch: 5.7 / 5.3 deg;
+#   - knee torque.
+# The sideways leg sweep is halved, not gone: swing p95 13.6 deg outward at 0.5 m/s against
+# R2b's 23.0. Standing feet are 391-406 mm apart against the default 452. Changes:
+#   - raibert_footstep -10 -> -40 (footprint width, sweep, and the foot targets that set
+#     yaw and turning);
+#   - track_ang_vel_z 0.5 -> 1.0 (yaw drift);
+#   - flat_orientation -0.2 -> -1.0 (pitch; the team floor is flat).
+# Every ramp is past its end on resume (1500 x 24 env steps), so the new weights apply from
+# the first iteration. clipped_stop's `after` counts from the resumed iteration, so only the
+# dead-start rule can end these 500 iterations early.
+#   python scripts/train.py --algo ppo --preset astra_T2_clock_ft --resume outputs/ppo/rough_velocity/astra_T1_clock/checkpoints/model_1500.pt --run-dir outputs/ppo/rough_velocity/astra_T2_clock_ft
+inherit: experiments/astra_T1_clock.yaml
+algo_set:
+  max_iterations: 500
+task:
+  rewards.raibert_footstep: -40.0
+  rewards.track_ang_vel_z: 1.0
+  rewards.flat_orientation: -1.0
