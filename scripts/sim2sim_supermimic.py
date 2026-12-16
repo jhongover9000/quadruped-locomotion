@@ -234,7 +234,8 @@ class Recorder:
 
 def run_one(spec, onnx, robot, task, motion, actuator: str, start: str, seconds: float,
             seed: int, stance2_q, record: str | None = None, video_path: Path | None = None,
-            friction: float | None = None, foot_timeconst: float | None = None):
+            friction: float | None = None, foot_timeconst: float | None = None,
+            delay_substeps: int = 0):
     from quadruped_rl.deploy.obs_builder import projected_gravity_from_quat
     from quadruped_rl.deploy.policy_runner import PolicyRunner
     from quadruped_rl.deploy.safety import SafetyLayer
@@ -242,7 +243,7 @@ def run_one(spec, onnx, robot, task, motion, actuator: str, start: str, seconds:
     from quadruped_rl.envs.backends.mujoco_cpu import MujocoCpuBackend
 
     backend = MujocoCpuBackend(robot_variant(robot, actuator), task, convention="motor",
-                               foot_timeconst=foot_timeconst)
+                               foot_timeconst=foot_timeconst, delay_substeps=delay_substeps)
     if friction is not None:
         backend.model.geom_friction[backend.foot_geom_ids, 0] = friction   # feet have priority
     if abs(backend.model.opt.timestep - spec["timing"]["physics_dt"]) > 1e-12 or \
@@ -263,6 +264,13 @@ def run_one(spec, onnx, robot, task, motion, actuator: str, start: str, seconds:
     runner.policy = timed
     rng = np.random.default_rng(seed)
     spawn(backend, motion, start, rng, stance2_q)
+    if backend.delay_substeps:
+        # the commands already in flight hold the spawn pose (as the server holds the robot's
+        # pose before the hand-over), not the robot YAML's default pose
+        from collections import deque
+        q_hold = backend.data.qpos[backend.qadr].copy()
+        backend.pending = deque([(q_hold, backend.kp.copy(), backend.kd.copy())]
+                                * backend.delay_substeps)
     builder.reset()
     safety.reset()
     runner.reset()
@@ -522,7 +530,8 @@ def format_summary(meta: dict, runs: list[dict], env_check: dict | None = None) 
              f"seed {meta['seed']}",
              f"robot model: {meta['robot_config']}; feet friction "
              f"{meta['friction'] if meta['friction'] is not None else 'scene (1.0)'}; ground "
-             f"{'timeconst %g s' % meta['foot_timeconst'] if meta['foot_timeconst'] else 'rigid'}",
+             f"{'timeconst %g s' % meta['foot_timeconst'] if meta['foot_timeconst'] else 'rigid'}"
+             f"; command delay {meta.get('delay_ms', 0.0):g} ms",
              ""]
     if env_check is not None:
         lines += format_env_check(env_check)
@@ -576,6 +585,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="robot YAML to simulate (default configs/robots/<spec robot>.yaml)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--friction", type=float, default=None, help="feet sliding friction")
+    p.add_argument("--delay-ms", type=float, default=0.0,
+                   help="fixed command delay, ms, in whole physics steps (training randomizes "
+                        "0-40 ms; the robot's chain is about 10-15 ms)")
     p.add_argument("--foot-timeconst", type=float, default=None,
                    help="ground contact timeconst, s (soft ground)")
     p.add_argument("--check-env", type=Path, default=None, metavar="CHECKPOINT",
@@ -611,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         motion = ReferenceMotion.from_npz(args.clip, q0)
         seconds = motion.duration_s() if args.seconds is None else args.seconds
+    delay_substeps = int(round(args.delay_ms / 1000.0 / spec["timing"]["physics_dt"]))
     actuators = ACTUATORS if args.actuator == "both" else (args.actuator,)
     starts = STARTS if args.start == "all" else (args.start,)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -634,7 +647,8 @@ def main(argv: list[str] | None = None) -> int:
             video = out / f"{motion.name}_{act}_{st}.mp4" if args.video else None
             print(f"run: {act} actuator, start {st} ...", flush=True)
             res, log = run_one(spec, onnx, robot, task, motion, act, st, seconds, args.seed + i,
-                               stance2_q, record, video, args.friction, args.foot_timeconst)
+                               stance2_q, record, video, args.friction, args.foot_timeconst,
+                               delay_substeps)
             runs.append(res)
             np.savez_compressed(out / f"log_{act}_{st}.npz", **log)
             if video is not None:
@@ -643,7 +657,8 @@ def main(argv: list[str] | None = None) -> int:
             "iteration": spec["source"].get("iteration"), "clip": motion.name,
             "clip_frames": motion.num_frames, "seconds": seconds, "seed": args.seed,
             "robot_config": args.robot_config or f"configs/robots/{spec['robot']}.yaml",
-            "friction": args.friction, "foot_timeconst": args.foot_timeconst}
+            "friction": args.friction, "foot_timeconst": args.foot_timeconst,
+            "delay_ms": delay_substeps * spec["timing"]["physics_dt"] * 1000.0}
     text = format_summary(meta, runs, env_check)
     (out / "summary.txt").write_text(text + "\n")
     (out / "summary.json").write_text(json.dumps({"meta": meta, "env_check": env_check,

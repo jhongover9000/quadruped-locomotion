@@ -310,11 +310,13 @@ class SuperMimicObservation:
         ])
 
     def build(self, gyro_body, gravity_body=None, command=None, q=None, dq=None,
-              last_action=None, *, quat_wxyz=None) -> np.ndarray:
+              last_action=None, *, quat_wxyz=None, clock_step: int | None = None) -> np.ndarray:
         """The observation [dim] (float32) for this tick; advances the reference frame.
 
         ``gravity_body`` is the projected gravity, or None when ``quat_wxyz`` (world from
         trunk) is given; a 4-vector passed as ``gravity_body`` is taken as the quaternion.
+        ``clock_step`` is accepted and ignored: PolicyRunner passes it to every builder (the
+        PPO gait clock), and SuperMimic's clock is its own reference frame.
         """
         del command
         if gravity_body is not None and np.size(gravity_body) == 4:
